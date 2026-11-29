@@ -1,8 +1,12 @@
 # Julmodeller
 
-27 fristående modellförslag för Vintervärlden. Välj en bild för att se en större förhandsvisning. Länken under bilden öppnar modellfilen på GitHub, där den kan laddas ned med **Download raw file**.
+33 fristående modellförslag för Vintervärlden. Välj en bild för att se en större förhandsvisning. Länken under bilden öppnar modellfilen på GitHub, där den kan laddas ned med **Download raw file**.
 
 Varje GLB innehåller geometri, material och texturer i meterskala med Y uppåt. Filerna kan öppnas separat i Blender eller läsas med Three.js GLTFLoader. Husen är färdiga exempel med fasta mått. Fordonen är statiska modeller för formgranskning, och rörelser som rengalopp och hjulrotation kräver separat animering vid eventuell integrering.
+
+## Vinterateljén
+
+Sex nya originalmodeller med böjda skrov, välvda glaspartier och skulpterade snötak. [Se modellerna och hämta GLB-filerna](vinterateljen/README.md)
 
 ## Byggnader
 
