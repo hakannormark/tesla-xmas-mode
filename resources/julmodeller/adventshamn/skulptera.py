@@ -383,7 +383,8 @@ def gigafactory():
         a=pi*i/8
         orb('Ljus i entrékransen',(x+1.11*cos(a),-16.38,5.05+1.11*sin(a)),(.106,.106,.11),ivory)
 
-bpy.ops.object.select_all(action='SELECT');bpy.ops.object.delete()
-for builder,name in [(clockhouse,'urmakarvillan'),(bookshop,'julbokhandeln'),(tidehouse,'skepparstugan'),
-                     (pilot,'lotshuset'),(gigafactory,'tesla-gigafactory-advent')]:
-    builder();save(name)
+if __name__ == '__main__':
+    bpy.ops.object.select_all(action='SELECT');bpy.ops.object.delete()
+    for builder,name in [(clockhouse,'urmakarvillan'),(bookshop,'julbokhandeln'),(tidehouse,'skepparstugan'),
+                         (pilot,'lotshuset'),(gigafactory,'tesla-gigafactory-advent')]:
+        builder();save(name)
