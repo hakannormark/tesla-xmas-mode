@@ -291,7 +291,8 @@ def export(name):
     bpy.ops.object.select_all(action='SELECT');bpy.ops.object.delete()
 
 
-for name,build in [('tesla-semi',semi),('tesla-roadster',sports),('flying-roadster',lambda:sports(True)),
-                   ('tesla-cybertruck',cybertruck),('tesla-cybercab',cybercab)]:
-    build()
-    export(name)
+if __name__ == '__main__':
+    for name,build in [('tesla-semi',semi),('tesla-roadster',sports),('flying-roadster',lambda:sports(True)),
+                       ('tesla-cybertruck',cybertruck),('tesla-cybercab',cybercab)]:
+        build()
+        export(name)

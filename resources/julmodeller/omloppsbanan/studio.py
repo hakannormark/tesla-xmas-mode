@@ -29,6 +29,7 @@ def render(p):
     area('Blå timmen',(1.2,.8,1.4),(.58,.77,1),104,.83)
     area('Främre reflex',(1.3,-1.1,.68),(1,.89,.76),37,1.12)
     camera_dir=(1.34,-1.23,.54)
+    if p.stem in ('coca-cola-julslap','tesla-semi-julkaravan'):camera_dir=(1.68,-.93,.48)
     if p.stem=='flying-roadster':camera_dir=(1.20,-.94,.83)
     bpy.ops.object.camera_add(location=center+Vector(camera_dir)*span)
     cam=bpy.context.object;s.camera=cam;look(cam,center);cam.data.type='ORTHO'
