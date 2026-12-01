@@ -1,0 +1,304 @@
+{
+  "modules": [
+    {
+      "file": "modeller/nordic_timber/ground_entrance_4m.glb",
+      "style": "nordic_timber",
+      "role": "ground_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 1.14,
+      "triangles": 1148,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/nordic_timber/ground_window_4m.glb",
+      "style": "nordic_timber",
+      "role": "ground_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 0.518,
+      "triangles": 792,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/nordic_timber/ground_shop_4m.glb",
+      "style": "nordic_timber",
+      "role": "ground_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 1.03,
+      "triangles": 1142,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/nordic_timber/upper_window_4m.glb",
+      "style": "nordic_timber",
+      "role": "upper_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 0.518,
+      "triangles": 1544,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/nordic_timber/upper_balcony_4m.glb",
+      "style": "nordic_timber",
+      "role": "upper_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 1.32,
+      "triangles": 1564,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/nordic_timber/upper_bay_4m.glb",
+      "style": "nordic_timber",
+      "role": "upper_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 1.17605,
+      "triangles": 968,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/nordic_timber/filler_ground_2m.glb",
+      "style": "nordic_timber",
+      "role": "filler_ground",
+      "widthM": 2.0,
+      "heightM": 3.2,
+      "depthM": 0.52,
+      "triangles": 396,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/nordic_timber/filler_upper_2m.glb",
+      "style": "nordic_timber",
+      "role": "filler_upper",
+      "widthM": 2.0,
+      "heightM": 3.2,
+      "depthM": 0.52,
+      "triangles": 340,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/nordic_timber/corner_ground.glb",
+      "style": "nordic_timber",
+      "role": "corner_ground",
+      "widthM": 0.7,
+      "heightM": 3.2,
+      "depthM": 0.7,
+      "triangles": 192,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/nordic_timber/corner_upper.glb",
+      "style": "nordic_timber",
+      "role": "corner_upper",
+      "widthM": 0.671,
+      "heightM": 3.2,
+      "depthM": 0.66015,
+      "triangles": 500,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/nordic_timber/eave_4m.glb",
+      "style": "nordic_timber",
+      "role": "eave",
+      "widthM": 4.0,
+      "heightM": 0.51,
+      "depthM": 0.81,
+      "triangles": 1440,
+      "pivot": "wall_crest_center"
+    },
+    {
+      "file": "modeller/nordic_timber/eave_2m.glb",
+      "style": "nordic_timber",
+      "role": "eave",
+      "widthM": 2.0,
+      "heightM": 0.51,
+      "depthM": 0.81,
+      "triangles": 728,
+      "pivot": "wall_crest_center"
+    },
+    {
+      "file": "modeller/nordic_timber/dormer.glb",
+      "style": "nordic_timber",
+      "role": "dormer",
+      "widthM": 2,
+      "heightM": 2.205,
+      "depthM": 1.72,
+      "triangles": 284,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/nordic_timber/chimney.glb",
+      "style": "nordic_timber",
+      "role": "chimney",
+      "widthM": 1.20104,
+      "heightM": 2.18,
+      "depthM": 1.03475,
+      "triangles": 476,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/nordic_timber/roof_cupola.glb",
+      "style": "nordic_timber",
+      "role": "cupola",
+      "widthM": 1.8,
+      "heightM": 2.685,
+      "depthM": 1.8,
+      "triangles": 628,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/stone_townhouse/ground_entrance_4m.glb",
+      "style": "stone_townhouse",
+      "role": "ground_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 1.14,
+      "triangles": 972,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/stone_townhouse/ground_window_4m.glb",
+      "style": "stone_townhouse",
+      "role": "ground_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 0.518,
+      "triangles": 616,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/stone_townhouse/ground_shop_4m.glb",
+      "style": "stone_townhouse",
+      "role": "ground_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 1.03,
+      "triangles": 966,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/stone_townhouse/upper_window_4m.glb",
+      "style": "stone_townhouse",
+      "role": "upper_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 0.518,
+      "triangles": 1368,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/stone_townhouse/upper_balcony_4m.glb",
+      "style": "stone_townhouse",
+      "role": "upper_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 1.32,
+      "triangles": 1388,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/stone_townhouse/upper_bay_4m.glb",
+      "style": "stone_townhouse",
+      "role": "upper_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 1.17605,
+      "triangles": 792,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/stone_townhouse/filler_ground_2m.glb",
+      "style": "stone_townhouse",
+      "role": "filler_ground",
+      "widthM": 2.0,
+      "heightM": 3.2,
+      "depthM": 0.52,
+      "triangles": 316,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/stone_townhouse/filler_upper_2m.glb",
+      "style": "stone_townhouse",
+      "role": "filler_upper",
+      "widthM": 2.0,
+      "heightM": 3.2,
+      "depthM": 0.52,
+      "triangles": 260,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/stone_townhouse/corner_ground.glb",
+      "style": "stone_townhouse",
+      "role": "corner_ground",
+      "widthM": 0.7,
+      "heightM": 3.2,
+      "depthM": 0.7,
+      "triangles": 760,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/stone_townhouse/corner_upper.glb",
+      "style": "stone_townhouse",
+      "role": "corner_upper",
+      "widthM": 0.671,
+      "heightM": 3.2,
+      "depthM": 0.66015,
+      "triangles": 1044,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/stone_townhouse/eave_4m.glb",
+      "style": "stone_townhouse",
+      "role": "eave",
+      "widthM": 4.0,
+      "heightM": 0.51,
+      "depthM": 0.81,
+      "triangles": 1440,
+      "pivot": "wall_crest_center"
+    },
+    {
+      "file": "modeller/stone_townhouse/eave_2m.glb",
+      "style": "stone_townhouse",
+      "role": "eave",
+      "widthM": 2.0,
+      "heightM": 0.51,
+      "depthM": 0.81,
+      "triangles": 728,
+      "pivot": "wall_crest_center"
+    },
+    {
+      "file": "modeller/stone_townhouse/dormer.glb",
+      "style": "stone_townhouse",
+      "role": "dormer",
+      "widthM": 2,
+      "heightM": 2.205,
+      "depthM": 1.72,
+      "triangles": 284,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/stone_townhouse/chimney.glb",
+      "style": "stone_townhouse",
+      "role": "chimney",
+      "widthM": 0.91924,
+      "heightM": 2.18,
+      "depthM": 0.79196,
+      "triangles": 220,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/stone_townhouse/roof_cupola.glb",
+      "style": "stone_townhouse",
+      "role": "cupola",
+      "widthM": 1.76,
+      "heightM": 2.575,
+      "depthM": 1.76,
+      "triangles": 740,
+      "pivot": "base_center"
+    }
+  ]
+}

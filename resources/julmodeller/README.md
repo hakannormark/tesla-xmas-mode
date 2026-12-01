@@ -4,6 +4,10 @@
 
 Varje GLB innehåller geometri, material och texturer i meterskala med Y uppåt. Filerna kan öppnas separat i Blender eller läsas med Three.js GLTFLoader. Husen är färdiga exempel med fasta mått. Fordonen är statiska modeller för formgranskning, och rörelser som rengalopp och hjulrotation kräver separat animering vid eventuell integrering.
 
+## Modulärt vinterbyggnadskit
+
+30 byggmoduler i två stilpaket för OSM-baserade kvarter. [Hämta modulerna och se tre monterade exempel](vinterkit/README.md)
+
 ## Adventshamn
 
 Sju hus och en lång, låg Tesla Gigafactory med ett välvt glasatrium. [Se Adventshamns modellgalleri](adventshamn/README.md)
