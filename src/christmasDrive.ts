@@ -22,6 +22,12 @@ import { createPixarStageOrFallback } from './three/pixarRenderer';
 import { normalizeSkyCinemaMode } from './three/SkyCinema';
 import { SleighMagic } from './three/SleighMagic';
 import { createAccurateCybertruck, createAccurateStarmanRoadster, createAccurateTeslaSemi } from './three/teslaModels';
+import {
+  mountVehicleGlb,
+  preloadVehicleGlbs,
+  readInitialGlbVehicles,
+  saveGlbVehicles,
+} from './three/vehicleGlbLibrary';
 import { VehicleLighting } from './three/VehicleLighting';
 import { applyChristmasSkyEnv, createWinterGround, shapeChristmasSky, updateWinterGround } from './three/winterSurfaces';
 import { DriveHud, type CameraMode, type VehicleKind } from './ui/DriveHud';
@@ -123,17 +129,49 @@ if (!stage) {
   let demoHasInit = false;
   let horizonY = 0;
 
+  let useGlbVehicles = readInitialGlbVehicles();
+  if (useGlbVehicles) {
+    preloadVehicleGlbs();
+  }
+
   const avatar = new THREE.Group();
   avatar.name = 'GPS vehicle';
   const semi = createAccurateTeslaSemi();
+  const semiWrap = new THREE.Group();
+  const semiGlbSlot = new THREE.Group();
+  semiGlbSlot.visible = false;
+  let semiGlbReady = false;
+  semiWrap.add(semi.group, semiGlbSlot);
+
   const truck = createAccurateCybertruck(false);
+  const truckWrap = new THREE.Group();
+  const truckGlbSlot = new THREE.Group();
+  truckGlbSlot.visible = false;
+  let truckGlbReady = false;
+  truckWrap.add(truck.group, truckGlbSlot);
+
   const roadster = createAccurateStarmanRoadster();
   roadster.rotation.y = Math.PI / 2;
+  const starmanWrap = new THREE.Group();
+  const starmanGlbSlot = new THREE.Group();
+  starmanGlbSlot.visible = false;
+  let starmanGlbReady = false;
+  starmanWrap.add(roadster, starmanGlbSlot);
+
+  const cybercabFallback = createAccurateStarmanRoadster();
+  cybercabFallback.rotation.y = Math.PI / 2;
+  const cybercabWrap = new THREE.Group();
+  const cybercabGlbSlot = new THREE.Group();
+  cybercabGlbSlot.visible = false;
+  let cybercabGlbReady = false;
+  cybercabWrap.add(cybercabFallback, cybercabGlbSlot);
+
   const vehicles: Record<VehicleKind, THREE.Group> = {
     sleigh: sleigh.group,
-    semi: semi.group,
-    cybertruck: truck.group,
-    starman: roadster,
+    semi: semiWrap,
+    cybertruck: truckWrap,
+    cybercab: cybercabWrap,
+    starman: starmanWrap,
   };
 
   function enableVehicleShadows(rootObj: THREE.Object3D): void {
@@ -158,10 +196,81 @@ if (!stage) {
   }
   avatar.add(...Object.values(vehicles), vehicleLighting.group);
 
+  interface SkyFlightVisual {
+    root: THREE.Group;
+    classic: THREE.Object3D;
+    glbSlot: THREE.Group;
+    glbReady: boolean;
+  }
+  const skyFlightVisuals = new Map<string, SkyFlightVisual>();
+
+  function syncPlayerAndSkyVehicles(): void {
+    const showSemiGlb = useGlbVehicles && semiGlbReady;
+    semi.group.visible = !showSemiGlb;
+    semiGlbSlot.visible = showSemiGlb;
+
+    const showTruckGlb = useGlbVehicles && truckGlbReady;
+    truck.group.visible = !showTruckGlb;
+    truckGlbSlot.visible = showTruckGlb;
+
+    const showStarmanGlb = useGlbVehicles && starmanGlbReady;
+    roadster.visible = !showStarmanGlb;
+    starmanGlbSlot.visible = showStarmanGlb;
+
+    cybercabFallback.visible = !cybercabGlbReady;
+    cybercabGlbSlot.visible = cybercabGlbReady;
+
+    for (const vis of skyFlightVisuals.values()) {
+      const showSkyGlb = useGlbVehicles && vis.glbReady;
+      vis.classic.visible = !showSkyGlb;
+      vis.glbSlot.visible = showSkyGlb;
+    }
+
+    ambientTraffic.setUseGlbVehicles(useGlbVehicles);
+  }
+
+  mountVehicleGlb('semi', semiGlbSlot, {
+    rotationY: Math.PI,
+    scale: 1.0,
+    onMounted: () => {
+      semiGlbReady = true;
+      syncPlayerAndSkyVehicles();
+    },
+  });
+  mountVehicleGlb('cybertruck', truckGlbSlot, {
+    rotationY: Math.PI,
+    scale: 1.0,
+    onMounted: () => {
+      truckGlbReady = true;
+      syncPlayerAndSkyVehicles();
+    },
+  });
+  mountVehicleGlb('flying_roadster', starmanGlbSlot, {
+    rotationY: Math.PI,
+    scale: 1.0,
+    yOffset: 0.45,
+    onMounted: () => {
+      starmanGlbReady = true;
+      syncPlayerAndSkyVehicles();
+    },
+  });
+  mountVehicleGlb('cybercab', cybercabGlbSlot, {
+    rotationY: Math.PI,
+    scale: 1.0,
+    onMounted: () => {
+      cybercabGlbReady = true;
+      syncPlayerAndSkyVehicles();
+    },
+  });
+
   function selectVehicle(selected: VehicleKind): void {
     for (const [id, model] of Object.entries(vehicles)) {
       model.visible = id === selected;
     }
+    if (selected === 'cybercab' && !cybercabGlbReady) {
+      preloadVehicleGlbs();
+    }
+    syncPlayerAndSkyVehicles();
   }
   selectVehicle('sleigh');
 
@@ -546,11 +655,21 @@ if (!stage) {
     onSelectHouseMode: mode => {
       map.setHouseMode(mode);
     },
+    onToggleGlbVehicles: () => {
+      useGlbVehicles = !useGlbVehicles;
+      saveGlbVehicles(useGlbVehicles);
+      if (useGlbVehicles) {
+        preloadVehicleGlbs();
+      }
+      syncPlayerAndSkyVehicles();
+      return useGlbVehicles;
+    },
     getFsdOptions: () => ({
       fsdPath: fsdPath.isEnabled(),
       traffic: ambientTraffic.isEnabled(),
       elevation: liveElevationEnabled,
       houseMode: map.getHouseMode(),
+      glbVehicles: useGlbVehicles,
     }),
   });
 
@@ -1061,8 +1180,11 @@ if (!stage) {
     shadow.scale.setScalar(flying ? 1.08 + 0.28 * lift : 1);
     shadow.material.opacity = flying ? 0.28 - 0.12 * lift : 0.34;
     wheelPhase += frame.speedKmh * dt;
-    if (semi.group.visible) semi.update(dt, wheelPhase, frame.isBraking, beat * 0.65, time);
-    if (truck.group.visible) truck.update(wheelPhase, time);
+    if (semiWrap.visible && semi.group.visible) semi.update(dt, wheelPhase, frame.isBraking, beat * 0.65, time);
+    if (truckWrap.visible && truck.group.visible) truck.update(wheelPhase, time);
+    if (starmanWrap.visible && useGlbVehicles && starmanGlbReady) {
+      starmanGlbSlot.position.y = Math.sin(time * 2.1) * 0.12;
+    }
 
     fsdPath.update(
       dt,
@@ -1295,15 +1417,41 @@ if (!stage) {
       const ids = new Set(activeFlights.map(f => f.hex || f.callsign));
       for (const [id, model] of aircraftModels) {
         if (!ids.has(id)) {
+          const vis = skyFlightVisuals.get(id);
+          if (vis) {
+            vis.glbSlot.userData.disposed = true;
+            skyFlightVisuals.delete(id);
+          }
           flightsRoot.remove(model);
           aircraftModels.delete(id);
         }
       }
       for (const id of ids) {
         if (aircraftModels.has(id)) continue;
-        const model = flightTemplate.clone();
-        aircraftModels.set(id, model);
-        flightsRoot.add(model);
+        const rootModel = new THREE.Group();
+        const classicModel = flightTemplate.clone();
+        const glbSlot = new THREE.Group();
+        glbSlot.visible = false;
+        rootModel.add(classicModel, glbSlot);
+        const vis: SkyFlightVisual = {
+          root: rootModel,
+          classic: classicModel,
+          glbSlot,
+          glbReady: false,
+        };
+        skyFlightVisuals.set(id, vis);
+        aircraftModels.set(id, rootModel);
+        flightsRoot.add(rootModel);
+        mountVehicleGlb('flying_roadster', glbSlot, {
+          rotationY: Math.PI / 2,
+          scale: 1.0,
+          onMounted: () => {
+            vis.glbReady = true;
+            const showSkyGlb = useGlbVehicles;
+            vis.classic.visible = !showSkyGlb;
+            vis.glbSlot.visible = showSkyGlb;
+          },
+        });
       }
       const d = i18n.t().drive;
       const ahead = matchedRoad && map.nextStreet(matchedRoad, position, direction);

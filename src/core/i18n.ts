@@ -187,7 +187,9 @@ export interface TranslationDict {
     vehicleSleigh: string;
     vehicleSemi: string;
     vehicleCybertruck: string;
+    vehicleCybercab: string;
     vehicleStarman: string;
+    glbVehiclesChip: string;
     cameraLabel: string;
     graphicsMoodLabel: string;
     themeClassic: string;
@@ -549,7 +551,9 @@ const SV: TranslationDict = {
     vehicleSleigh: '🎅 Släde',
     vehicleSemi: '🚛 Semi',
     vehicleCybertruck: '📐 Cybertruck',
+    vehicleCybercab: '🚖 Cybercab',
     vehicleStarman: '🚀 Starman',
+    glbVehiclesChip: '🚘 Nya 3D-fordon',
     cameraLabel: 'Kamera',
     graphicsMoodLabel: 'Grafik & Stämning',
     themeClassic: 'Klassisk',
@@ -911,7 +915,9 @@ const EN: TranslationDict = {
     vehicleSleigh: '🎅 Sleigh',
     vehicleSemi: '🚛 Semi',
     vehicleCybertruck: '📐 Cybertruck',
+    vehicleCybercab: '🚖 Cybercab',
     vehicleStarman: '🚀 Starman',
+    glbVehiclesChip: '🚘 New 3D Vehicles',
     cameraLabel: 'Camera',
     graphicsMoodLabel: 'Graphics & Mood',
     themeClassic: 'Classic',

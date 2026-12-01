@@ -12,6 +12,12 @@ import {
   type StarmanRoadsterGroup,
 } from './teslaModels';
 import { createPixarForestAnimal, type PixarAnimalHandle, type WildlifeKind } from './pixarWildlife';
+import {
+  mountVehicleGlb,
+  preloadVehicleGlbs,
+  readInitialGlbVehicles,
+  type VehicleGlbId,
+} from './vehicleGlbLibrary';
 
 function ptKey(p: OsmPoint2D): string {
   return `${p.x.toFixed(1)},${p.z.toFixed(1)}`;
@@ -44,6 +50,7 @@ type FleetRole =
   | 'semi_tesla'
   | 'cyber_plow'
   | 'roadster'
+  | 'cybercab'
   | 'gift_sleigh';
 
 interface TurnArc {
@@ -66,6 +73,10 @@ type TrafficFlow = 'oncoming' | 'same_dir';
 
 interface MovingVehicle {
   group: THREE.Group;
+  aoMesh: THREE.Mesh;
+  classicVisual: THREE.Object3D;
+  glbVisual?: THREE.Group;
+  glbReady: boolean;
   groundGlow: THREE.Mesh;
   tailGlow: THREE.Mesh;
   role: FleetRole;
@@ -121,15 +132,18 @@ function makePlayerFrame(playerPos: THREE.Vector3, playerHeading: number): Playe
   };
 }
 
-function vehicleDimensions(role: FleetRole): { halfLength: number; halfWidth: number } {
+function vehicleDimensions(role: FleetRole, useGlb = false): { halfLength: number; halfWidth: number } {
   if (role === 'semi_coca' || role === 'semi_tesla') {
-    return { halfLength: 7.4, halfWidth: 1.45 };
+    return useGlb ? { halfLength: 3.85, halfWidth: 1.38 } : { halfLength: 7.4, halfWidth: 1.45 };
   }
   if (role === 'cyber_tree' || role === 'cyber_plow') {
     return { halfLength: 3.1, halfWidth: 1.15 };
   }
   if (role === 'roadster') {
     return { halfLength: 2.4, halfWidth: 1.05 };
+  }
+  if (role === 'cybercab') {
+    return { halfLength: 2.35, halfWidth: 1.05 };
   }
   return { halfLength: 5.5, halfWidth: 1.2 };
 }
@@ -333,6 +347,9 @@ function wouldTurnArcCrossPlayer(
 
 interface ParkedVehicleSlot {
   group: THREE.Group;
+  classicVisual: THREE.Object3D;
+  glbVisual?: THREE.Group;
+  glbReady: boolean;
   x: number;
   z: number;
   placed: boolean;
@@ -356,9 +373,11 @@ interface SidewalkWalker {
 
 const MOVING_ROSTER: Array<{ role: FleetRole; flow: TrafficFlow }> = [
   { role: 'semi_coca', flow: 'oncoming' },
+  { role: 'cybercab', flow: 'same_dir' },
   { role: 'cyber_tree', flow: 'same_dir' },
   { role: 'semi_tesla', flow: 'oncoming' },
   { role: 'roadster', flow: 'oncoming' },
+  { role: 'cybercab', flow: 'oncoming' },
   { role: 'roadster', flow: 'same_dir' },
   { role: 'cyber_tree', flow: 'oncoming' },
 ];
@@ -541,6 +560,7 @@ export class AmbientTraffic {
   private builtOriginLon?: number;
   private hasBuiltOnce = false;
   private enabled = true;
+  private useGlbVehicles = readInitialGlbVehicles();
 
   // Shared lightweight geometries & materials for festive gift sleighs, walkers, beams & AO shadows
   private readonly beamPlaneGeo = new THREE.PlaneGeometry(4.6, 9.6).rotateX(-Math.PI * 0.5);
@@ -627,6 +647,51 @@ export class AmbientTraffic {
     return this.enabled;
   }
 
+  isUsingGlbVehicles(): boolean {
+    return this.useGlbVehicles;
+  }
+
+  setUseGlbVehicles(enabled: boolean): void {
+    this.useGlbVehicles = enabled;
+    if (enabled) {
+      preloadVehicleGlbs();
+    }
+    this.syncVehicleVisualModes();
+  }
+
+  private applyMovingVisual(car: MovingVehicle): void {
+    const showGlb = this.useGlbVehicles && car.glbReady && Boolean(car.glbVisual);
+    car.classicVisual.visible = !showGlb;
+    if (car.glbVisual) {
+      car.glbVisual.visible = showGlb;
+    }
+    const dims = vehicleDimensions(car.role, showGlb);
+    car.halfLength = dims.halfLength;
+    car.halfWidth = dims.halfWidth;
+    if (car.isSemi) {
+      car.groundGlow.position.z = showGlb ? 4.4 : 8.2;
+      car.tailGlow.position.z = showGlb ? -4.3 : -7.8;
+      car.aoMesh.scale.z = showGlb ? 0.65 : 1.0;
+    }
+  }
+
+  private applyParkedVisual(ps: ParkedVehicleSlot): void {
+    const showGlb = this.useGlbVehicles && ps.glbReady && Boolean(ps.glbVisual);
+    ps.classicVisual.visible = !showGlb;
+    if (ps.glbVisual) {
+      ps.glbVisual.visible = showGlb;
+    }
+  }
+
+  private syncVehicleVisualModes(): void {
+    for (const car of this.movingFleet) {
+      this.applyMovingVisual(car);
+    }
+    for (const ps of this.parkedSlots) {
+      this.applyParkedVisual(ps);
+    }
+  }
+
   private createHolidayGiftSleigh(withHeadGlow = false): THREE.Group {
     const sleigh = new THREE.Group();
     const body = new THREE.Mesh(this.sleighBodyGeo, this.sleighRedMat);
@@ -674,6 +739,9 @@ export class AmbientTraffic {
   private ensureFleetInitialized(): void {
     if (this.fleetInitialized) return;
     this.fleetInitialized = true;
+    if (this.useGlbVehicles) {
+      preloadVehicleGlbs();
+    }
 
     let nonSemiLaneCounter = 0;
     let semiLaneCounter = 0;
@@ -681,7 +749,7 @@ export class AmbientTraffic {
       const { role, flow } = MOVING_ROSTER[k];
       const root = new THREE.Group();
       const isSemi = role === 'semi_coca' || role === 'semi_tesla';
-      const dims = vehicleDimensions(role);
+      const dims = vehicleDimensions(role, false);
       const laneSlot = isSemi ? semiLaneCounter++ : nonSemiLaneCounter++;
 
       const ao = new THREE.Mesh(isSemi ? this.semiAoPlaneGeo : this.aoPlaneGeo, this.aoShadowMat);
@@ -691,26 +759,39 @@ export class AmbientTraffic {
       let semiHandle: AccurateSemiHandle | undefined;
       let cyberHandle: AccurateCybertruckHandle | undefined;
       let roadsterHandle: StarmanRoadsterGroup | undefined;
+      let classicVisual: THREE.Object3D;
+      let glbId: VehicleGlbId | undefined;
 
       if (role === 'semi_coca' || role === 'semi_tesla') {
         semiHandle = createAccurateTeslaSemi(role === 'semi_coca' ? 'coca_cola' : 'tesla');
         semiHandle.group.scale.setScalar(0.72);
         semiHandle.group.rotation.y = Math.PI; // -Z forward -> +Z forward
-        root.add(semiHandle.group);
+        classicVisual = semiHandle.group;
+        glbId = 'semi';
       } else if (role === 'cyber_tree' || role === 'cyber_plow') {
         cyberHandle = createAccurateCybertruck(role === 'cyber_tree', role === 'cyber_plow');
         cyberHandle.group.scale.setScalar(0.94);
         cyberHandle.group.rotation.y = Math.PI; // -Z forward -> +Z forward
-        root.add(cyberHandle.group);
-      } else if (role === 'roadster') {
+        classicVisual = cyberHandle.group;
+        glbId = 'cybertruck';
+      } else if (role === 'roadster' || role === 'cybercab') {
         roadsterHandle = createAccurateStarmanRoadster();
-        roadsterHandle.scale.setScalar(0.92);
+        roadsterHandle.scale.setScalar(role === 'cybercab' ? 0.90 : 0.92);
         roadsterHandle.rotation.y = -Math.PI * 0.5; // +X forward -> +Z forward
-        root.add(roadsterHandle);
+        classicVisual = roadsterHandle;
+        glbId = role === 'cybercab' ? 'cybercab' : 'roadster';
       } else {
         const sleigh = this.createHolidayGiftSleigh(true);
         sleigh.position.y = 0.18;
-        root.add(sleigh);
+        classicVisual = sleigh;
+      }
+      root.add(classicVisual);
+
+      let glbSlot: THREE.Group | undefined;
+      if (glbId) {
+        glbSlot = new THREE.Group();
+        glbSlot.visible = false;
+        root.add(glbSlot);
       }
 
       const groundGlow = new THREE.Mesh(this.beamPlaneGeo, this.beamMat);
@@ -723,8 +804,12 @@ export class AmbientTraffic {
       root.add(groundGlow, tailGlow);
 
       this.movingLayer.add(root);
-      this.movingFleet.push({
+      const car: MovingVehicle = {
         group: root,
+        aoMesh: ao,
+        classicVisual,
+        glbVisual: glbSlot,
+        glbReady: false,
         groundGlow,
         tailGlow,
         role,
@@ -753,43 +838,83 @@ export class AmbientTraffic {
         smoothRoll: 0,
         blockedSec: 0,
         avoidLat: 0,
-      });
+      };
+      this.movingFleet.push(car);
+
+      if (glbId && glbSlot) {
+        const mountScale = role === 'cybercab' ? 0.98 : isSemi ? 1.0 : 0.96;
+        mountVehicleGlb(glbId, glbSlot, {
+          rotationY: 0,
+          scale: mountScale,
+          onMounted: () => {
+            car.glbReady = true;
+            this.applyMovingVisual(car);
+          },
+        });
+      }
     }
 
-    // Build 3 lightweight parked templates & pool 6 recyclable parked vehicle slots
-    const ctWrap = new THREE.Group();
-    const ctAo = new THREE.Mesh(this.aoPlaneGeo, this.aoShadowMat);
-    ctAo.position.y = 0.03;
-    const ctParked = createAccurateCybertruck(true, false);
-    ctParked.group.scale.setScalar(0.92);
-    ctParked.group.rotation.y = Math.PI;
-    ctWrap.add(ctAo, ctParked.group);
-
-    const rdWrap = new THREE.Group();
-    const rdAo = new THREE.Mesh(this.aoPlaneGeo, this.aoShadowMat);
-    rdAo.position.y = 0.03;
-    const rdParked = createAccurateStarmanRoadster();
-    rdParked.scale.setScalar(0.90);
-    rdParked.rotation.y = -Math.PI * 0.5;
-    rdWrap.add(rdAo, rdParked);
-
-    const slWrap = new THREE.Group();
-    const slAo = new THREE.Mesh(this.aoPlaneGeo, this.aoShadowMat);
-    slAo.position.y = 0.03;
-    slWrap.add(slAo, this.createHolidayGiftSleigh(false));
-
-    this.parkedTemplates.push(ctWrap, rdWrap, slWrap);
+    // Build lightweight recyclable parked vehicle slots directly (supporting live classic/GLB switching)
     for (let i = 0; i < PARKED_SLOT_COUNT; i++) {
-      const parked = this.parkedTemplates[i % this.parkedTemplates.length].clone();
+      const parked = new THREE.Group();
       parked.visible = false;
+      const ao = new THREE.Mesh(this.aoPlaneGeo, this.aoShadowMat);
+      ao.position.y = 0.03;
+      parked.add(ao);
+
+      const variant = i % 4;
+      let classicVisual: THREE.Object3D;
+      let glbId: VehicleGlbId | undefined;
+      let mountScale = 0.96;
+
+      if (variant === 0) {
+        const ct = createAccurateCybertruck(true, false);
+        ct.group.scale.setScalar(0.92);
+        ct.group.rotation.y = Math.PI;
+        classicVisual = ct.group;
+        glbId = 'cybertruck';
+      } else if (variant === 1 || variant === 2) {
+        const rd = createAccurateStarmanRoadster();
+        rd.scale.setScalar(0.90);
+        rd.rotation.y = -Math.PI * 0.5;
+        classicVisual = rd;
+        glbId = variant === 1 ? 'cybercab' : 'roadster';
+        mountScale = variant === 1 ? 0.98 : 0.95;
+      } else {
+        classicVisual = this.createHolidayGiftSleigh(false);
+      }
+      parked.add(classicVisual);
+
+      let glbSlot: THREE.Group | undefined;
+      if (glbId) {
+        glbSlot = new THREE.Group();
+        glbSlot.visible = false;
+        parked.add(glbSlot);
+      }
+
       this.parkedLayer.add(parked);
-      this.parkedSlots.push({
+      const slot: ParkedVehicleSlot = {
         group: parked,
+        classicVisual,
+        glbVisual: glbSlot,
+        glbReady: false,
         x: 0,
         z: 0,
         placed: false,
         side: i % 2 === 0 ? 1 : -1,
-      });
+      };
+      this.parkedSlots.push(slot);
+
+      if (glbId && glbSlot) {
+        mountVehicleGlb(glbId, glbSlot, {
+          rotationY: 0,
+          scale: mountScale,
+          onMounted: () => {
+            slot.glbReady = true;
+            this.applyParkedVisual(slot);
+          },
+        });
+      }
     }
   }
 
@@ -2273,13 +2398,13 @@ export class AmbientTraffic {
 
       car.wheelPhase += car.currentSpeed * 3.6 * dt;
 
-      if (car.semiHandle) {
+      if (car.semiHandle && car.classicVisual.visible) {
         car.semiHandle.update(dt, car.wheelPhase, isBraking, 0.22, time);
       }
-      if (car.cyberHandle) {
+      if (car.cyberHandle && car.classicVisual.visible) {
         car.cyberHandle.update(car.wheelPhase, time);
       }
-      if (car.roadsterHandle) {
+      if (car.roadsterHandle && car.classicVisual.visible) {
         car.roadsterHandle.updateWheels?.(car.wheelPhase);
       }
 
@@ -2443,9 +2568,16 @@ export class AmbientTraffic {
     this.parkedLayer.clear();
     this.pedLayer.clear();
 
-    for (const car of this.movingFleet) disposeObjectTree(car.group);
+    for (const car of this.movingFleet) {
+      if (car.glbVisual) car.glbVisual.userData.disposed = true;
+      disposeObjectTree(car.group);
+    }
     this.movingFleet.length = 0;
 
+    for (const ps of this.parkedSlots) {
+      if (ps.glbVisual) ps.glbVisual.userData.disposed = true;
+      disposeObjectTree(ps.group);
+    }
     for (const tpl of this.parkedTemplates) disposeObjectTree(tpl);
     this.parkedTemplates.length = 0;
     this.parkedSlots.length = 0;

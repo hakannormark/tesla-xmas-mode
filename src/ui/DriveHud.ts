@@ -31,7 +31,7 @@ import {
 import { DemoRouteModal, type SelectedDemoRoute } from './DemoRouteModal';
 
 export type CameraMode = 'chase' | 'map' | 'cinematic';
-export type VehicleKind = 'sleigh' | 'semi' | 'cybertruck' | 'starman';
+export type VehicleKind = 'sleigh' | 'semi' | 'cybertruck' | 'cybercab' | 'starman';
 
 const ICON_ELONVERSE =
   '<svg viewBox="0 0 64 64" width="22" height="22" aria-hidden="true"><defs><linearGradient id="evBg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#0b1738"/><stop offset="55%" stop-color="#19244d"/><stop offset="100%" stop-color="#7a1228"/></linearGradient><linearGradient id="evGold" x1="16" y1="12" x2="48" y2="52" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#fff4c4"/><stop offset="45%" stop-color="#ffd166"/><stop offset="100%" stop-color="#e8942c"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="15" fill="url(#evBg)" stroke="rgba(255,224,148,0.38)" stroke-width="2"/><ellipse cx="32" cy="34" rx="22" ry="8.5" transform="rotate(-22 32 34)" fill="none" stroke="#ffd166" stroke-width="2.6" stroke-linecap="round" opacity="0.9"/><path d="M32 10 L35.8 26.2 L51 30 L35.8 33.8 L32 51 L28.2 33.8 L13 30 L28.2 26.2 Z" fill="url(#evGold)"/><circle cx="32" cy="30" r="3.2" fill="#ffffff"/></svg>';
@@ -64,7 +64,8 @@ export interface DriveHudCallbacks {
   onToggleTraffic(): boolean;
   onToggleLiveElevation(): boolean;
   onSelectHouseMode(mode: HouseModelMode): void;
-  getFsdOptions(): { fsdPath: boolean; traffic: boolean; elevation: boolean; houseMode: HouseModelMode };
+  onToggleGlbVehicles(): boolean;
+  getFsdOptions(): { fsdPath: boolean; traffic: boolean; elevation: boolean; houseMode: HouseModelMode; glbVehicles: boolean };
 }
 
 export class DriveHud {
@@ -290,11 +291,13 @@ export class DriveHud {
           <section class="drawer-section">
             <div class="drawer-label" data-lbl="vehicle">Fordon</div>
             <div class="segmented cols-2">
-              <button type="button" class="active" data-vehicle="sleigh">🎅 Släde</button>
+              <button type="button" class="active" data-vehicle="sleigh" style="grid-column: span 2">🎅 Släde</button>
               <button type="button" data-vehicle="semi">🚛 Semi</button>
               <button type="button" data-vehicle="cybertruck">📐 Cybertruck</button>
+              <button type="button" data-vehicle="cybercab">🚖 Cybercab</button>
               <button type="button" data-vehicle="starman">🚀 Starman</button>
             </div>
+            <button type="button" class="toggle-chip" data-glb-vehicles aria-pressed="true" style="width:100%;margin-top:6px">🚘 Nya 3D-fordon</button>
           </section>
 
           <section class="drawer-section">
@@ -691,6 +694,10 @@ export class DriveHud {
         this.syncSettings();
       };
     });
+    q('[data-glb-vehicles]').onclick = () => {
+      this.callbacks.onToggleGlbVehicles();
+      this.syncSettings();
+    };
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-mix]').forEach(btn => {
       btn.onclick = () => {
@@ -1007,7 +1014,9 @@ export class DriveHud {
     setText('[data-vehicle="sleigh"]', d.vehicleSleigh);
     setText('[data-vehicle="semi"]', d.vehicleSemi);
     setText('[data-vehicle="cybertruck"]', d.vehicleCybertruck);
+    setText('[data-vehicle="cybercab"]', d.vehicleCybercab);
     setText('[data-vehicle="starman"]', d.vehicleStarman);
+    setText('[data-glb-vehicles]', d.glbVehiclesChip);
 
     setText('[data-lbl="camera"]', d.cameraLabel);
     setText('[data-cam="chase"]', d.camChase);
@@ -1215,6 +1224,7 @@ export class DriveHud {
     this.root.querySelector('[data-fsd-path]')?.setAttribute('aria-pressed', String(fsd.fsdPath));
     this.root.querySelector('[data-traffic]')?.setAttribute('aria-pressed', String(fsd.traffic));
     this.root.querySelector('[data-live-elevation]')?.setAttribute('aria-pressed', String(fsd.elevation));
+    this.root.querySelector('[data-glb-vehicles]')?.setAttribute('aria-pressed', String(fsd.glbVehicles));
     this.root.querySelectorAll<HTMLButtonElement>('[data-house-mode]').forEach(b =>
       b.classList.toggle('active', b.dataset.houseMode === fsd.houseMode)
     );
