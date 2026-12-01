@@ -194,9 +194,13 @@ def preview(spec,public=False):
         elif title=='fjallgarden':
             place(cache,style,'roof_cupola',inner[4],height+2.60)
         export_building(title)
+    render_preview(title,poly,height,camera)
+
+
+def render_preview(title,poly,height,camera):
     surface('Snömark',[(-150,-150,-.04),(150,-150,-.04),(150,150,-.04),(-150,150,-.04)],[(0,1,2,3)],(.48,.58,.73))
     outer=offset(poly,-1.28)
-    surface('Skottad gång',[(*p,-.012) for p in outer],[tuple(range(n))],(.28,.29,.34))
+    surface('Skottad gång',[(*p,-.012) for p in outer],[tuple(range(len(outer)))],(.28,.29,.34))
     scene=bpy.context.scene
     world=bpy.data.worlds.new('Blå timmen')
     scene.world=world

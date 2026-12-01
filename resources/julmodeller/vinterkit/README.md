@@ -2,6 +2,18 @@
 
 81 fristående GLB-moduler för kartstyrda byggnader i Christmas Elonverse. Alla fem paketen har samma 15 grundmoduler och anslutningsmått. `nordic_timber` har faluröd träpanel, ljusa foder och snidade räcken. `stone_townhouse` har aprikosputs, profilerade stensocklar, välvda fönster och smidesräcken.
 
+## Större villor
+
+Tre friliggande villor med en huvudkropp i två våningar och en lägre flygel. Sadeltakets gavlar har runda vindsfönster. Grundplanerna nedan är ytterväggarnas största mått, exklusive taksprång och balkonger.
+
+| Villa | Grundplan | Förhandsbild |
+|---|---|---|
+| [Lingonflygeln · GLB](byggnader/lingonflygeln.glb) | 14 × 12 m. Faluröd L-form med indragen entré i vinkeln mellan den låga flygeln och huvudgaveln. | [![Lingonflygeln](bilder/lingonflygeln.jpg)](bilder/lingonflygeln.jpg) |
+| [Stjärnudden · GLB](byggnader/stjarnudden.glb) | 14 × 12 m. Salviagrön jugendvilla med en utskjutande salong, två sneda hörn och en bred front mot trädgården. | [![Stjärnudden](bilder/stjarnudden.jpg)](bilder/stjarnudden.jpg) |
+| [Tallbacken · GLB](byggnader/tallbacken.glb) | 12 × 13 m. Korsvirkesvilla med en flygel i två förskjutna steg och entré på den indragna sidan. | [![Tallbacken](bilder/tallbacken.jpg)](bilder/tallbacken.jpg) |
+
+`villor.py` läser vinterkitets GLB-moduler och bygger fasader och tak efter varje villas planform. För att återskapa villorna och deras bilder, kör `blender -b --factory-startup --python-exit-code 1 -P villor.py` i denna katalog.
+
 ## Större byggnader
 
 Tre valbara GLB-byggnader kan användas direkt eller monteras om efter en annan kartpolygon. Grundplanerna nedan anges vid ytterväggen. Slutmodellerna inkluderar tak och utskjutande fasaddetaljer.
