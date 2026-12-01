@@ -1,8 +1,12 @@
 # Julmodeller
 
-47 fristående modellförslag för Vintervärlden. Välj en bild för att se en större förhandsvisning. Länken under bilden öppnar modellfilen på GitHub, där den kan laddas ned med **Download raw file**.
+52 fristående modellförslag för Vintervärlden. Välj en bild för att se en större förhandsvisning. Länken under bilden öppnar modellfilen på GitHub, där den kan laddas ned med **Download raw file**.
 
 Varje GLB innehåller geometri, material och texturer i meterskala med Y uppåt. Filerna kan öppnas separat i Blender eller läsas med Three.js GLTFLoader. Husen är färdiga exempel med fasta mått. Fordonen är statiska modeller för formgranskning, och rörelser som rengalopp och hjulrotation kräver separat animering vid eventuell integrering.
+
+## Omloppsbanan
+
+Fem Tesla-inspirerade fordon med en återhållen rymdfilmsstil. [Se Cybercab, Cybertruck, Semi och båda Roadster-modellerna](omloppsbanan/README.md)
 
 ## Modulärt vinterbyggnadskit
 
