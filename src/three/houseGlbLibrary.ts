@@ -73,7 +73,7 @@ function normalizeTemplate(raw: THREE.Group): HouseTemplate {
       mat.userData = { ...mat.userData, shared: true };
       const std = mat as THREE.MeshStandardMaterial;
       if (std.emissive && (std.emissive.r > 0.08 || std.emissive.g > 0.08 || std.emissive.b > 0.08)) {
-        std.emissiveIntensity = Math.max(std.emissiveIntensity ?? 1, 1.35);
+        std.emissiveIntensity = Math.max(std.emissiveIntensity ?? 1, 2.2);
       }
     }
   });
@@ -95,18 +95,25 @@ function loadHouseTemplate(index: number): Promise<HouseTemplate | null> {
   if (inflight) return inflight;
 
   const file = HOUSE_GLB_FILES[safeIdx];
+  const url =
+    typeof document !== 'undefined'
+      ? new URL(`models/houses/${file}`, document.baseURI).href
+      : `./models/houses/${file}`;
   const promise = scheduleLoad(
     () =>
       new Promise<HouseTemplate | null>((resolve) => {
         loader.load(
-          `./models/houses/${file}`,
+          url,
           (gltf) => {
             const tpl = normalizeTemplate(gltf.scene);
             templateCache.set(safeIdx, tpl);
             resolve(tpl);
           },
           undefined,
-          () => resolve(null)
+          (err) => {
+            console.warn('[houseGlbLibrary] Failed to load', file, err);
+            resolve(null);
+          }
         );
       })
   );
@@ -133,8 +140,8 @@ export function mountHouseGlb(
     if (!container.parent) return;
     const fit = THREE.MathUtils.clamp(
       Math.min((fitWidthM * 0.92) / tpl.sizeX, (fitDepthM * 0.92) / tpl.sizeZ),
-      0.72,
-      1.55
+      0.85,
+      2.35
     );
     const instance = tpl.scene.clone(true);
     instance.scale.setScalar(fit);

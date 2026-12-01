@@ -144,7 +144,7 @@ function formatCountdown(netIso: string | null): { label: string; isToday: boole
 }
 
 function pickRegionalSeeds(lat: number, lon: number): RegionalFlightSeed[] {
-  if (lat > 54 && lon > 4 && lon < 32) {
+  if (lat > 54.5 && lon > 4 && lon < 32) {
     return [
       { callsign: 'SAS403', airline: 'SAS', aircraft: 'Starman Roadster', originLabel: 'Stockholm · ARN', destinationLabel: 'Köpenhamn · CPH', altitudeM: 9600, groundspeedKts: 448, baseBearing: 124, headingDeg: 205, distanceKm: 18, resolved: false },
       { callsign: 'SAS142', airline: 'SAS', aircraft: 'Starman Roadster', originLabel: 'Oslo · OSL', destinationLabel: 'Stockholm · ARN', altitudeM: 10200, groundspeedKts: 462, baseBearing: 162, headingDeg: 95, distanceKm: 21, resolved: false },
@@ -152,20 +152,28 @@ function pickRegionalSeeds(lat: number, lon: number): RegionalFlightSeed[] {
       { callsign: 'DLH801', airline: 'Lufthansa', aircraft: 'Starman Roadster', originLabel: 'Stockholm · ARN', destinationLabel: 'Frankfurt · FRA', altitudeM: 8800, groundspeedKts: 430, baseBearing: 22, headingDeg: 192, distanceKm: 19, resolved: false },
     ];
   }
-  if (lon > -15 && lon < 40 && lat > 34) {
+  if (lon > -15 && lon <= 40 && lat > 34) {
     return [
-      { callsign: 'BAW781', airline: 'British Airways', aircraft: 'Starman Roadster', originLabel: 'Stockholm · ARN', destinationLabel: 'London · LHR', altitudeM: 10100, groundspeedKts: 455, baseBearing: 126, headingDeg: 235, distanceKm: 18, resolved: false },
-      { callsign: 'KLM1109', airline: 'KLM', aircraft: 'Starman Roadster', originLabel: 'Amsterdam · AMS', destinationLabel: 'Stockholm · ARN', altitudeM: 9400, groundspeedKts: 442, baseBearing: 168, headingDeg: 45, distanceKm: 22, resolved: false },
-      { callsign: 'AFR1062', airline: 'Air France', aircraft: 'Starman Roadster', originLabel: 'Paris · CDG', destinationLabel: 'Stockholm · ARN', altitudeM: 10600, groundspeedKts: 450, baseBearing: 256, headingDeg: 35, distanceKm: 24, resolved: false },
+      { callsign: 'BAW781', airline: 'British Airways', aircraft: 'Starman Roadster', originLabel: 'London · LHR', destinationLabel: 'Paris · CDG', altitudeM: 10100, groundspeedKts: 455, baseBearing: 126, headingDeg: 235, distanceKm: 18, resolved: false },
+      { callsign: 'KLM1109', airline: 'KLM', aircraft: 'Starman Roadster', originLabel: 'Amsterdam · AMS', destinationLabel: 'Zürich · ZRH', altitudeM: 9400, groundspeedKts: 442, baseBearing: 168, headingDeg: 165, distanceKm: 22, resolved: false },
+      { callsign: 'AFR1062', airline: 'Air France', aircraft: 'Starman Roadster', originLabel: 'Paris · CDG', destinationLabel: 'Milano · MXP', altitudeM: 10600, groundspeedKts: 450, baseBearing: 256, headingDeg: 135, distanceKm: 24, resolved: false },
       { callsign: 'DLH400', airline: 'Lufthansa', aircraft: 'Starman Roadster', originLabel: 'Frankfurt · FRA', destinationLabel: 'New York · JFK', altitudeM: 11200, groundspeedKts: 492, baseBearing: 28, headingDeg: 295, distanceKm: 20, resolved: false },
     ];
   }
-  if (lon < -35) {
+  if (lon < -105) {
     return [
       { callsign: 'UAL1', airline: 'United Airlines', aircraft: 'Starman Roadster', originLabel: 'San Francisco · SFO', destinationLabel: 'Singapore · SIN', altitudeM: 10900, groundspeedKts: 495, baseBearing: 120, headingDeg: 290, distanceKm: 18, resolved: false },
       { callsign: 'DAL40', airline: 'Delta Air Lines', aircraft: 'Starman Roadster', originLabel: 'Los Angeles · LAX', destinationLabel: 'Sydney · SYD', altitudeM: 10400, groundspeedKts: 488, baseBearing: 166, headingDeg: 235, distanceKm: 22, resolved: false },
-      { callsign: 'AAL100', airline: 'American Airlines', aircraft: 'Starman Roadster', originLabel: 'New York · JFK', destinationLabel: 'London · LHR', altitudeM: 11100, groundspeedKts: 505, baseBearing: 252, headingDeg: 55, distanceKm: 24, resolved: false },
-      { callsign: 'ACA872', airline: 'Air Canada', aircraft: 'Starman Roadster', originLabel: 'Toronto · YYZ', destinationLabel: 'Frankfurt · FRA', altitudeM: 10600, groundspeedKts: 480, baseBearing: 24, headingDeg: 50, distanceKm: 20, resolved: false },
+      { callsign: 'UAL218', airline: 'United Airlines', aircraft: 'Starman Roadster', originLabel: 'Los Angeles · LAX', destinationLabel: 'New York · JFK', altitudeM: 11100, groundspeedKts: 505, baseBearing: 252, headingDeg: 75, distanceKm: 24, resolved: false },
+      { callsign: 'SWA412', airline: 'Southwest', aircraft: 'Starman Roadster', originLabel: 'Las Vegas · LAS', destinationLabel: 'San Francisco · SFO', altitudeM: 10200, groundspeedKts: 468, baseBearing: 24, headingDeg: 310, distanceKm: 20, resolved: false },
+    ];
+  }
+  if (lon < -45) {
+    return [
+      { callsign: 'AAL100', airline: 'American Airlines', aircraft: 'Starman Roadster', originLabel: 'New York · JFK', destinationLabel: 'London · LHR', altitudeM: 11100, groundspeedKts: 505, baseBearing: 120, headingDeg: 55, distanceKm: 19, resolved: false },
+      { callsign: 'DAL4', airline: 'Delta Air Lines', aircraft: 'Starman Roadster', originLabel: 'New York · JFK', destinationLabel: 'Paris · CDG', altitudeM: 10800, groundspeedKts: 492, baseBearing: 166, headingDeg: 62, distanceKm: 22, resolved: false },
+      { callsign: 'ACA872', airline: 'Air Canada', aircraft: 'Starman Roadster', originLabel: 'Toronto · YYZ', destinationLabel: 'Frankfurt · FRA', altitudeM: 10600, groundspeedKts: 480, baseBearing: 252, headingDeg: 50, distanceKm: 24, resolved: false },
+      { callsign: 'UAL14', airline: 'United Airlines', aircraft: 'Starman Roadster', originLabel: 'Newark · EWR', destinationLabel: 'London · LHR', altitudeM: 11300, groundspeedKts: 500, baseBearing: 24, headingDeg: 58, distanceKm: 20, resolved: false },
     ];
   }
   return [
@@ -215,6 +223,8 @@ export class LiveWorldDataManager {
 
   private aircraft: AircraftReport[] = [];
   private flightsFetchedAtMs = 0;
+  private lastFetchLat = NaN;
+  private lastFetchLon = NaN;
   private gpsFlights = false;
   private flightRequest = 0;
   private flightsLive = false;
@@ -303,7 +313,7 @@ export class LiveWorldDataManager {
   }
 
   private refreshRegionalRoutes(now: number): void {
-    const newRegionKey = `${Math.round(this.lastLat / 15)}:${Math.round(this.lastLon / 25)}`;
+    const newRegionKey = `${Math.round(this.lastLat / 5)}:${Math.round(this.lastLon / 5)}`;
     if (newRegionKey !== this.regionKey) {
       this.regionKey = newRegionKey;
       this.regionalSeeds = pickRegionalSeeds(this.lastLat, this.lastLon);
@@ -343,9 +353,29 @@ export class LiveWorldDataManager {
     });
   }
 
+  resetLocation(lat?: number, lon?: number): void {
+    this.flightRequest++;
+    this.aircraft = [];
+    this.flightsLive = false;
+    this.lastFlightsFetchMs = 0;
+    this.flightsFetchedAtMs = 0;
+    this.lastRouteSeedMs = 0;
+    this.regionKey = '';
+    this.lastFetchLat = NaN;
+    this.lastFetchLon = NaN;
+    if (lat !== undefined && lon !== undefined) {
+      this.lastLat = lat;
+      this.lastLon = lon;
+      this.regionalSeeds = pickRegionalSeeds(lat, lon);
+      this.regionKey = `${Math.round(lat / 5)}:${Math.round(lon / 5)}`;
+    }
+  }
+
   private refreshFlights(now: number): void {
     if (now - this.lastFlightsFetchMs < 15000) return;
     this.lastFlightsFetchMs = now;
+    this.lastFetchLat = this.lastLat;
+    this.lastFetchLon = this.lastLon;
     const request = ++this.flightRequest;
     const url = `https://api.adsb.lol/v2/lat/${this.lastLat.toFixed(3)}/lon/${this.lastLon.toFixed(3)}/dist/60`;
     void this.fetchJson<{ ac?: AircraftReport[] }>(url, 5000).then(data => {
@@ -356,15 +386,14 @@ export class LiveWorldDataManager {
     });
   }
 
-  update(lat: number, lon: number, gps: boolean, hasFix: boolean): void {
-    if (this.gpsFlights !== gps) {
-      this.flightRequest++;
-      this.lastFlightsFetchMs = 0;
-      this.flightsFetchedAtMs = 0;
-      this.aircraft = [];
-      this.flightsLive = false;
+  update(lat: number, lon: number, fetchLiveFlights: boolean, hasFix: boolean): void {
+    const movedFar =
+      Number.isFinite(this.lastFetchLat) &&
+      haversineKm(this.lastFetchLat, this.lastFetchLon, lat, lon) > 20;
+    if (this.gpsFlights !== fetchLiveFlights || movedFar) {
+      this.resetLocation(lat, lon);
     }
-    this.gpsFlights = gps;
+    this.gpsFlights = fetchLiveFlights;
     this.lastLat = lat;
     this.lastLon = lon;
     const now = Date.now();
@@ -372,7 +401,7 @@ export class LiveWorldDataManager {
     this.refreshIss(now);
     this.refreshSpaceX(now);
     this.refreshRegionalRoutes(now);
-    if (gps && hasFix) this.refreshFlights(now);
+    if (fetchLiveFlights && hasFix) this.refreshFlights(now);
   }
 
   getState(): LiveWorldState {

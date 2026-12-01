@@ -186,6 +186,17 @@ export class FlightStars {
     }
   }
 
+  clear(): void {
+    this.flights.clear();
+    this.selected = '';
+    this.panel.hidden = true;
+    for (const [id, button] of this.buttons) {
+      if (id === 'pole') continue;
+      button.remove();
+      this.buttons.delete(id);
+    }
+  }
+
   dispose(): void {
     this.root.remove();
   }

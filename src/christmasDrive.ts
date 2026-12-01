@@ -379,6 +379,12 @@ if (!stage) {
     roadSnapBlend = 0;
     gpsLatBias = 0;
     steerLaneSway = 0;
+    smoothRawLat = 0;
+    activeLaneLat = 0;
+    activeLaneIdx = -1;
+    lastLaneRoadKey = '';
+    laneCandidateIdx = -1;
+    laneCandidateSec = 0;
     demoHasInit = false;
     horizonY = 0;
     idleStoppedSec = 0;
@@ -413,10 +419,25 @@ if (!stage) {
     follow();
   }
 
+  function clearActiveFlights(lat?: number, lon?: number): void {
+    live.resetLocation(lat, lon);
+    for (const model of aircraftModels.values()) {
+      flightsRoot.remove(model);
+    }
+    aircraftModels.clear();
+    activeFlights = [];
+    flightStars.clear();
+    lastUi = -1000;
+  }
+
   function setDemo(enabled: boolean): void {
     if (enabled && trial) setTrial(false);
     routeDemo = undefined;
     demo = enabled ? new LocalDemoDrive() : undefined;
+    clearActiveFlights(
+      demo ? demo.map.snapshot.originLat : undefined,
+      demo ? demo.map.snapshot.originLon : undefined
+    );
     hud.setDemoState(enabled, demoSpeedKmh);
     resetTrackState();
     follow();
@@ -429,6 +450,7 @@ if (!stage) {
       hud.setDemoState(false, demoSpeedKmh);
     }
     trial = enabled ? new TerrainTrial() : undefined;
+    clearActiveFlights();
     hud.trialPanelEl.hidden = !enabled;
     if (enabled) relief ??= createTrialTerrain();
     if (relief) relief.visible = enabled;
@@ -473,12 +495,14 @@ if (!stage) {
       if (route.kind === 'bundled') {
         routeDemo = undefined;
         demo = new LocalDemoDrive();
+        clearActiveFlights(demo.map.snapshot.originLat, demo.map.snapshot.originLon);
         const label = i18n.getLocale() === 'en' ? route.preset.nameEn : route.preset.nameSv;
         hud.setDemoState(true, demoSpeedKmh, `${route.preset.flag} ${label}`);
       } else {
         demo = undefined;
         routeDemo = new RouteDemoDrive(route);
         const initPos = routeDemo.getInitialPosition();
+        clearActiveFlights(initPos.lat, initPos.lon);
         demoPrevHeading = initPos.headingDeg;
         demoHasInit = true;
         director.resetLiveRoute();
@@ -1236,7 +1260,7 @@ if (!stage) {
 
     if (now - lastUi >= 200) {
       lastUi = now;
-      live.update(frame.latitude, frame.longitude, !anyDemo && !trial, fix);
+      live.update(frame.latitude, frame.longitude, !trial, fix);
       liveState = live.getState();
       lastFlightStateSec = time;
       activeFlights = trial ? [] : liveState.flights;

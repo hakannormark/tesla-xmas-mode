@@ -24,6 +24,19 @@ import { createAccurateSuperchargerPlaza, type SuperchargerPlazaHandle } from '.
 import { VillageLights } from './VillageLights';
 import { HOUSE_GLB_FILES, mountHouseGlb, preloadHouseGlbs } from './houseGlbLibrary';
 
+function hashBuildingUnit(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  }
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
 const asphalt = createWinterRoad();
 asphalt.polygonOffset = true;
 asphalt.polygonOffsetFactor = -1;
@@ -1435,18 +1448,19 @@ export class ChristmasMap {
       const foundation = levels[0] - 0.3;
       const nearDetail = b.centerX * b.centerX + b.centerZ * b.centerZ <= 140 * 140;
 
-      // Mount sculpted ChatGPT GLB houses on ~42% of eligible residential lots
+      const heroHash = hashBuildingUnit(b.id);
+      // Mount sculpted ChatGPT GLB houses on ~55% of eligible residential lots
       if (
-        cottage &&
         !church &&
         !isGiga &&
-        cottage.variation < 0.42 &&
-        b.widthM >= 5.5 &&
-        b.depthM >= 5.5 &&
-        b.widthM <= 18 &&
-        b.depthM <= 18 &&
-        job.heroHouseCount < 24 &&
-        b.centerX * b.centerX + b.centerZ * b.centerZ <= 190 * 190
+        !b.tesla &&
+        (home || (b.kind === 'large_building' && b.areaM2 < 380)) &&
+        heroHash < 0.55 &&
+        b.widthM >= 4.5 &&
+        b.depthM >= 4.5 &&
+        b.widthM <= 24 &&
+        b.depthM <= 24 &&
+        job.heroHouseCount < 36
       ) {
         const heroShape = outline(b.footprint);
         const heroWinding = THREE.ShapeUtils.isClockWise(heroShape.getPoints()) ? 1 : -1;
@@ -1473,7 +1487,7 @@ export class ChristmasMap {
         const hnz = (-heroWinding * (hc.x - ha.x)) / hLen;
         const streetYaw = Math.atan2(hnx, hnz);
 
-        const modelIdx = Math.floor(cottage.variation * 1000) % HOUSE_GLB_FILES.length;
+        const modelIdx = Math.floor((heroHash / 0.55) * 997) % HOUSE_GLB_FILES.length;
         const anchor = new THREE.Group();
         anchor.position.set(b.centerX, base, b.centerZ);
         anchor.rotation.y = streetYaw;
@@ -1500,6 +1514,19 @@ export class ChristmasMap {
           0,
           Math.max(4, b.widthM * 1.24),
           Math.max(4, b.depthM * 1.24),
+          1,
+          0,
+          base
+        );
+        this.jobAddDetail(
+          job,
+          lightPool,
+          b.centerX,
+          0.065,
+          b.centerZ,
+          streetYaw,
+          Math.max(5.5, b.widthM * 0.9),
+          Math.max(5.5, b.depthM * 0.9),
           1,
           0,
           base
