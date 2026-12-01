@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { isConstrainedGpu } from '../core/deviceProfile';
 
 export type VehicleGlbId =
   | 'cybercab'
@@ -50,7 +51,30 @@ interface VehicleTemplate {
 const loader = new GLTFLoader();
 const templateCache = new Map<VehicleGlbId, VehicleTemplate>();
 const pendingLoads = new Map<VehicleGlbId, Promise<VehicleTemplate | null>>();
+const vehicleLoadQueue: Array<() => void> = [];
+let activeVehicleLoads = 0;
 let preloaded = false;
+
+function scheduleVehicleLoad<T>(task: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const run = () => {
+      activeVehicleLoads++;
+      task()
+        .then(resolve, reject)
+        .finally(() => {
+          activeVehicleLoads--;
+          const next = vehicleLoadQueue.shift();
+          if (next) next();
+        });
+    };
+    const maxConcurrent = isConstrainedGpu() ? 1 : 3;
+    if (activeVehicleLoads < maxConcurrent) {
+      run();
+    } else {
+      vehicleLoadQueue.push(run);
+    }
+  });
+}
 
 function normalizeVehicleTemplate(raw: THREE.Group): VehicleTemplate {
   raw.updateMatrixWorld(true);
@@ -112,21 +136,24 @@ function loadVehicleTemplate(id: VehicleGlbId): Promise<VehicleTemplate | null> 
       ? new URL(`models/vehicles/${file}`, document.baseURI).href
       : `./models/vehicles/${file}`;
 
-  const promise = new Promise<VehicleTemplate | null>((resolve) => {
-    loader.load(
-      url,
-      (gltf) => {
-        const tpl = normalizeVehicleTemplate(gltf.scene);
-        templateCache.set(id, tpl);
-        resolve(tpl);
-      },
-      undefined,
-      (err) => {
-        console.warn('[vehicleGlbLibrary] Failed to load', file, err);
-        resolve(null);
-      }
-    );
-  });
+  const promise = scheduleVehicleLoad(
+    () =>
+      new Promise<VehicleTemplate | null>((resolve) => {
+        loader.load(
+          url,
+          (gltf) => {
+            const tpl = normalizeVehicleTemplate(gltf.scene);
+            templateCache.set(id, tpl);
+            resolve(tpl);
+          },
+          undefined,
+          (err) => {
+            console.warn('[vehicleGlbLibrary] Failed to load', file, err);
+            resolve(null);
+          }
+        );
+      })
+  );
 
   pendingLoads.set(id, promise);
   return promise;

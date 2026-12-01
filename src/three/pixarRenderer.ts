@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { isConstrainedGpu } from '../core/deviceProfile';
 import { GraphicsQuality } from '../core/environment';
 import { i18n } from '../core/i18n';
 
@@ -223,13 +224,19 @@ export class PixarStage {
     this.rimLight.position.set(-28, 18, -45);
     this.scene.add(this.rimLight);
 
-    const maxSamples = this.renderer.capabilities.isWebGL2
-      ? Math.min(4, this.renderer.capabilities.maxSamples || 0)
-      : 0;
-    const composerTarget = new THREE.WebGLRenderTarget(this.curWidth, this.curHeight, {
-      type: THREE.HalfFloatType,
-      samples: maxSamples,
-    });
+    const constrained = isConstrainedGpu();
+    const maxSamples =
+      !constrained && this.renderer.capabilities.isWebGL2
+        ? Math.min(4, this.renderer.capabilities.maxSamples || 0)
+        : 0;
+    const composerTarget = new THREE.WebGLRenderTarget(
+      constrained ? Math.min(this.curWidth, 1280) : this.curWidth,
+      constrained ? Math.min(this.curHeight, 720) : this.curHeight,
+      {
+        type: constrained ? THREE.UnsignedByteType : THREE.HalfFloatType,
+        samples: maxSamples,
+      }
+    );
     this.composer = new EffectComposer(this.renderer, composerTarget);
     this.composer.setPixelRatio(dpr);
     this.composer.setSize(this.curWidth, this.curHeight);
@@ -367,6 +374,7 @@ export class PixarStage {
   }
 
   private getTargetDpr(): number {
+    if (isConstrainedGpu()) return 1.0;
     const cap = this.quality === 'eco' ? 1.1 : 1.5;
     return Math.min(window.devicePixelRatio || 1, cap);
   }

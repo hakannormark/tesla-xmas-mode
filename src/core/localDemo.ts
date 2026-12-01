@@ -1,4 +1,5 @@
 import { streetAtCar } from '../three/mappedRoads';
+import { isConstrainedGpu } from './deviceProfile';
 import districtRaw from './defaultDemo.json';
 import type {
   OsmBiome,
@@ -200,7 +201,7 @@ const latMax = masterOriginLat - (pathMinZ - 450) / 110540;
 const lonMin = masterOriginLon + (pathMinX - 450) / (111320 * masterCosLat);
 const lonMax = masterOriginLon + (pathMaxX + 450) / (111320 * masterCosLat);
 
-const MAX_WINDOW_BUILDINGS = 115;
+const MAX_WINDOW_BUILDINGS = isConstrainedGpu() ? 52 : 92;
 
 export function buildWindowSnapshot(centerX: number, centerZ: number, version: number): OsmWorldState {
   const winLat = masterOriginLat - centerZ / 110540;

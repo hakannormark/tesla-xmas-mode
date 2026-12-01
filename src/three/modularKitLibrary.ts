@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { isConstrainedGpu } from '../core/deviceProfile';
 import type { HolidayThemeId } from '../core/environment';
 
 export type ModularStyleId =
@@ -105,7 +106,8 @@ function scheduleLoad<T>(task: () => Promise<T>): Promise<T> {
           if (next) next();
         });
     };
-    if (activeLoads < 6) {
+    const maxConcurrent = isConstrainedGpu() ? 2 : 6;
+    if (activeLoads < maxConcurrent) {
       run();
     } else {
       loadQueue.push(run);
@@ -164,6 +166,10 @@ function extractModuleParts(style: ModularStyleId, scene: THREE.Group): ModularP
   return parts;
 }
 
+const ACTIVE_MODULAR_STYLES: readonly ModularStyleId[] = isConstrainedGpu()
+  ? ['nordic_timber', 'stone_townhouse']
+  : MODULAR_STYLES;
+
 function loadStyle(style: ModularStyleId): void {
   const extras = STYLE_EXTRA_MODULES[style] ?? [];
   const allModules = [...MODULAR_MODULE_NAMES, ...extras];
@@ -207,10 +213,10 @@ function loadStyle(style: ModularStyleId): void {
       if (!firstStyleAnnounced) {
         firstStyleAnnounced = true;
         kitRevision++;
-      } else if (completedStyleLoads >= MODULAR_STYLES.length) {
+      } else if (completedStyleLoads >= ACTIVE_MODULAR_STYLES.length) {
         kitRevision++;
       }
-    } else if (completedStyleLoads >= MODULAR_STYLES.length && firstStyleAnnounced) {
+    } else if (completedStyleLoads >= ACTIVE_MODULAR_STYLES.length && firstStyleAnnounced) {
       kitRevision++;
     }
   });
@@ -219,7 +225,7 @@ function loadStyle(style: ModularStyleId): void {
 export function preloadModularKit(): void {
   if (startedPreload) return;
   startedPreload = true;
-  for (const style of MODULAR_STYLES) {
+  for (const style of ACTIVE_MODULAR_STYLES) {
     loadStyle(style);
   }
 }
@@ -231,6 +237,12 @@ export function getModularKitRevision(): number {
 export function getLoadedModularStyle(preferred: ModularStyleId): LoadedModularStyle | null {
   const exact = loadedStyles.get(preferred);
   if (exact) return exact;
+  if (isConstrainedGpu()) {
+    const fallbackId: ModularStyleId =
+      preferred === 'alpine_frame' ? 'nordic_timber' : 'stone_townhouse';
+    const mapped = loadedStyles.get(fallbackId);
+    if (mapped) return mapped;
+  }
   for (const style of loadedStyles.values()) {
     return style;
   }

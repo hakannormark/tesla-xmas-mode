@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { isConstrainedGpu } from '../core/deviceProfile';
 
 export const HOUSE_GLB_FILES = [
   'saffranskvarnen.glb',
@@ -32,6 +33,15 @@ export const CIVIC_LANDMARK_GLB_FILES = [
   'vinterpalatset.glb',
 ] as const;
 
+export const TESLA_SAFE_HOUSE_GLB_FILES = [
+  'saffranskvarnen.glb',
+  'skepparstugan.glb',
+  'urmakarvillan.glb',
+  'lotshuset.glb',
+  'stjarnkikarstugan.glb',
+  'kransvillan.glb',
+] as const;
+
 interface HouseTemplate {
   scene: THREE.Group;
   sizeX: number;
@@ -47,7 +57,6 @@ let activeLoads = 0;
 let preloaded = false;
 let preloadedExtended = false;
 const instTmpMat = new THREE.Matrix4();
-const instCombinedMat = new THREE.Matrix4();
 
 function scheduleLoad<T>(task: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -61,7 +70,8 @@ function scheduleLoad<T>(task: () => Promise<T>): Promise<T> {
           if (next) next();
         });
     };
-    if (activeLoads < 3) {
+    const maxConcurrent = isConstrainedGpu() ? 1 : 3;
+    if (activeLoads < maxConcurrent) {
       run();
     } else {
       loadQueue.push(run);
@@ -88,7 +98,7 @@ function prepareGeometryForMerge(
   worldMatrix: THREE.Matrix4
 ): THREE.BufferGeometry | null {
   if (!source.attributes.position) return null;
-  const g = source.index ? source.toNonIndexed() : source.clone();
+  const g = source.clone();
   g.morphAttributes = {};
   g.applyMatrix4(worldMatrix);
   if (!g.attributes.normal) {
@@ -141,29 +151,31 @@ function normalizeTemplate(raw: THREE.Group): HouseTemplate {
     const inst = obj as THREE.InstancedMesh;
     if (inst.isInstancedMesh) {
       const mat = Array.isArray(inst.material) ? inst.material[0] : inst.material;
-      if (!mat) return;
+      if (!mat || !inst.geometry.attributes.position) return;
       tuneSharedMaterial(mat);
-      let bucket = buckets.get(mat);
-      if (!bucket) {
-        bucket = [];
-        buckets.set(mat, bucket);
+      const cleanGeo = inst.geometry.clone();
+      cleanGeo.morphAttributes = {};
+      if (!cleanGeo.attributes.normal) {
+        cleanGeo.computeVertexNormals();
       }
+      for (const attrName of Object.keys(cleanGeo.attributes)) {
+        if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv') {
+          cleanGeo.deleteAttribute(attrName);
+        }
+      }
+      cleanGeo.userData = { ...cleanGeo.userData, shared: true };
+      const cleanInst = new THREE.InstancedMesh(cleanGeo, mat, inst.count);
+      inst.matrixWorld.decompose(cleanInst.position, cleanInst.quaternion, cleanInst.scale);
       for (let k = 0; k < inst.count; k++) {
         inst.getMatrixAt(k, instTmpMat);
-        instCombinedMat.multiplyMatrices(inst.matrixWorld, instTmpMat);
-        if (instCombinedMat.determinant() < 0) {
-          const baked = inst.geometry.clone();
-          baked.userData = { ...baked.userData, shared: true };
-          const fallbackInst = new THREE.Mesh(baked, mat);
-          fallbackInst.applyMatrix4(instCombinedMat);
-          fallbackInst.castShadow = false;
-          fallbackInst.receiveShadow = true;
-          optimizedRoot.add(fallbackInst);
-          continue;
-        }
-        const prepared = prepareGeometryForMerge(inst.geometry, instCombinedMat);
-        if (prepared) bucket.push(prepared);
+        cleanInst.setMatrixAt(k, instTmpMat);
       }
+      cleanInst.instanceMatrix.needsUpdate = true;
+      cleanInst.computeBoundingBox();
+      cleanInst.computeBoundingSphere();
+      cleanInst.castShadow = false;
+      cleanInst.receiveShadow = true;
+      optimizedRoot.add(cleanInst);
       return;
     }
 
@@ -212,22 +224,34 @@ function normalizeTemplate(raw: THREE.Group): HouseTemplate {
       }
     }
 
+    const anyIndexed = geoms.some((g) => Boolean(g.index));
+    const allIndexed = geoms.every((g) => Boolean(g.index));
+    let mergeInput = geoms;
+    if (anyIndexed && !allIndexed) {
+      mergeInput = geoms.map((g) => {
+        if (!g.index) return g;
+        const nonIdx = g.toNonIndexed();
+        g.dispose();
+        return nonIdx;
+      });
+    }
+
     let merged: THREE.BufferGeometry | null = null;
     try {
-      merged = mergeGeometries(geoms, false);
+      merged = mergeGeometries(mergeInput, false);
     } catch {
       merged = null;
     }
 
     if (merged) {
-      for (const g of geoms) g.dispose();
+      for (const g of mergeInput) g.dispose();
       merged.userData = { ...merged.userData, shared: true };
       const mergedMesh = new THREE.Mesh(merged, mat);
       mergedMesh.castShadow = false;
       mergedMesh.receiveShadow = true;
       optimizedRoot.add(mergedMesh);
     } else {
-      for (const g of geoms) {
+      for (const g of mergeInput) {
         g.userData = { ...g.userData, shared: true };
         const fallbackMesh = new THREE.Mesh(g, mat);
         fallbackMesh.castShadow = false;
@@ -329,7 +353,7 @@ export function mountHouseGlbByFile(
 ): void {
   const { minScale = 0.85, maxScale = 2.35, onMounted } = options;
   const attach = (tpl: HouseTemplate) => {
-    if (!container.parent) return;
+    if (!container.parent || container.userData?.disposed === true) return;
     const fit = THREE.MathUtils.clamp(
       Math.min((fitWidthM * 0.92) / tpl.sizeX, (fitDepthM * 0.92) / tpl.sizeZ),
       minScale,
@@ -359,6 +383,7 @@ export function mountHouseGlb(
   fitDepthM: number,
   onMounted?: (topHeightM: number) => void
 ): void {
-  const safeIdx = ((index % HOUSE_GLB_FILES.length) + HOUSE_GLB_FILES.length) % HOUSE_GLB_FILES.length;
-  mountHouseGlbByFile(HOUSE_GLB_FILES[safeIdx], container, fitWidthM, fitDepthM, { onMounted });
+  const pool = isConstrainedGpu() ? TESLA_SAFE_HOUSE_GLB_FILES : HOUSE_GLB_FILES;
+  const safeIdx = ((index % pool.length) + pool.length) % pool.length;
+  mountHouseGlbByFile(pool[safeIdx], container, fitWidthM, fitDepthM, { onMounted });
 }

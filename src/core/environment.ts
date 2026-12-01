@@ -1,3 +1,5 @@
+import { isConstrainedGpu } from './deviceProfile';
+
 export type SkyMood = 'midnight' | 'twilight' | 'daylight' | 'auto';
 export type GraphicsQuality = 'ultra' | 'eco';
 export type HolidayThemeId = 'classic' | 'nordic' | 'cyber2099';
@@ -134,7 +136,7 @@ function computeHolidayCalendar(now: Date, mode: CalendarPreviewMode): HolidayCa
 
 export class EnvironmentManager {
   private skyMood: SkyMood = 'midnight';
-  private quality: GraphicsQuality = 'ultra';
+  private quality: GraphicsQuality = isConstrainedGpu() ? 'eco' : 'ultra';
   private frostEnabled = true;
   private theme: HolidayThemeId = 'classic';
   private calendarMode: CalendarPreviewMode = 'auto';

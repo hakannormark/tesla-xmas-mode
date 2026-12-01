@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { isConstrainedGpu } from '../core/deviceProfile';
 import type { HolidayThemeId } from '../core/environment';
 import type { OsmMapSnapshot, OsmPoint2D, OsmRoadRibbon } from '../core/osmWorld';
 import {
@@ -1540,6 +1541,9 @@ export class ChristmasMap {
       parts.forEach(part => part.dispose());
     }
     job.batches.clear();
+    job.group.traverse((obj) => {
+      obj.userData = { ...obj.userData, disposed: true };
+    });
     job.group.clear();
     this.pendingJob = null;
   }
@@ -1821,12 +1825,14 @@ export class ChristmasMap {
         return { streetYaw, fitWidthM, fitDepthM };
       };
 
+      const constrained = isConstrainedGpu();
+
       const isCompactGlb =
         this.houseMode !== 'classic' &&
         !church &&
         !isGiga &&
         !b.tesla &&
-        job.heroHouseCount < 64 &&
+        job.heroHouseCount < (constrained ? 20 : 64) &&
         (home || (b.kind === 'large_building' && shapeInfo.polyArea < 340)) &&
         obbMin >= 4.5 &&
         obbMax <= 22 &&
@@ -1837,7 +1843,7 @@ export class ChristmasMap {
         this.houseMode === 'all_new' &&
         !isCompactGlb &&
         home &&
-        job.heroHouseCount < 76 &&
+        job.heroHouseCount < (constrained ? 24 : 76) &&
         shapeInfo.fillRatio >= 0.52 &&
         shapeInfo.fillRatio < 0.68 &&
         obbMin >= 6.5 &&
@@ -1845,6 +1851,7 @@ export class ChristmasMap {
         shapeInfo.aspect <= 1.75;
 
       const isCivicLandmarkGlb =
+        !constrained &&
         this.houseMode === 'all_new' &&
         !isCompactGlb &&
         !isIrregularVillaGlb &&
@@ -1880,8 +1887,11 @@ export class ChristmasMap {
             target.roofY = base + topH;
           });
         } else if (isIrregularVillaGlb) {
+          const villaPool = constrained
+            ? (['lingonflygeln.glb', 'tallbacken.glb'] as const)
+            : IRREGULAR_VILLA_GLB_FILES;
           const villaFile =
-            IRREGULAR_VILLA_GLB_FILES[Math.floor(heroHash * 997) % IRREGULAR_VILLA_GLB_FILES.length];
+            villaPool[Math.floor(heroHash * 997) % villaPool.length];
           mountHouseGlbByFile(villaFile, anchor, fitWidthM, fitDepthM, {
             minScale: 0.65,
             maxScale: 1.35,
@@ -1943,13 +1953,14 @@ export class ChristmasMap {
         !church &&
         !isGiga &&
         !b.tesla &&
-        job.modularBuildingCount < 140 &&
+        (!constrained || b.centerX * b.centerX + b.centerZ * b.centerZ <= 145 * 145) &&
+        job.modularBuildingCount < (constrained ? 16 : 140) &&
         b.footprint.length >= 3
       ) {
         const rawStories = THREE.MathUtils.clamp(
           Math.round(height / 3.2),
           1,
-          shapeInfo.polyArea > 1800 ? 4 : 6
+          constrained ? 3 : shapeInfo.polyArea > 1800 ? 4 : 6
         );
         const isResidential = home || (rawStories <= 2 && shapeInfo.polyArea < 280);
         const stories = isResidential ? Math.min(2, rawStories) : rawStories;
@@ -3582,12 +3593,23 @@ export class ChristmasMap {
       job.smoke = smoke;
     }
 
-    // Atomic double-buffered swap into the scene (old resources deferred for 1 frame)
+    // Atomic double-buffered swap into the scene (or immediate disposal on constrained GPUs)
     this.flushRetiringResources();
-    this.retiringResources = this.activeResources;
+    const oldContent = this.activeContent;
+    oldContent.remove(this.celebrationGroup);
+    this.group.remove(oldContent);
+    oldContent.traverse((obj) => {
+      obj.userData = { ...obj.userData, disposed: true };
+    });
+    oldContent.clear();
 
-    this.activeContent.remove(this.celebrationGroup);
-    this.group.remove(this.activeContent);
+    if (isConstrainedGpu()) {
+      disposeResourceBag(this.activeResources);
+      this.retiringResources = null;
+    } else {
+      this.retiringResources = this.activeResources;
+    }
+
     this.celebrationGroup.clear();
     this.celebrationNodes = [];
     this.celebrationGroup.position.set(0, 0, 0);

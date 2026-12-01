@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { initAnalytics, trackEvent } from './core/analytics';
 import { RouteDemoDrive } from './core/demoRoutes';
+import { isConstrainedGpu } from './core/deviceProfile';
 import { LiveElevationManager } from './core/liveElevation';
 import { LiveWorldDataManager, type LiveFlight } from './core/liveWorldData';
 import { LocalDemoDrive } from './core/localDemo';
@@ -47,7 +48,7 @@ const { stage, fallbackEl } = createPixarStageOrFallback(stageHost, {
   bloomStrength: 0.44,
   bloomRadius: 0.55,
   bloomThreshold: 0.78,
-  initialQuality: 'ultra',
+  initialQuality: isConstrainedGpu() ? 'eco' : 'ultra',
   exposure: 1.04,
   fsdContrast: true,
 });
@@ -57,6 +58,10 @@ if (!stage) {
   if (fallbackEl) root.appendChild(fallbackEl);
 } else {
   const { scene, camera, renderer } = stage;
+  renderer.domElement.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    trackEvent('webgl_context_lost');
+  });
 
   const hud = new DriveHud(root);
   hud.worldEl.prepend(stageHost);
@@ -365,7 +370,7 @@ if (!stage) {
 
   // Unified shadow-casting key light (collapses 4 global lights to 3 across the whole scene)
   stage.enableKeyShadow({
-    mapSize: 1024,
+    mapSize: isConstrainedGpu() ? 512 : 1024,
     extent: 60,
     far: 165,
     normalBias: 0.08,
