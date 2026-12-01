@@ -498,6 +498,17 @@ export class HolidayAudioEngine {
     return Math.min(1, this.beatPulse);
   }
 
+  isRunning(): boolean {
+    return Boolean(this.ctx && this.ctx.state === 'running');
+  }
+
+  private primeWindBed(): void {
+    if (!this.ctx || !this.windGain || this.ctx.state !== 'running' || this.mixMode === 'muted') return;
+    const now = this.ctx.currentTime;
+    const floor = Math.max(0.055, this.windGain.gain.value);
+    this.windGain.gain.setTargetAtTime(floor, now, 0.08);
+  }
+
   unlock(): void {
     if (!this.ctx) {
       const AudioCtx =
@@ -505,6 +516,12 @@ export class HolidayAudioEngine {
       if (!AudioCtx) return;
 
       this.ctx = new AudioCtx();
+      this.ctx.onstatechange = () => {
+        if (this.ctx?.state === 'running') {
+          this.applyGainStates();
+          this.primeWindBed();
+        }
+      };
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = 0;
 
@@ -544,9 +561,17 @@ export class HolidayAudioEngine {
     }
 
     if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+      this.ctx.resume()
+        .then(() => {
+          this.applyGainStates();
+          this.primeWindBed();
+        })
+        .catch(() => {});
+    } else if (this.ctx.state === 'running') {
+      this.applyGainStates();
+      this.primeWindBed();
     }
-    if (this.routing === 'media' && this.mediaAudioEl) {
+    if (this.routing === 'media' && this.mediaAudioEl && this.mediaAudioEl.paused) {
       this.mediaAudioEl.play().catch(() => {});
     }
     this.preloadSantaVoice();

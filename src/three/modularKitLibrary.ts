@@ -1,0 +1,299 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { HolidayThemeId } from '../core/environment';
+
+export type ModularStyleId =
+  | 'nordic_timber'
+  | 'stone_townhouse'
+  | 'alpine_frame'
+  | 'canal_brick'
+  | 'snowdrop_jugend';
+
+export const MODULAR_STYLES: readonly ModularStyleId[] = [
+  'nordic_timber',
+  'stone_townhouse',
+  'alpine_frame',
+  'canal_brick',
+  'snowdrop_jugend',
+] as const;
+
+export const MODULAR_URBAN_STYLES: readonly ModularStyleId[] = [
+  'stone_townhouse',
+  'canal_brick',
+  'snowdrop_jugend',
+  'alpine_frame',
+] as const;
+
+export type ModularModuleName =
+  | 'ground_entrance_4m'
+  | 'ground_window_4m'
+  | 'ground_shop_4m'
+  | 'upper_window_4m'
+  | 'upper_balcony_4m'
+  | 'upper_bay_4m'
+  | 'filler_ground_2m'
+  | 'filler_upper_2m'
+  | 'corner_ground'
+  | 'corner_upper'
+  | 'eave_4m'
+  | 'eave_2m'
+  | 'dormer'
+  | 'chimney'
+  | 'roof_cupola';
+
+export const MODULAR_MODULE_NAMES: readonly ModularModuleName[] = [
+  'ground_entrance_4m',
+  'ground_window_4m',
+  'ground_shop_4m',
+  'upper_window_4m',
+  'upper_balcony_4m',
+  'upper_bay_4m',
+  'filler_ground_2m',
+  'filler_upper_2m',
+  'corner_ground',
+  'corner_upper',
+  'eave_4m',
+  'eave_2m',
+  'dormer',
+  'chimney',
+  'roof_cupola',
+] as const;
+
+export interface ModularPart {
+  material: THREE.Material;
+  geometry: THREE.BufferGeometry;
+}
+
+export interface LoadedModularStyle {
+  style: ModularStyleId;
+  modules: Record<ModularModuleName, ModularPart[]>;
+  gableMaterial: THREE.Material | null;
+}
+
+const loader = new GLTFLoader();
+const sharedMaterials = new Map<string, THREE.Material>();
+const loadedStyles = new Map<ModularStyleId, LoadedModularStyle>();
+const loadQueue: Array<() => void> = [];
+
+let globalWindowGlowMat: THREE.MeshStandardMaterial | null = null;
+const windowEmissiveWarm = new THREE.Color('#ff9e3d');
+const windowEmissiveCyber = new THREE.Color('#5ce4ff');
+
+let activeLoads = 0;
+let startedPreload = false;
+let kitRevision = 0;
+let firstStyleAnnounced = false;
+let completedStyleLoads = 0;
+
+function scheduleLoad<T>(task: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const run = () => {
+      activeLoads++;
+      task()
+        .then(resolve, reject)
+        .finally(() => {
+          activeLoads--;
+          const next = loadQueue.shift();
+          if (next) next();
+        });
+    };
+    if (activeLoads < 6) {
+      run();
+    } else {
+      loadQueue.push(run);
+    }
+  });
+}
+
+function getOrCreateSharedMaterial(style: ModularStyleId, rawMat: THREE.Material): THREE.Material {
+  const matName = rawMat.name || 'default';
+  const key = matName === 'WindowGlow' ? 'global:WindowGlow' : `${style}:${matName}`;
+  const existing = sharedMaterials.get(key);
+  if (existing) return existing;
+
+  rawMat.userData = { ...rawMat.userData, shared: true };
+  if (matName === 'WindowGlow') {
+    const std = rawMat as THREE.MeshStandardMaterial;
+    std.emissiveIntensity = 1.6;
+    globalWindowGlowMat = std;
+  }
+  sharedMaterials.set(key, rawMat);
+  return rawMat;
+}
+
+function extractModuleParts(style: ModularStyleId, scene: THREE.Group): ModularPart[] {
+  scene.updateMatrixWorld(true);
+  const parts: ModularPart[] = [];
+
+  scene.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry || !mesh.material) return;
+    const rawMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    if (!rawMat) return;
+    if (!mesh.geometry.attributes.position) return;
+
+    const material = getOrCreateSharedMaterial(style, rawMat);
+    const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+    g.morphAttributes = {};
+    g.applyMatrix4(mesh.matrixWorld);
+    if (!g.attributes.normal) {
+      g.computeVertexNormals();
+    }
+    for (const attr of Object.keys(g.attributes)) {
+      if (attr !== 'position' && attr !== 'normal') {
+        g.deleteAttribute(attr);
+      }
+    }
+    g.userData = { ...g.userData, shared: true };
+    parts.push({ material, geometry: g });
+
+    // Dispose raw uncloned glTF geometry since parts hold the normalized buffers
+    if (mesh.geometry !== g) {
+      mesh.geometry.dispose();
+    }
+  });
+
+  return parts;
+}
+
+function loadStyle(style: ModularStyleId): void {
+  const entries = MODULAR_MODULE_NAMES.map((modName) => {
+    const url =
+      typeof document !== 'undefined'
+        ? new URL(`models/vinterkit/${style}/${modName}.glb`, document.baseURI).href
+        : `./models/vinterkit/${style}/${modName}.glb`;
+    return scheduleLoad(
+      () =>
+        new Promise<[ModularModuleName, ModularPart[]] | null>((resolve) => {
+          loader.load(
+            url,
+            (gltf) => {
+              resolve([modName, extractModuleParts(style, gltf.scene)]);
+            },
+            undefined,
+            (err) => {
+              console.warn('[modularKitLibrary] Failed to load', style, modName, err);
+              resolve(null);
+            }
+          );
+        })
+    );
+  });
+
+  void Promise.all(entries).then((results) => {
+    completedStyleLoads++;
+    if (results.every((r) => r !== null)) {
+      const modules = {} as Record<ModularModuleName, ModularPart[]>;
+      for (const item of results) {
+        if (item) modules[item[0]] = item[1];
+      }
+      const gableMaterial =
+        sharedMaterials.get(`${style}:WallPlaster`) ??
+        sharedMaterials.get(`${style}:WallTimber`) ??
+        sharedMaterials.get(`${style}:StoneBase`) ??
+        null;
+      loadedStyles.set(style, { style, modules, gableMaterial });
+
+      if (!firstStyleAnnounced) {
+        firstStyleAnnounced = true;
+        kitRevision++;
+      } else if (completedStyleLoads >= MODULAR_STYLES.length) {
+        kitRevision++;
+      }
+    } else if (completedStyleLoads >= MODULAR_STYLES.length && firstStyleAnnounced) {
+      kitRevision++;
+    }
+  });
+}
+
+export function preloadModularKit(): void {
+  if (startedPreload) return;
+  startedPreload = true;
+  for (const style of MODULAR_STYLES) {
+    loadStyle(style);
+  }
+}
+
+export function getModularKitRevision(): number {
+  return kitRevision;
+}
+
+export function getLoadedModularStyle(preferred: ModularStyleId): LoadedModularStyle | null {
+  const exact = loadedStyles.get(preferred);
+  if (exact) return exact;
+  for (const style of loadedStyles.values()) {
+    return style;
+  }
+  return null;
+}
+
+export function updateModularKitAtmosphere(
+  nightFactor: number,
+  beat: number,
+  lightShow: number,
+  theme: HolidayThemeId
+): void {
+  if (!globalWindowGlowMat) return;
+  globalWindowGlowMat.emissive.copy(theme === 'cyber2099' ? windowEmissiveCyber : windowEmissiveWarm);
+  globalWindowGlowMat.emissiveIntensity =
+    (0.25 + nightFactor * 1.95) * (1 + beat * 0.14 + lightShow * 0.35);
+}
+
+const xformPos = new THREE.Vector3();
+const xformQuat = new THREE.Quaternion();
+const xformEuler = new THREE.Euler();
+const xformScale = new THREE.Vector3();
+const xformMat = new THREE.Matrix4();
+
+export function transformModularPart(
+  source: THREE.BufferGeometry,
+  x: number,
+  y: number,
+  z: number,
+  yaw: number,
+  scaleX = 1,
+  scaleY = 1,
+  scaleZ = 1
+): THREE.BufferGeometry {
+  const g = source.clone();
+  xformPos.set(x, y, z);
+  xformEuler.set(0, yaw, 0, 'YXZ');
+  xformQuat.setFromEuler(xformEuler);
+  xformScale.set(scaleX, scaleY, scaleZ);
+  xformMat.compose(xformPos, xformQuat, xformScale);
+  g.applyMatrix4(xformMat);
+  return g;
+}
+
+export function transformMiteredEavePart(
+  source: THREE.BufferGeometry,
+  widthM: number,
+  x: number,
+  y: number,
+  z: number,
+  yaw: number,
+  scaleX: number,
+  startHalfTurn: number,
+  endHalfTurn: number
+): THREE.BufferGeometry {
+  const g = source.clone();
+  if (startHalfTurn !== 0 || endHalfTurn !== 0) {
+    const pos = g.attributes.position;
+    const invScaleX = scaleX > 0.05 ? 1 / scaleX : 1;
+    for (let i = 0; i < pos.count; i++) {
+      let lx = pos.getX(i);
+      const lz = pos.getZ(i);
+      const t = Math.min(1, Math.max(0, lx / widthM + 0.5));
+      lx += lz * invScaleX * (t * endHalfTurn - (1 - t) * startHalfTurn);
+      pos.setX(i, lx);
+    }
+    pos.needsUpdate = true;
+  }
+  xformPos.set(x, y, z);
+  xformEuler.set(0, yaw, 0, 'YXZ');
+  xformQuat.setFromEuler(xformEuler);
+  xformScale.set(scaleX, 1, 1);
+  xformMat.compose(xformPos, xformQuat, xformScale);
+  g.applyMatrix4(xformMat);
+  return g;
+}

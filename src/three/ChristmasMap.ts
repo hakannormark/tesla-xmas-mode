@@ -22,7 +22,19 @@ import { buildingWallHeight, cottageModel, cottageStyles, roofProjection } from 
 import { buildCottageBay } from './cottageBay';
 import { createAccurateSuperchargerPlaza, type SuperchargerPlazaHandle } from './teslaModels';
 import { VillageLights } from './VillageLights';
-import { HOUSE_GLB_FILES, mountHouseGlb, preloadHouseGlbs } from './houseGlbLibrary';
+import { HOUSE_GLB_COUNT, mountHouseGlb, preloadHouseGlbs } from './houseGlbLibrary';
+import {
+  MODULAR_STYLES,
+  MODULAR_URBAN_STYLES,
+  getLoadedModularStyle,
+  getModularKitRevision,
+  preloadModularKit,
+  transformMiteredEavePart,
+  transformModularPart,
+  updateModularKitAtmosphere,
+} from './modularKitLibrary';
+
+export type HouseModelMode = 'all_new' | 'compact_glb' | 'classic';
 
 function hashBuildingUnit(id: string): number {
   let h = 2166136261;
@@ -570,40 +582,131 @@ function buildBirchCrownGeometry(): THREE.BufferGeometry {
 const birchTrunkGeo = buildBirchTrunkGeometry();
 const birchCrownGeo = buildBirchCrownGeometry();
 
-function createLandmarkLabelMesh(text: string, isGiga: boolean): { mesh: THREE.Mesh; texture: THREE.CanvasTexture; material: THREE.MeshBasicMaterial } {
-  const w = 512, h = 112;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createLinearGradient(0, 0, w, h);
-  if (isGiga) {
-    grad.addColorStop(0, '#c80c26');
-    grad.addColorStop(1, '#10182b');
-  } else {
-    grad.addColorStop(0, 'rgba(98, 14, 30, 0.94)');
-    grad.addColorStop(1, 'rgba(32, 14, 42, 0.94)');
+const GLB_HOUSES_STORAGE_KEY = 'tesla-xmas-glb-houses';
+const HOUSE_MODE_STORAGE_KEY = 'tesla-xmas-house-mode';
+
+function simplifyModularFootprint(points: OsmPoint2D[]): OsmPoint2D[] {
+  const deduped: OsmPoint2D[] = [];
+  for (const pt of points) {
+    const prev = deduped[deduped.length - 1];
+    if (!prev || Math.hypot(pt.x - prev.x, pt.z - prev.z) >= 0.25) {
+      deduped.push({ x: pt.x, z: pt.z });
+    }
   }
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.roundRect(6, 6, w - 12, h - 12, 22);
-  ctx.fill();
-  ctx.strokeStyle = isGiga ? '#ffffff' : '#ffd166';
-  ctx.lineWidth = 6;
-  ctx.stroke();
-  ctx.fillStyle = '#fff8eb';
-  ctx.font = '700 36px "Cinzel", Georgia, serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text.slice(0, 26), w * 0.5, h * 0.52, w - 48);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide });
-  const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(isGiga ? 10.5 : 7.0, isGiga ? 2.3 : 1.54),
-    material
-  );
-  return { mesh, texture, material };
+  while (
+    deduped.length > 3 &&
+    Math.hypot(deduped[0].x - deduped[deduped.length - 1].x, deduped[0].z - deduped[deduped.length - 1].z) < 0.25
+  ) {
+    deduped.pop();
+  }
+  if (deduped.length < 3) return [];
+
+  let pts = deduped;
+  let changed = true;
+  while (changed && pts.length > 3) {
+    changed = false;
+    const next: OsmPoint2D[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      if (pts.length - (i - next.length) <= 3 && next.length + (pts.length - i) <= 3) {
+        next.push(pts[i]);
+        continue;
+      }
+      const prev = next.length > 0 ? next[next.length - 1] : pts[pts.length - 1];
+      const cur = pts[i];
+      const nxt = pts[(i + 1) % pts.length];
+      const uX = cur.x - prev.x;
+      const uZ = cur.z - prev.z;
+      const vX = nxt.x - cur.x;
+      const vZ = nxt.z - cur.z;
+      const uLen = Math.hypot(uX, uZ);
+      const vLen = Math.hypot(vX, vZ);
+      if (uLen < 1e-4 || vLen < 1e-4) {
+        changed = true;
+        continue;
+      }
+      const cos = (uX * vX + uZ * vZ) / (uLen * vLen);
+      if (cos > 0.990 && next.length + (pts.length - 1 - i) >= 3) {
+        changed = true;
+        continue;
+      }
+      next.push(cur);
+    }
+    pts = next;
+  }
+
+  let perimeter = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    perimeter += Math.hypot(b.x - a.x, b.z - a.z);
+  }
+  if (pts.length < 3 || perimeter < 6) return [];
+
+  // Enforce CCW in (x, -z) so tangent (tx, tz) maps to local +X and outward normal (-tz, tx) maps to local +Z
+  if (THREE.ShapeUtils.isClockWise(outline(pts).getPoints())) {
+    pts = [...pts].reverse();
+  }
+  return pts;
+}
+
+interface FootprintShapeInfo {
+  polyArea: number;
+  obbW: number;
+  obbD: number;
+  fillRatio: number;
+  aspect: number;
+}
+
+function analyzeFootprintShape(footprint: OsmPoint2D[]): FootprintShapeInfo {
+  const n = footprint.length;
+  let signedArea = 0;
+  for (let i = 0; i < n; i++) {
+    const a = footprint[i];
+    const b = footprint[(i + 1) % n];
+    signedArea += a.x * b.z - b.x * a.z;
+  }
+  const polyArea = Math.abs(signedArea) * 0.5;
+
+  let minObbArea = Infinity;
+  let bestW = 0;
+  let bestD = 0;
+  for (let i = 0; i < n; i++) {
+    const a = footprint[i];
+    const b = footprint[(i + 1) % n];
+    const ex = b.x - a.x;
+    const ez = b.z - a.z;
+    const len = Math.hypot(ex, ez);
+    if (len < 1e-4) continue;
+    const ux = ex / len;
+    const uz = ez / len;
+    const vx = -uz;
+    const vz = ux;
+    let minU = Infinity, maxU = -Infinity;
+    let minV = Infinity, maxV = -Infinity;
+    for (let j = 0; j < n; j++) {
+      const p = footprint[j];
+      const u = p.x * ux + p.z * uz;
+      const v = p.x * vx + p.z * vz;
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+    const w = maxU - minU;
+    const d = maxV - minV;
+    const obbArea = w * d;
+    if (obbArea < minObbArea) {
+      minObbArea = obbArea;
+      bestW = w;
+      bestD = d;
+    }
+  }
+  if (!Number.isFinite(minObbArea) || bestW <= 0 || bestD <= 0) {
+    return { polyArea, obbW: 0, obbD: 0, fillRatio: 0, aspect: 99 };
+  }
+  const fillRatio = polyArea / Math.max(0.1, bestW * bestD);
+  const aspect = Math.max(bestW, bestD) / Math.max(0.1, Math.min(bestW, bestD));
+  return { polyArea, obbW: bestW, obbD: bestD, fillRatio, aspect };
 }
 
 // Scallops give the snow cap the outline of individual laden branches.
@@ -781,6 +884,7 @@ export function updateChristmasMapAtmosphere(
       plaza.update(time, lightShow, daylight);
     }
   }
+  updateModularKitAtmosphere(nightFactor, beat, lightShow, theme);
 }
 
 export interface ChristmasBuildingTarget {
@@ -1056,7 +1160,7 @@ interface MapBuildJob {
   buildingIndex: number;
   gigaCount: number;
   heroHouseCount: number;
-  landmarkSigns: number;
+  modularBuildingCount: number;
   roadPropsDone: boolean;
   batchKeys?: THREE.Material[];
   batchMergeIdx: number;
@@ -1097,11 +1201,49 @@ export class ChristmasMap {
   private signalLenses?: THREE.InstancedMesh;
   private signalLensMeta: Array<{ role: 'red' | 'amber' | 'green'; phase: number }> = [];
   private gigaFacadeSlots: GigaFacadeSlot[] = [];
+  private houseMode: HouseModelMode = (() => {
+    try {
+      if (typeof localStorage === 'undefined') return 'all_new';
+      const saved = localStorage.getItem(HOUSE_MODE_STORAGE_KEY);
+      if (saved === 'all_new' || saved === 'compact_glb' || saved === 'classic') return saved;
+      if (localStorage.getItem(GLB_HOUSES_STORAGE_KEY) === '0') return 'classic';
+      return 'all_new';
+    } catch {
+      return 'all_new';
+    }
+  })();
 
   constructor() {
-    preloadHouseGlbs();
+    if (this.houseMode !== 'classic') {
+      preloadHouseGlbs();
+    }
+    if (this.houseMode === 'all_new') {
+      preloadModularKit();
+    }
     this.activeContent.add(this.celebrationGroup);
     this.group.add(this.activeContent, this.villageLights.group);
+  }
+
+  getHouseMode(): HouseModelMode {
+    return this.houseMode;
+  }
+
+  setHouseMode(mode: HouseModelMode): void {
+    this.houseMode = mode;
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(HOUSE_MODE_STORAGE_KEY, mode);
+        localStorage.setItem(GLB_HOUSES_STORAGE_KEY, mode === 'classic' ? '0' : '1');
+      }
+    } catch {
+      // Ignore storage errors in restricted browser contexts
+    }
+    if (mode !== 'classic') {
+      preloadHouseGlbs();
+    }
+    if (mode === 'all_new') {
+      preloadModularKit();
+    }
   }
 
   shiftActiveContent(offset: THREE.Vector3): void {
@@ -1316,6 +1458,30 @@ export class ChristmasMap {
     geometries.push(geometry);
   }
 
+  private jobBatchModularGeometry(job: MapBuildJob, geometry: THREE.BufferGeometry, material: THREE.Material): void {
+    const g = geometry.index ? geometry.toNonIndexed() : geometry;
+    if (!g.attributes.position || g.attributes.position.count === 0) {
+      g.dispose();
+      if (g !== geometry) geometry.dispose();
+      return;
+    }
+    if (!g.attributes.normal) {
+      g.computeVertexNormals();
+    }
+    for (const attr of Object.keys(g.attributes)) {
+      if (attr !== 'position' && attr !== 'normal') {
+        g.deleteAttribute(attr);
+      }
+    }
+    if (g !== geometry) geometry.dispose();
+    let geometries = job.batches.get(material);
+    if (!geometries) {
+      geometries = [];
+      job.batches.set(material, geometries);
+    }
+    geometries.push(g);
+  }
+
   private stepPhase0Surfaces(job: MapBuildJob): void {
     const { snapshot, elevation } = job;
     const nodes = new Map<string, Set<OsmRoadRibbon>>();
@@ -1448,19 +1614,28 @@ export class ChristmasMap {
       const foundation = levels[0] - 0.3;
       const nearDetail = b.centerX * b.centerX + b.centerZ * b.centerZ <= 140 * 140;
 
+      const shapeInfo = b.footprint.length >= 3
+        ? analyzeFootprintShape(b.footprint)
+        : {
+            polyArea: b.areaM2,
+            obbW: b.widthM,
+            obbD: b.depthM,
+            fillRatio: 1,
+            aspect: Math.max(b.widthM, b.depthM) / Math.max(0.1, Math.min(b.widthM, b.depthM)),
+          };
       const heroHash = hashBuildingUnit(b.id);
-      // Mount sculpted ChatGPT GLB houses on ~55% of eligible residential lots
+      // Use sculpted GLB houses on 100% of compact standalone footprints; odd/elongated/large footprints use modular kit or procedural OSM extrusion
       if (
+        this.houseMode !== 'classic' &&
         !church &&
         !isGiga &&
         !b.tesla &&
-        (home || (b.kind === 'large_building' && b.areaM2 < 380)) &&
-        heroHash < 0.55 &&
-        b.widthM >= 4.5 &&
-        b.depthM >= 4.5 &&
-        b.widthM <= 24 &&
-        b.depthM <= 24 &&
-        job.heroHouseCount < 36
+        job.heroHouseCount < 64 &&
+        (home || (b.kind === 'large_building' && shapeInfo.polyArea < 340)) &&
+        Math.min(shapeInfo.obbW, shapeInfo.obbD) >= 4.5 &&
+        Math.max(shapeInfo.obbW, shapeInfo.obbD) <= 22 &&
+        shapeInfo.aspect <= 1.85 &&
+        shapeInfo.fillRatio >= 0.68
       ) {
         const heroShape = outline(b.footprint);
         const heroWinding = THREE.ShapeUtils.isClockWise(heroShape.getPoints()) ? 1 : -1;
@@ -1487,7 +1662,12 @@ export class ChristmasMap {
         const hnz = (-heroWinding * (hc.x - ha.x)) / hLen;
         const streetYaw = Math.atan2(hnx, hnz);
 
-        const modelIdx = Math.floor((heroHash / 0.55) * 997) % HOUSE_GLB_FILES.length;
+        const obbMin = Math.min(shapeInfo.obbW, shapeInfo.obbD);
+        const obbMax = Math.max(shapeInfo.obbW, shapeInfo.obbD);
+        const fitWidthM = Math.abs(hLen - obbMax) <= Math.abs(hLen - obbMin) ? obbMax : obbMin;
+        const fitDepthM = fitWidthM === obbMax ? obbMin : obbMax;
+
+        const modelIdx = Math.floor(heroHash * HOUSE_GLB_COUNT) % HOUSE_GLB_COUNT;
         const anchor = new THREE.Group();
         anchor.position.set(b.centerX, base, b.centerZ);
         anchor.rotation.y = streetYaw;
@@ -1501,7 +1681,7 @@ export class ChristmasMap {
           isChurch: false,
         };
         job.buildingTargets.push(target);
-        mountHouseGlb(modelIdx, anchor, b.widthM, b.depthM, (topH) => {
+        mountHouseGlb(modelIdx, anchor, fitWidthM, fitDepthM, (topH) => {
           target.roofY = base + topH;
         });
 
@@ -1511,9 +1691,9 @@ export class ChristmasMap {
           b.centerX,
           0.022,
           b.centerZ,
-          0,
-          Math.max(4, b.widthM * 1.24),
-          Math.max(4, b.depthM * 1.24),
+          streetYaw,
+          Math.max(4, fitWidthM * 1.24),
+          Math.max(4, fitDepthM * 1.24),
           1,
           0,
           base
@@ -1525,8 +1705,8 @@ export class ChristmasMap {
           0.065,
           b.centerZ,
           streetYaw,
-          Math.max(5.5, b.widthM * 0.9),
-          Math.max(5.5, b.depthM * 0.9),
+          Math.max(5.5, fitWidthM * 0.9),
+          Math.max(5.5, fitDepthM * 0.9),
           1,
           0,
           base
@@ -1536,6 +1716,284 @@ export class ChristmasMap {
           return false;
         }
         continue;
+      }
+
+      if (
+        this.houseMode === 'all_new' &&
+        !church &&
+        !isGiga &&
+        !b.tesla &&
+        job.modularBuildingCount < 140 &&
+        b.footprint.length >= 3
+      ) {
+        const stories = THREE.MathUtils.clamp(
+          Math.round(height / 3.2),
+          1,
+          shapeInfo.polyArea > 1800 ? 4 : 6
+        );
+        const stylePool =
+          stories >= 3 || shapeInfo.polyArea >= 280 ? MODULAR_URBAN_STYLES : MODULAR_STYLES;
+        const preferredStyle = stylePool[Math.floor(heroHash * 997) % stylePool.length];
+        const styleData = getLoadedModularStyle(preferredStyle);
+        const modRing = styleData ? simplifyModularFootprint(b.footprint) : [];
+
+        if (styleData && modRing.length >= 3) {
+          const modHeight = stories * 3.2;
+          const modShape = outline(modRing);
+          if (elevation) {
+            const skirt = new THREE.ExtrudeGeometry(modShape, {
+              depth: base - foundation + 0.06,
+              bevelEnabled: false,
+            });
+            this.jobBatchGeometry(
+              job,
+              skirt.rotateX(-Math.PI / 2).translate(0, foundation, 0),
+              foundationStone
+            );
+          }
+
+          const n = modRing.length;
+          const edgeVecs: Array<{ dx: number; dz: number; len: number; tx: number; tz: number; nx: number; nz: number; yaw: number }> = [];
+          let longestEdge = 0;
+          for (let i = 0; i < n; i++) {
+            const a = modRing[i];
+            const c = modRing[(i + 1) % n];
+            const dx = c.x - a.x;
+            const dz = c.z - a.z;
+            const len = Math.hypot(dx, dz) || 0.001;
+            const tx = dx / len;
+            const tz = dz / len;
+            const nx = -tz;
+            const nz = tx;
+            if (len > longestEdge) longestEdge = len;
+            edgeVecs.push({ dx, dz, len, tx, tz, nx, nz, yaw: Math.atan2(nx, nz) });
+          }
+
+          const modStreet = clearance.nearestStreet({ x: b.centerX, z: b.centerZ });
+          let mainEdgeIdx = 0;
+          let bestEdgeScore = -Infinity;
+          for (let i = 0; i < n; i++) {
+            const a = modRing[i];
+            const c = modRing[(i + 1) % n];
+            const ev = edgeVecs[i];
+            let score = ev.len;
+            if (modStreet && ev.len >= 3) {
+              const sx = modStreet.x - (a.x + c.x) * 0.5;
+              const sz = modStreet.z - (a.z + c.z) * 0.5;
+              const facing = (ev.nx * sx + ev.nz * sz) / (Math.hypot(sx, sz) || 1);
+              score += facing * Math.min(25, longestEdge * 1.6);
+            }
+            if (score > bestEdgeScore) {
+              bestEdgeScore = score;
+              mainEdgeIdx = i;
+            }
+          }
+
+          // Half-turn miter factors per vertex (positive at outward convex corners in (x, -z) CCW winding)
+          const cornerHalfTurns = modRing.map((_, i) => {
+            const u = edgeVecs[(i - 1 + n) % n];
+            const v = edgeVecs[i];
+            const cross = u.tz * v.tx - u.tx * v.tz;
+            const dot = u.tx * v.tx + u.tz * v.tz;
+            return THREE.MathUtils.clamp(Math.tan(0.5 * Math.atan2(cross, dot)), -2.0, 2.0);
+          });
+
+          const placeModular = (
+            modName: keyof typeof styleData.modules,
+            x: number,
+            y: number,
+            z: number,
+            yaw: number,
+            scaleX = 1
+          ) => {
+            const parts = styleData.modules[modName];
+            for (const part of parts) {
+              this.jobBatchModularGeometry(
+                job,
+                transformModularPart(part.geometry, x, y, z, yaw, scaleX, 1, 1),
+                part.material
+              );
+            }
+          };
+
+          const upperVariants = ['upper_window_4m', 'upper_balcony_4m', 'upper_bay_4m'] as const;
+          const isUrbanStyle =
+            stories >= 2 || styleData.style === 'stone_townhouse' || styleData.style === 'canal_brick';
+
+          for (let i = 0; i < n; i++) {
+            const p0 = modRing[i];
+            const ev = edgeVecs[i];
+            if (ev.len < 0.55) continue;
+
+            const count2m = ev.len < 2.8 ? 1 : Math.max(1, Math.round(ev.len / 2));
+            const widths: number[] = [];
+            for (let k = 0; k < Math.floor(count2m / 2); k++) widths.push(4);
+            if (count2m % 2 === 1) widths.push(2);
+            const rawSum = widths.reduce((acc, w) => acc + w, 0);
+            const scaleX = ev.len / rawSum;
+            const entranceSlot = i === mainEdgeIdx ? Math.floor(widths.length / 2) : -1;
+            const placeCornerPillar = Math.abs(cornerHalfTurns[i]) >= 0.08;
+
+            for (let floor = 0; floor < stories; floor++) {
+              const floorY = base + floor * 3.2;
+              if (placeCornerPillar) {
+                placeModular(floor === 0 ? 'corner_ground' : 'corner_upper', p0.x, floorY, p0.z, ev.yaw, 1);
+              }
+              let posAlong = 0;
+              for (let j = 0; j < widths.length; j++) {
+                const w = widths[j];
+                const dist = (posAlong + w * 0.5) * scaleX;
+                posAlong += w;
+                const cx = p0.x + ev.tx * dist;
+                const cz = p0.z + ev.tz * dist;
+
+                if (w === 2) {
+                  placeModular(floor === 0 ? 'filler_ground_2m' : 'filler_upper_2m', cx, floorY, cz, ev.yaw, scaleX);
+                } else if (floor === 0) {
+                  let modName: 'ground_entrance_4m' | 'ground_shop_4m' | 'ground_window_4m' = 'ground_window_4m';
+                  if (j === entranceSlot) {
+                    modName = 'ground_entrance_4m';
+                  } else if (isUrbanStyle && (i + j) % 2 === 0) {
+                    modName = 'ground_shop_4m';
+                  }
+                  placeModular(modName, cx, floorY, cz, ev.yaw, scaleX);
+                } else {
+                  const modName = upperVariants[(i + j + floor + Math.floor(heroHash * 7)) % upperVariants.length];
+                  placeModular(modName, cx, floorY, cz, ev.yaw, scaleX);
+                }
+
+                if (floor === stories - 1) {
+                  const eaveName = w === 4 ? 'eave_4m' : 'eave_2m';
+                  const startTurn = j === 0 ? cornerHalfTurns[i] : 0;
+                  const endTurn = j === widths.length - 1 ? cornerHalfTurns[(i + 1) % n] : 0;
+                  for (const part of styleData.modules[eaveName]) {
+                    this.jobBatchModularGeometry(
+                      job,
+                      transformMiteredEavePart(
+                        part.geometry,
+                        w,
+                        cx,
+                        base + modHeight,
+                        cz,
+                        ev.yaw,
+                        scaleX,
+                        startTurn,
+                        endTurn
+                      ),
+                      part.material
+                    );
+                  }
+                }
+              }
+            }
+          }
+
+          // Continuous polygon snow roof atop the modular walls
+          const modRoofPitch = b.widthM < 42 && b.depthM < 42 ? (stories >= 3 ? 0.34 : 0.42) : 0;
+          const modRoofShape = stories >= 3 ? ([[0, 0], [0.22, 0.72], [0.5, 1], [0.78, 0.72], [1, 0]] as const) : cottage ? cottage.roof : ([[0, 0], [0.5, 1], [1, 0]] as const);
+          const modRoofFootprint = expandPolygon(modRing, 0.42);
+          const modRoofShapePoly = outline(modRoofFootprint);
+          const modProfile = roofProjection(modRoofFootprint, modRoofShape, modRoofPitch, 5.8);
+          const modRoof = roofGeometry(modRoofShapePoly, modProfile);
+          const modRoofMat = modRoofPitch > 0 ? roofCap : flatCommercialRoofMat;
+          const roofBaseY = base + modHeight + 0.12;
+          this.jobBatchGeometry(job, modRoof.snowCap.translate(0, roofBaseY, 0), modRoofMat);
+          if (modRoof.gables.attributes.position.count > 0) {
+            if (styleData.gableMaterial) {
+              this.jobBatchModularGeometry(job, modRoof.gables.translate(0, roofBaseY, 0), styleData.gableMaterial);
+            } else {
+              this.jobBatchGeometry(job, modRoof.gables.translate(0, roofBaseY, 0), largeWallPlasterMat);
+            }
+          } else {
+            modRoof.gables.dispose();
+          }
+
+          let modTopY = roofBaseY + modProfile.rise;
+          if (shapeInfo.polyArea <= 2600) {
+            const modCorners = modShape.getPoints();
+            const tris = THREE.ShapeUtils.triangulateShape(modCorners, []);
+            let bestTri: number[] | undefined;
+            let bestTriArea = -1;
+            for (const tri of tris) {
+              const pA = modCorners[tri[0]], pB = modCorners[tri[1]], pC = modCorners[tri[2]];
+              const area = Math.abs((pB.x - pA.x) * (pC.y - pA.y) - (pC.x - pA.x) * (pB.y - pA.y)) * 0.5;
+              if (area > bestTriArea) {
+                bestTriArea = area;
+                bestTri = tri;
+              }
+            }
+            const mainEv = edgeVecs[mainEdgeIdx];
+            if (bestTri) {
+              const centroid = bestTri
+                .reduce((acc, idx) => acc.add(modCorners[idx]), new THREE.Vector2())
+                .divideScalar(3);
+              const cx = centroid.x;
+              const cz = -centroid.y;
+              const chX = cx - mainEv.tx * 0.7;
+              const chZ = cz - mainEv.tz * 0.7;
+              const chRoofY = roofBaseY + modProfile.yAt(modProfile.widthAt({ x: chX, z: chZ })) - 0.25;
+              placeModular('chimney', chX, chRoofY, chZ, mainEv.yaw, 1);
+              if (heroHash < 0.55) {
+                job.vents.push(new THREE.Vector3(chX, chRoofY + 2.35, chZ));
+              }
+              modTopY = Math.max(modTopY, chRoofY + 2.4);
+
+              if (modRoofPitch > 0 && stories >= 2 && shapeInfo.polyArea >= 110 && mainEv.len >= 7) {
+                const cupX = cx + mainEv.tx * 1.1;
+                const cupZ = cz + mainEv.tz * 1.1;
+                const cupY = roofBaseY + modProfile.yAt(modProfile.widthAt({ x: cupX, z: cupZ })) - 0.22;
+                placeModular('roof_cupola', cupX, cupY, cupZ, mainEv.yaw, 1);
+                modTopY = Math.max(modTopY, cupY + 2.7);
+              }
+            }
+
+            if (modRoofPitch > 0 && mainEv.len >= 7) {
+              const dormerCount = mainEv.len >= 13 ? 2 : 1;
+              const ma = modRing[mainEdgeIdx];
+              const mc = modRing[(mainEdgeIdx + 1) % n];
+              for (let d = 0; d < dormerCount; d++) {
+                const frac = (d + 1) / (dormerCount + 1);
+                const dx = ma.x + (mc.x - ma.x) * frac - mainEv.nx * 1.1;
+                const dz = ma.z + (mc.z - ma.z) * frac - mainEv.nz * 1.1;
+                const dy = roofBaseY + Math.min(0.95, Math.max(0.2, modProfile.yAt(modProfile.widthAt({ x: dx, z: dz })) - 0.28));
+                placeModular('dormer', dx, dy, dz, mainEv.yaw, 1);
+              }
+            }
+          }
+
+          this.jobAddDetail(
+            job,
+            aoShadowMat,
+            b.centerX,
+            0.022,
+            b.centerZ,
+            edgeVecs[mainEdgeIdx].yaw,
+            Math.max(4, b.widthM * 1.24),
+            Math.max(4, b.depthM * 1.24),
+            1,
+            0,
+            base
+          );
+          this.jobAddDetail(
+            job,
+            lightPool,
+            b.centerX,
+            0.065,
+            b.centerZ,
+            edgeVecs[mainEdgeIdx].yaw,
+            Math.max(5.5, b.widthM * 0.9),
+            Math.max(5.5, b.depthM * 0.9),
+            1,
+            0,
+            base
+          );
+          job.buildingTargets.push({ id: b.id, x: b.centerX, roofY: modTopY, z: b.centerZ, isChurch: false });
+          job.modularBuildingCount++;
+          if (job.buildingIndex % 4 === 0 && performance.now() - tStart >= budgetMs) {
+            return false;
+          }
+          continue;
+        }
       }
 
       const largeWallIdx = Math.abs(Math.round(b.centerX * 3 + b.centerZ * 5)) % largeBuildingWallColors.length;
@@ -1794,15 +2252,6 @@ export class ChristmasMap {
 
       this.jobAddDetail(job, aoShadowMat, b.centerX, 0.022, b.centerZ, 0, Math.max(4, b.widthM * 1.24), Math.max(4, b.depthM * 1.24));
       job.buildingTargets.push({ id: b.id, x: b.centerX, roofY: buildingTopY, z: b.centerZ, isChurch: church });
-
-      if (job.landmarkSigns < 3 && church) {
-        const text = b.name || 'KYRKA';
-        const sign = createLandmarkLabelMesh(text, false);
-        sign.mesh.position.set(b.centerX, buildingTopY + 2.1, b.centerZ);
-        job.group.add(sign.mesh);
-        job.resources.dynamicAssets.push({ geometry: sign.mesh.geometry, material: sign.material, texture: sign.texture });
-        job.landmarkSigns++;
-      }
 
       const winding = THREE.ShapeUtils.isClockWise(shape.getPoints()) ? 1 : -1;
       const lengths = b.footprint.map((a, i) => {
@@ -2919,7 +3368,8 @@ export class ChristmasMap {
 
   update(snapshot: OsmMapSnapshot, elevation?: (x: number, z: number) => number, elevationVersion = 0): void {
     this.flushRetiringResources();
-    const nextKey = `${snapshot.version}:${elevation ? elevationVersion : 'flat'}`;
+    const kitRev = this.houseMode === 'all_new' ? getModularKitRevision() : 0;
+    const nextKey = `${snapshot.version}:${elevation ? elevationVersion : 'flat'}:${this.houseMode}:${kitRev}`;
     if (this.buildKey !== nextKey) {
       this.buildKey = nextKey;
       this.discardPendingJob();
@@ -2946,7 +3396,7 @@ export class ChristmasMap {
         buildingIndex: 0,
         gigaCount: 0,
         heroHouseCount: 0,
-        landmarkSigns: 0,
+        modularBuildingCount: 0,
         roadPropsDone: false,
         batchMergeIdx: 0,
         detailIdx: 0,

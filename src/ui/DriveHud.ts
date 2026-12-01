@@ -1,4 +1,5 @@
 import type { AudioMixMode, AudioRouting } from '../core/audioEngine';
+import type { HouseModelMode } from '../three/ChristmasMap';
 import type {
   CalendarPreviewMode,
   EnvironmentState,
@@ -62,7 +63,8 @@ export interface DriveHudCallbacks {
   onToggleFsdPath(): boolean;
   onToggleTraffic(): boolean;
   onToggleLiveElevation(): boolean;
-  getFsdOptions(): { fsdPath: boolean; traffic: boolean; elevation: boolean };
+  onSelectHouseMode(mode: HouseModelMode): void;
+  getFsdOptions(): { fsdPath: boolean; traffic: boolean; elevation: boolean; houseMode: HouseModelMode };
 }
 
 export class DriveHud {
@@ -340,6 +342,12 @@ export class DriveHud {
             <div class="drawer-row-2">
               <button type="button" class="toggle-chip" data-frost aria-pressed="true">🌨 Frost på skärmen</button>
               <button type="button" class="toggle-chip" data-live-elevation aria-pressed="true">⛰ Riktig höjddata</button>
+            </div>
+            <div class="drawer-label" data-lbl="house-mode" style="margin-top:8px">Husmodeller</div>
+            <div class="segmented cols-3">
+              <button type="button" data-house-mode="all_new" class="active">Alla nya</button>
+              <button type="button" data-house-mode="compact_glb">Blandat</button>
+              <button type="button" data-house-mode="classic">Klassiska</button>
             </div>
           </section>
 
@@ -677,6 +685,12 @@ export class DriveHud {
       this.callbacks.onToggleLiveElevation();
       this.syncSettings();
     };
+    this.root.querySelectorAll<HTMLButtonElement>('[data-house-mode]').forEach(btn => {
+      btn.onclick = () => {
+        this.callbacks.onSelectHouseMode(btn.dataset.houseMode as HouseModelMode);
+        this.syncSettings();
+      };
+    });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-mix]').forEach(btn => {
       btn.onclick = () => {
@@ -1031,6 +1045,10 @@ export class DriveHud {
     setText('[data-traffic]', d.trafficChip);
     setText('[data-frost]', d.frostChip);
     setText('[data-live-elevation]', d.elevationChip);
+    setText('[data-lbl="house-mode"]', d.houseModeLabel);
+    setText('[data-house-mode="all_new"]', d.houseModeAllNew);
+    setText('[data-house-mode="compact_glb"]', d.houseModeMixed);
+    setText('[data-house-mode="classic"]', d.houseModeClassic);
 
     setText('[data-lbl="audio"]', d.audioLabel);
     setText('[data-mix="full"]', d.mixFull);
@@ -1197,6 +1215,9 @@ export class DriveHud {
     this.root.querySelector('[data-fsd-path]')?.setAttribute('aria-pressed', String(fsd.fsdPath));
     this.root.querySelector('[data-traffic]')?.setAttribute('aria-pressed', String(fsd.traffic));
     this.root.querySelector('[data-live-elevation]')?.setAttribute('aria-pressed', String(fsd.elevation));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-house-mode]').forEach(b =>
+      b.classList.toggle('active', b.dataset.houseMode === fsd.houseMode)
+    );
 
     const mix = audio.getMixMode();
     this.root.querySelectorAll<HTMLButtonElement>('[data-mix]').forEach(b =>

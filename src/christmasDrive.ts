@@ -431,6 +431,9 @@ if (!stage) {
   }
 
   function setDemo(enabled: boolean): void {
+    if (enabled && festivities.audio.getMixMode() !== 'muted') {
+      festivities.audio.unlock();
+    }
     if (enabled && trial) setTrial(false);
     routeDemo = undefined;
     demo = enabled ? new LocalDemoDrive() : undefined;
@@ -459,13 +462,20 @@ if (!stage) {
     follow();
   }
 
-  const unlockAudioOnFirstGesture = () => {
+  const unlockEvents = ['pointerdown', 'pointerup', 'click', 'touchend', 'keydown'] as const;
+  const unlockAudioOnGesture = () => {
     if (festivities.audio.getMixMode() !== 'muted') {
       festivities.audio.unlock();
     }
+    if (festivities.audio.isRunning()) {
+      for (const evt of unlockEvents) {
+        window.removeEventListener(evt, unlockAudioOnGesture, true);
+      }
+    }
   };
-  window.addEventListener('pointerdown', unlockAudioOnFirstGesture, { once: true, passive: true });
-  window.addEventListener('keydown', unlockAudioOnFirstGesture, { once: true, passive: true });
+  for (const evt of unlockEvents) {
+    window.addEventListener(evt, unlockAudioOnGesture, { capture: true, passive: true });
+  }
 
   hud.connect(festivities, telemetry, {
     onSelectVehicle: selectVehicle,
@@ -490,6 +500,9 @@ if (!stage) {
     },
     onExitTrial: () => setTrial(false),
     onStartDemoRoute: route => {
+      if (festivities.audio.getMixMode() !== 'muted') {
+        festivities.audio.unlock();
+      }
       if (trial) setTrial(false);
       resetTrackState();
       if (route.kind === 'bundled') {
@@ -530,12 +543,21 @@ if (!stage) {
       lastTerrainKey = '';
       return liveElevationEnabled;
     },
+    onSelectHouseMode: mode => {
+      map.setHouseMode(mode);
+    },
     getFsdOptions: () => ({
       fsdPath: fsdPath.isEnabled(),
       traffic: ambientTraffic.isEnabled(),
       elevation: liveElevationEnabled,
+      houseMode: map.getHouseMode(),
     }),
   });
+
+  // Attempt immediate startup audio unlock if browser autoplay/MEI allows it
+  if (festivities.audio.getMixMode() !== 'muted') {
+    festivities.audio.unlock();
+  }
 
   const flightStars = new FlightStars(hud.worldEl);
   const aircraftModels = new Map<string, THREE.Group>();

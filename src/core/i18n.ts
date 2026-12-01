@@ -209,6 +209,10 @@ export interface TranslationDict {
     trafficChip: string;
     frostChip: string;
     elevationChip: string;
+    houseModeLabel: string;
+    houseModeAllNew: string;
+    houseModeMixed: string;
+    houseModeClassic: string;
     audioLabel: string;
     mixFull: string;
     mixSfx: string;
@@ -567,6 +571,10 @@ const SV: TranslationDict = {
     trafficChip: '🚛 Jul- & Teslatrafik',
     frostChip: '🌨 Frost på skärmen',
     elevationChip: '⛰ Riktig höjddata',
+    houseModeLabel: 'Husmodeller',
+    houseModeAllNew: 'Alla nya',
+    houseModeMixed: 'Blandat',
+    houseModeClassic: 'Klassiska',
     audioLabel: 'Ljud & Bilstereo',
     mixFull: 'Full',
     mixSfx: 'Effekter',
@@ -925,6 +933,10 @@ const EN: TranslationDict = {
     trafficChip: '🚛 Holiday & Tesla Traffic',
     frostChip: '🌨 Screen Frost',
     elevationChip: '⛰ Real Elevation',
+    houseModeLabel: 'House Models',
+    houseModeAllNew: 'All New',
+    houseModeMixed: 'Mixed',
+    houseModeClassic: 'Classic',
     audioLabel: 'Audio & Cabin Sound',
     mixFull: 'Full',
     mixSfx: 'SFX Only',
