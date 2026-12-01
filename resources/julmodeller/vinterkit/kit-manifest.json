@@ -451,6 +451,156 @@
       "pivot": "base_center"
     },
     {
+      "file": "modeller/snowdrop_jugend/ground_entrance_4m.glb",
+      "style": "snowdrop_jugend",
+      "role": "ground_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 1.14,
+      "triangles": 1444,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/snowdrop_jugend/ground_window_4m.glb",
+      "style": "snowdrop_jugend",
+      "role": "ground_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 0.513,
+      "triangles": 1280,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/snowdrop_jugend/ground_shop_4m.glb",
+      "style": "snowdrop_jugend",
+      "role": "ground_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 1.03,
+      "triangles": 1534,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/snowdrop_jugend/upper_window_4m.glb",
+      "style": "snowdrop_jugend",
+      "role": "upper_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 0.513,
+      "triangles": 2136,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/snowdrop_jugend/upper_balcony_4m.glb",
+      "style": "snowdrop_jugend",
+      "role": "upper_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 1.32,
+      "triangles": 2060,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/snowdrop_jugend/upper_bay_4m.glb",
+      "style": "snowdrop_jugend",
+      "role": "upper_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 1.16931,
+      "triangles": 1656,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/snowdrop_jugend/filler_ground_2m.glb",
+      "style": "snowdrop_jugend",
+      "role": "filler_ground",
+      "widthM": 2.0,
+      "heightM": 3.2,
+      "depthM": 0.515,
+      "triangles": 668,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/snowdrop_jugend/filler_upper_2m.glb",
+      "style": "snowdrop_jugend",
+      "role": "filler_upper",
+      "widthM": 2.0,
+      "heightM": 3.2,
+      "depthM": 0.515,
+      "triangles": 668,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/snowdrop_jugend/corner_ground.glb",
+      "style": "snowdrop_jugend",
+      "role": "corner_ground",
+      "widthM": 0.7,
+      "heightM": 3.2,
+      "depthM": 0.7,
+      "triangles": 1272,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/snowdrop_jugend/corner_upper.glb",
+      "style": "snowdrop_jugend",
+      "role": "corner_upper",
+      "widthM": 0.671,
+      "heightM": 3.2,
+      "depthM": 0.66015,
+      "triangles": 1556,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/snowdrop_jugend/eave_4m.glb",
+      "style": "snowdrop_jugend",
+      "role": "eave",
+      "widthM": 4.0,
+      "heightM": 0.51,
+      "depthM": 0.81,
+      "triangles": 1616,
+      "pivot": "wall_crest_center"
+    },
+    {
+      "file": "modeller/snowdrop_jugend/eave_2m.glb",
+      "style": "snowdrop_jugend",
+      "role": "eave",
+      "widthM": 2.0,
+      "heightM": 0.51,
+      "depthM": 0.81,
+      "triangles": 816,
+      "pivot": "wall_crest_center"
+    },
+    {
+      "file": "modeller/snowdrop_jugend/dormer.glb",
+      "style": "snowdrop_jugend",
+      "role": "dormer",
+      "widthM": 1.9474,
+      "heightM": 2.075,
+      "depthM": 1.72,
+      "triangles": 512,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/snowdrop_jugend/chimney.glb",
+      "style": "snowdrop_jugend",
+      "role": "chimney",
+      "widthM": 1.18,
+      "heightM": 2.33,
+      "depthM": 1.02,
+      "triangles": 248,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/snowdrop_jugend/roof_cupola.glb",
+      "style": "snowdrop_jugend",
+      "role": "cupola",
+      "widthM": 1.7,
+      "heightM": 2.62,
+      "depthM": 1.7,
+      "triangles": 812,
+      "pivot": "base_center"
+    },
+    {
       "file": "modeller/stone_townhouse/ground_entrance_4m.glb",
       "style": "stone_townhouse",
       "role": "ground_wall",

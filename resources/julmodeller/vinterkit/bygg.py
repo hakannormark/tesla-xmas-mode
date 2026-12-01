@@ -15,6 +15,7 @@ STYLES = {
     'alpine_frame': ['f6dfb4','ba7750','837579','563a32','faf4ed','505968','38414a','ffbe66','316859','e2ae61'],
     'canal_brick': ['85858a','4c697e','ba937f','ebcdaa','eef6ff','3d726e','393d4b','ffbe66','853e4c','dda85d'],
     'nordic_timber': ['d19b66','a74740','726d75','edd1a5','f0f5ff','415761','38424a','ffbe66','235749','cd9746'],
+    'snowdrop_jugend': ['a5bba3','826458','8b8385','f5dec2','f6f7fc','477972','384750','ffbe66','3c6159','c18458'],
     'stone_townhouse': ['e7be99','8a5e55','aa8271','664654','f4f4ff','497276','393c50','ffbe66','305e51','d3a257'],
 }
 NAMES = ['WallPlaster','WallTimber','StoneBase','WoodTrim','Snow','RoofTile','DarkMetal','WindowGlow','Evergreen','Brass']
@@ -484,6 +485,93 @@ class CanalBrick(Module):
             self.bead(B,0,2.28,0,.095)
 
 
+class SnowdropJugend(Module):
+    """Sage render, sweeping copper stems and opal snowdrop bells."""
+
+    def flower(self,x,h,d,size):
+        # A bent stem with two drooping, flared petals in shallow relief.
+        def point(u,v):
+            return (x+u*size,h+v*size,d)
+        path=[(0,0),(.09,.44),(.26,.76),(.49,.85),(.62,.73)]
+        for a,b in zip(path,path[1:]):
+            self.rod(B,point(*a),point(*b),.043*size,5)
+        for side in (-1,1):
+            self.extrusion(F,[(x,h+.07*size),(x+side*.28*size,h+.42*size),
+                              (x+side*.31*size,h+.62*size),(x+side*.10*size,h+.40*size)],d,d+.025)
+        self.loft(W,x+.62*size,d,[(h+.41*size,.20*size,.13*size),
+                                   (h+.58*size,.15*size,.10*size),(h+.74*size,.05*size,.045*size)],8)
+
+    def facade(self,w,ground):
+        self.box(P,0,0,-.24,w,3.2,.24,True)
+        self.box(S,0,0,0,w,.31,.095,True)
+        self.box(R,0,3.04,0,w,.10,.085,True)
+        for side in (-1,1):
+            x=side*(w*.5-.13)
+            self.extrusion(W,[(x-.068,.31),(x+.068,.31),(x+.047,2.50),
+                              (x+.11,2.86),(x+.105,3.035),(x-.105,3.035),
+                              (x-.11,2.86),(x-.047,2.50)],.002,.066)
+        repeat=round(w)
+        for j in range(repeat):
+            self.flower(-w/2+j+.40,2.65,.085,.38)
+
+    def window(self,x,h,w,height,d=0):
+        # Flattened elliptical fanlight, with two petals meeting at its crown.
+        rise=min(height*.35,w*.52)
+        self.arch(R,x,h,d,w,height,rise)
+        self.arch(G,x,h+.078,d+.037,w-.15,height-.16,rise*.89)
+        self.box(M,x,h+.08,d+.08,.044,height*.65,.033)
+        self.box(M,x,h+height*.56,d+.08,w-.15,.039,.033)
+        for side in (-1,1):
+            path=[(0,.64),(.18,.79),(.34,.82),(.38,.77)]
+            for (u,v),(s,t) in zip(path,path[1:]):
+                self.rod(B,(x+side*u*w,h+v*height,d+.113),
+                         (x+side*s*w,h+t*height,d+.113),.021,5)
+        self.box(S,x,h-.068,d,w+.16,.078,.20)
+        self.snow(x,h,d,w+.22,.23,.082)
+
+    def corner(self,ground):
+        super().corner(ground)
+        for j in range(8):
+            a=j*TAU/8
+            for h in (.60,2.32):
+                self.loft(B,.288*cos(a),.288*sin(a),
+                          [(h,.012,.012),(h+.13,.045,.045),(h+.29,.016,.016)],6)
+
+    def eave(self,w):
+        super().eave(w)
+        for j in range(round(w)):
+            x=-w/2+j+.50
+            self.loft(B,x,.47,[(.03,.024,.024),(.115,.062,.062),(.24,.027,.027)],8)
+
+    def roof(self,name):
+        if name=='roof_cupola':
+            self.loft(S,0,0,[(0,.82,.82),(.17,.83,.83),(.25,.66,.66)],12)
+            self.loft(G,0,0,[(.25,.56,.56),(.79,.62,.62),(1.05,.51,.51)],12)
+            for i in range(8):
+                a=i*TAU/8
+                for h,r,k,s in [(.24,.57,.79,.63),(.79,.63,1.05,.52)]:
+                    self.rod(R,(r*cos(a),h,r*sin(a)),(s*cos(a),k,s*sin(a)),.044)
+            self.loft(R,0,0,[(1.05,.82,.82),(1.15,.85,.85),(1.32,.68,.68),
+                              (1.76,.49,.49),(2.12,.19,.19),(2.21,.08,.08)],16)
+            self.loft(N,0,0,[(1.76,.50,.50),(1.87,.45,.45),(2.14,.20,.20),(2.24,.08,.08)],16)
+            self.loft(B,0,0,[(2.18,.06,.06),(2.38,.11,.11),(2.62,.015,.015)],8)
+        elif name=='dormer':
+            outline=[(-.91,0),(.91,0),(.91,.99),(.84,1.28),(.57,1.48),
+                     (.29,1.58),(0,1.85),(-.29,1.58),(-.57,1.48),(-.84,1.28),(-.91,.99)]
+            self.extrusion(P,outline,-.82,.58)
+            crest=outline[2:]
+            for mat,base,top,depth in [(R,0,.12,.84),(N,.12,.225,.86)]:
+                band=[(x*1.07,h+base) for x,h in crest]+[(x*1.07,h+top) for x,h in reversed(crest)]
+                self.extrusion(mat,band,-depth,depth)
+            self.window(0,.21,1.17,1.23,.59)
+        else:
+            self.loft(S,0,0,[(0,.49,.43),(.27,.53,.47),(.39,.45,.40),
+                              (1.58,.41,.37),(1.70,.57,.49),(1.86,.57,.49)],8)
+            self.loft(N,0,0,[(1.84,.59,.51),(1.97,.59,.51),(2.03,.48,.42)],8)
+            self.loft(R,0,0,[(2.01,.26,.23),(2.26,.21,.19),(2.32,.28,.25)],12)
+            self.loft(M,0,0,[(2.31,.19,.16),(2.33,.19,.16)],12)
+
+
 def generate():
     entries=[]
     for style in STYLES:
@@ -493,7 +581,7 @@ def generate():
             bpy.ops.object.select_all(action='SELECT')
             bpy.ops.object.delete()
             width=2 if '2m' in name else 4
-            builder={'alpine_frame':AlpineFrame,'canal_brick':CanalBrick}.get(style,Module)
+            builder={'alpine_frame':AlpineFrame,'canal_brick':CanalBrick,'snowdrop_jugend':SnowdropJugend}.get(style,Module)
             module=builder(style)
             wall=role.endswith('wall') or role.startswith('filler')
             if wall:module.wall(name,width)
