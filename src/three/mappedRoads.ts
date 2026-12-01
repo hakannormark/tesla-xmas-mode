@@ -245,6 +245,47 @@ export function snowbankGeometry(roads: OsmRoadRibbon[], elevation?: (x: number,
   return geometry;
 }
 
+export function getEffectiveLanes(road: OsmRoadRibbon): number {
+  if (road.lanes && road.lanes >= 1) return road.lanes;
+  if (road.oneway === 1 || road.oneway === -1) {
+    if (road.highway === 'motorway' || road.highway === 'trunk') {
+      return Math.max(2, Math.round(road.widthM / 3.5));
+    }
+    return road.widthM >= 6.6 ? Math.max(2, Math.round(road.widthM / 3.4)) : 1;
+  }
+  return road.widthM >= 11.5 ? Math.max(4, Math.round(road.widthM / 3.2)) : 2;
+}
+
+/**
+ * Signed lateral lane-center offsets (meters) along the travel-right normal, ordered left-to-right.
+ */
+export function getTravelLaneCenters(road: OsmRoadRibbon): number[] {
+  const isOneway = road.oneway === 1 || road.oneway === -1;
+  const lanes = getEffectiveLanes(road);
+  if (isOneway) {
+    if (lanes <= 1) return [0];
+    const usableWidth = Math.min(Math.max(3.2, road.widthM - 1.4), lanes * 3.4);
+    const out: number[] = [];
+    for (let i = 0; i < lanes; i++) {
+      out.push(((i + 0.5) / lanes - 0.5) * usableWidth);
+    }
+    return out;
+  }
+
+  const lanesPerDir = Math.max(1, Math.floor(lanes / 2));
+  const halfRoad = road.widthM * 0.5;
+  if (lanesPerDir >= 2 && road.widthM >= 10.5) {
+    const innerEdge = 0.45;
+    const outerEdge = Math.max(innerEdge + 2.4, halfRoad - 1.05);
+    const out: number[] = [];
+    for (let i = 0; i < lanesPerDir; i++) {
+      out.push(innerEdge + ((i + 0.5) / lanesPerDir) * (outerEdge - innerEdge));
+    }
+    return out;
+  }
+  return [road.widthM >= 5.2 ? Math.min(2.05, road.widthM * 0.24) : 0];
+}
+
 export interface RoadProjection {
   road: OsmRoadRibbon;
   centerX: number;

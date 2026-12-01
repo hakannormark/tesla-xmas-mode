@@ -83,6 +83,17 @@ export function createAlpineHorizon(): AlpineHorizonHandle {
     { radius: 498, low: 11, high: 75, seed: 0.7, blue: '#3a5678', snow: '#aaa9cf', haze: 0.44 },
     { radius: 374, low: 4, high: 36, seed: 4.2, blue: '#304a64', snow: '#7994b6', haze: 0.22 },
   ];
+  const ridgeRenderOrders = [-5, -4, -2];
+  const peakAt = (a: number, layer: (typeof layers)[number]) => {
+    const broad = 0.5 + 0.5 * Math.sin(a * 5 + layer.seed);
+    const jagged =
+      0.66 +
+      Math.sin(a * 9 + layer.seed) * 0.18 +
+      Math.cos(a * 23 - layer.seed) * 0.12 +
+      Math.sin(a * 39 + 1.7) * 0.055;
+    const spine = 1 - Math.abs(Math.sin(a * 14 + 0.8 * Math.sin(a * 5) + layer.seed));
+    return layer.low + layer.high * (0.23 + 0.77 * broad) * jagged * (0.68 + 0.53 * spine);
+  };
   const base = new THREE.Color();
   const top = new THREE.Color();
   const rose = new THREE.Color('#f0aac0');
@@ -99,14 +110,7 @@ export function createAlpineHorizon(): AlpineHorizonHandle {
     const stride = 12;
     for (let i = 0; i <= sectors; i++) {
       const a = (2 * Math.PI * i) / sectors;
-      const broad = 0.5 + 0.5 * Math.sin(a * 5 + layer.seed);
-      const jagged =
-        0.66 +
-        Math.sin(a * 9 + layer.seed) * 0.18 +
-        Math.cos(a * 23 - layer.seed) * 0.12 +
-        Math.sin(a * 39 + 1.7) * 0.055;
-      const spine = 1 - Math.abs(Math.sin(a * 14 + 0.8 * Math.sin(a * 5) + layer.seed));
-      const peak = layer.low + layer.high * (0.23 + 0.77 * broad) * jagged * (0.68 + 0.53 * spine);
+      const peak = peakAt(a, layer);
       const crease = Math.cos(a * 35 + layer.seed);
       for (let j = 0; j < stride; j++) {
         const t = j / (stride - 1);
@@ -157,11 +161,122 @@ export function createAlpineHorizon(): AlpineHorizonHandle {
     });
     ridgeMats.push(mat);
     const mesh = new THREE.Mesh(geometry, mat);
-    mesh.renderOrder = -4 + layerIdx; // outer 655m = -4, mid 498m = -3, inner 374m = -2
+    mesh.renderOrder = ridgeRenderOrders[layerIdx]; // outer 655m = -5, mid 498m = -4, inner 374m = -2
     group.add(mesh);
   }
 
+  // 4. Distant Alpine Horizon Advent Candles nestled in a mountain pass between two peaks (renderOrder -3 between mid and inner ridges)
   const glowTex = getSoftGlowTexture();
+  let saddleAz = Math.PI;
+  let bestSaddleScore = -Infinity;
+  for (let a = Math.PI - 0.85; a <= Math.PI + 0.85; a += 0.015) {
+    const centerH = peakAt(a, layers[2]);
+    const flankMin = Math.min(peakAt(a - 0.13, layers[2]), peakAt(a + 0.13, layers[2]));
+    const score = flankMin - centerH - Math.max(0, centerH - 22) * 0.8;
+    if (score > bestSaddleScore) {
+      bestSaddleScore = score;
+      saddleAz = a;
+    }
+  }
+
+  const adventGroup = new THREE.Group();
+  adventGroup.name = 'Horizon alpine advent candles';
+  const waxMat = new THREE.MeshLambertMaterial({
+    color: '#efe3cb',
+    emissive: '#3d220a',
+    emissiveIntensity: 0.42,
+    transparent: true,
+    opacity: 0.96,
+    depthTest: true,
+    depthWrite: false,
+    fog: false,
+  });
+  const collarMat = new THREE.MeshLambertMaterial({
+    color: '#a87d2e',
+    emissive: '#3a2204',
+    emissiveIntensity: 0.25,
+    transparent: true,
+    opacity: 0.96,
+    depthTest: true,
+    depthWrite: false,
+    fog: false,
+  });
+  const outerFlameMat = new THREE.MeshBasicMaterial({
+    color: '#ff962c',
+    transparent: true,
+    opacity: 0.88,
+    toneMapped: false,
+    depthTest: true,
+    depthWrite: false,
+    fog: false,
+  });
+  const innerFlameMat = new THREE.MeshBasicMaterial({
+    color: '#fff2b0',
+    transparent: true,
+    opacity: 0.96,
+    toneMapped: false,
+    depthTest: true,
+    depthWrite: false,
+    fog: false,
+  });
+
+  const candleOffsets = [-0.068, -0.022, 0.022, 0.068];
+  const candleTopHeights = [45, 51, 51, 45];
+  const candleRadius = 432;
+  const adventNodes: Array<{
+    outerFlame: THREE.Mesh;
+    innerFlame: THREE.Mesh;
+    halo: THREE.Sprite;
+    baseTopY: number;
+  }> = [];
+
+  for (let i = 0; i < 4; i++) {
+    const az = saddleAz + candleOffsets[i];
+    const rootY = -4;
+    const topH = candleTopHeights[i];
+    const bodyH = topH - rootY;
+    const pillar = new THREE.Group();
+    pillar.position.set(Math.sin(az) * candleRadius, rootY, Math.cos(az) * candleRadius);
+    pillar.rotation.y = az;
+
+    const wax = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.2, bodyH, 14), waxMat);
+    wax.position.y = bodyH * 0.5;
+    wax.renderOrder = -3;
+
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(2.85, 2.75, 2.6, 14), collarMat);
+    collar.position.y = bodyH - 1.4;
+    collar.renderOrder = -3;
+
+    const outerFlame = new THREE.Mesh(new THREE.ConeGeometry(2.15, 9.2, 12), outerFlameMat);
+    outerFlame.position.y = bodyH + 4.4;
+    outerFlame.renderOrder = -3;
+
+    const innerFlame = new THREE.Mesh(new THREE.ConeGeometry(1.15, 5.6, 10), innerFlameMat);
+    innerFlame.position.y = bodyH + 3.5;
+    innerFlame.renderOrder = -3;
+
+    const halo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: glowTex,
+        color: '#ffc966',
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthTest: true,
+        depthWrite: false,
+        fog: false,
+      })
+    );
+    halo.scale.set(38, 38, 1);
+    halo.position.y = bodyH + 4.8;
+    halo.renderOrder = -3;
+
+    pillar.add(wax, collar, outerFlame, innerFlame, halo);
+    adventGroup.add(pillar);
+    adventNodes.push({ outerFlame, innerFlame, halo, baseTopY: bodyH });
+  }
+  adventGroup.visible = false;
+  group.add(adventGroup);
   const mistMats: THREE.SpriteMaterial[] = [];
   for (let m = 0; m < 16; m++) {
     const a = (m / 16) * Math.PI * 2;
@@ -218,6 +333,8 @@ export function createAlpineHorizon(): AlpineHorizonHandle {
   const mistAccentNight = new THREE.Color('#b6b2cc');
   const mistCyberA = new THREE.Color('#5c529a');
   const mistCyberB = new THREE.Color('#8a3e78');
+  const waxBaseColor = new THREE.Color('#efe3cb');
+  const waxWorkColor = new THREE.Color();
   let fogInitialized = false;
 
   return {
@@ -285,6 +402,29 @@ export function createAlpineHorizon(): AlpineHorizonHandle {
         ch.mat.opacity = ch.baseOpacity * tw * nightVis * hazeAtten;
         if (isCyber) ch.mat.color.set('#5ceeff');
         else ch.mat.color.set(ch.warmAlt ? '#ffd886' : '#ffb85c');
+      }
+
+      // Horizon Alpine Advent Candles (1..4) anchored in the mountain saddle
+      const nCandles = env.holidayCalendar.adventCandles;
+      adventGroup.visible = nCandles > 0;
+      if (adventGroup.visible) {
+        waxWorkColor.copy(waxBaseColor).lerp(fogSmoothed, 0.36).lerp(horizonTarget, 0.16);
+        waxMat.color.copy(waxWorkColor);
+        const haloNight = 0.42 + 0.58 * nightVis;
+        for (let i = 0; i < adventNodes.length; i++) {
+          const node = adventNodes[i];
+          const lit = i < nCandles;
+          node.outerFlame.visible = lit;
+          node.innerFlame.visible = lit;
+          node.halo.visible = lit;
+          if (lit) {
+            const flick = 0.90 + Math.sin(time * 7.2 + i * 1.9) * 0.11 + Math.cos(time * 13.4 + i) * 0.04;
+            node.outerFlame.scale.set(0.95 + (flick - 0.9) * 0.35, flick, 0.95 + (flick - 0.9) * 0.35);
+            node.innerFlame.scale.set(1, flick * 1.04, 1);
+            node.halo.scale.set(36 * flick, 36 * flick, 1);
+            (node.halo.material as THREE.SpriteMaterial).opacity = 0.68 * haloNight * flick;
+          }
+        }
       }
     },
   };

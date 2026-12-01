@@ -32,6 +32,8 @@ import { DemoRouteModal, type SelectedDemoRoute } from './DemoRouteModal';
 export type CameraMode = 'chase' | 'map' | 'cinematic';
 export type VehicleKind = 'sleigh' | 'semi' | 'cybertruck' | 'starman';
 
+const ICON_ELONVERSE =
+  '<svg viewBox="0 0 64 64" width="22" height="22" aria-hidden="true"><defs><linearGradient id="evBg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#0b1738"/><stop offset="55%" stop-color="#19244d"/><stop offset="100%" stop-color="#7a1228"/></linearGradient><linearGradient id="evGold" x1="16" y1="12" x2="48" y2="52" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#fff4c4"/><stop offset="45%" stop-color="#ffd166"/><stop offset="100%" stop-color="#e8942c"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="15" fill="url(#evBg)" stroke="rgba(255,224,148,0.38)" stroke-width="2"/><ellipse cx="32" cy="34" rx="22" ry="8.5" transform="rotate(-22 32 34)" fill="none" stroke="#ffd166" stroke-width="2.6" stroke-linecap="round" opacity="0.9"/><path d="M32 10 L35.8 26.2 L51 30 L35.8 33.8 L32 51 L28.2 33.8 L13 30 L28.2 26.2 Z" fill="url(#evGold)"/><circle cx="32" cy="30" r="3.2" fill="#ffffff"/></svg>';
 const ICON_SPARKLE =
   '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2l2.3 7.2L22 12l-7.7 2.8L12 22l-2.3-7.2L2 12l7.7-2.8z"/></svg>';
 const ICON_GEAR =
@@ -279,7 +281,7 @@ export class DriveHud {
       <div class="drawer-backdrop" data-drawer-backdrop hidden></div>
       <aside class="drive-drawer" data-drawer hidden aria-label="Kontrollpanel">
         <div class="drawer-head">
-          <h2><span>${ICON_SPARKLE}</span> Vintervärlden</h2>
+          <h2><span>${ICON_ELONVERSE}</span> Christmas Elonverse</h2>
           <button type="button" class="drawer-close" data-drawer-close aria-label="Stäng">${ICON_CLOSE}</button>
         </div>
         <div class="drawer-scroll">
@@ -984,7 +986,7 @@ export class DriveHud {
 
     this.drawerEl.setAttribute('aria-label', d.drawerAria);
     const drawerTitle = this.drawerEl.querySelector<HTMLElement>('.drawer-head h2');
-    if (drawerTitle) drawerTitle.innerHTML = `<span>${ICON_SPARKLE}</span> ${d.drawerTitle}`;
+    if (drawerTitle) drawerTitle.innerHTML = `<span>${ICON_ELONVERSE}</span> ${d.drawerTitle}`;
     this.drawerEl.querySelector<HTMLElement>('[data-drawer-close]')?.setAttribute('aria-label', t.closeDrawer);
 
     setText('[data-lbl="vehicle"]', d.vehicleLabel);

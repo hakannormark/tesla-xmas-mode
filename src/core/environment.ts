@@ -125,8 +125,8 @@ function computeHolidayCalendar(now: Date, mode: CalendarPreviewMode): HolidayCa
     badgeSv = '🕯 Glad Lucia (13 dec)';
     badgeEn = '🕯 Happy St. Lucia Day!';
   } else if (adventCandles > 0) {
-    badgeSv = `🕯 ${adventCandles} adventljus · ${daysToXmas} dgr till jul`;
-    badgeEn = `🕯 Advent ${adventCandles}/4 · ${daysToXmas}d to Xmas`;
+    badgeSv = `🕯 ${adventCandles} adventljus`;
+    badgeEn = `🕯 Advent ${adventCandles}/4`;
   }
 
   return { adventCandles, isLucia, isXmasEve, daysToXmas, badgeSv, badgeEn };

@@ -15,7 +15,7 @@ import { AmbientTraffic } from './three/AmbientTraffic';
 import { ChristmasMap, updateChristmasMapAtmosphere } from './three/ChristmasMap';
 import { DriveFestivities, type JulmagiState } from './three/DriveFestivities';
 import { FsdHolidayPath } from './three/FsdHolidayPath';
-import { projectOntoRoad } from './three/mappedRoads';
+import { getTravelLaneCenters, projectOntoRoad } from './three/mappedRoads';
 import { createBokehSnowField, createPixarSkyDome, getSoftGlowTexture } from './three/pixarMaterials';
 import { createPixarSantaSleigh } from './three/pixarModels';
 import { createPixarStageOrFallback } from './three/pixarRenderer';
@@ -109,6 +109,12 @@ if (!stage) {
   let roadSnapBlend = 0;
   let gpsLatBias = 0;
   let steerLaneSway = 0;
+  let smoothRawLat = 0;
+  let activeLaneLat = 0;
+  let activeLaneIdx = -1;
+  let lastLaneRoadKey = '';
+  let laneCandidateIdx = -1;
+  let laneCandidateSec = 0;
   let liveState = live.getState();
   let lastFlightStateSec = performance.now() / 1000;
   let activeFlights: LiveFlight[] = [];
@@ -812,7 +818,8 @@ if (!stage) {
     }
 
     if (roadProj) {
-      const targetLane = roadProj.road.widthM >= 5.2 ? Math.min(2.05, roadProj.road.widthM * 0.24) : 0;
+      const laneCenters = getTravelLaneCenters(roadProj.road);
+      const roadKey = `${roadProj.road.name ?? ''}|${roadProj.road.oneway ?? 0}|${laneCenters.length}`;
       const alignFactor = THREE.MathUtils.smoothstep(roadProj.alignment, 0.52, 0.84);
       const distFactor = 1 - THREE.MathUtils.smoothstep(
         roadProj.distance,
@@ -820,12 +827,11 @@ if (!stage) {
         roadProj.road.widthM * 0.5 + 11.0
       );
       const targetSnap = alignFactor * distFactor;
-      const latErr = roadProj.signedLateral - targetLane;
 
       if (!hasPosition || originShifted) {
         roadSnapBlend = targetSnap;
-        if (!demo && targetSnap > 0.5 && Math.abs(frame.turnRate) < 0.35) {
-          gpsLatBias = latErr;
+        if (!demo && laneCenters.length === 1 && targetSnap > 0.5 && Math.abs(frame.turnRate) < 0.35) {
+          gpsLatBias = roadProj.signedLateral - laneCenters[0];
         }
       } else {
         roadSnapBlend = THREE.MathUtils.damp(roadSnapBlend, targetSnap, 4.2, dt);
@@ -833,6 +839,10 @@ if (!stage) {
 
       let finalLat: number;
       if (demo) {
+        activeLaneIdx = -1;
+        laneCandidateIdx = -1;
+        laneCandidateSec = 0;
+        const targetLane = laneCenters[laneCenters.length - 1];
         steerLaneSway = THREE.MathUtils.damp(
           steerLaneSway,
           THREE.MathUtils.clamp(frame.turnRate * 0.42, -0.5, 0.5),
@@ -841,7 +851,81 @@ if (!stage) {
         );
         const demoMaxLat = Math.max(0.4, roadProj.road.widthM * 0.36);
         finalLat = THREE.MathUtils.clamp(targetLane + steerLaneSway, -demoMaxLat, demoMaxLat);
+      } else if (laneCenters.length >= 2) {
+        const rawLat = THREE.MathUtils.clamp(
+          roadProj.signedLateral,
+          laneCenters[0] - 1.8,
+          laneCenters[laneCenters.length - 1] + 1.8
+        );
+        if (!hasPosition || originShifted || roadKey !== lastLaneRoadKey) {
+          smoothRawLat = rawLat;
+        } else {
+          smoothRawLat = THREE.MathUtils.damp(smoothRawLat, rawLat, 2.8, dt);
+        }
+
+        let nearestIdx = 0;
+        let nearestDist = Infinity;
+        for (let i = 0; i < laneCenters.length; i++) {
+          const d = Math.abs(smoothRawLat - laneCenters[i]);
+          if (d < nearestDist) {
+            nearestDist = d;
+            nearestIdx = i;
+          }
+        }
+
+        if (activeLaneIdx < 0 || activeLaneIdx >= laneCenters.length || roadKey !== lastLaneRoadKey) {
+          activeLaneIdx = nearestIdx;
+          activeLaneLat = laneCenters[nearestIdx];
+          laneCandidateIdx = -1;
+          laneCandidateSec = 0;
+        } else if (nearestIdx !== activeLaneIdx) {
+          const laneSpacing = laneCenters.length > 1 ? Math.abs(laneCenters[1] - laneCenters[0]) : 3.2;
+          const poorGps = (frame.accuracyMeters ?? 6) > 16;
+          const hysteresis = laneSpacing * (poorGps ? 0.34 : 0.20);
+          const steeringToward =
+            Math.sign(frame.turnRate) === Math.sign(nearestIdx - activeLaneIdx) && Math.abs(frame.turnRate) > 0.14;
+          const curDist = Math.abs(smoothRawLat - laneCenters[activeLaneIdx]);
+          const candDist = Math.abs(smoothRawLat - laneCenters[nearestIdx]);
+          const switchReady = candDist + (steeringToward ? hysteresis * 0.35 : hysteresis) < curDist;
+          if (switchReady) {
+            if (laneCandidateIdx === nearestIdx) {
+              laneCandidateSec += dt;
+            } else {
+              laneCandidateIdx = nearestIdx;
+              laneCandidateSec = dt;
+            }
+            if (laneCandidateSec >= (steeringToward ? 0.18 : 0.42)) {
+              activeLaneIdx = nearestIdx;
+              laneCandidateIdx = -1;
+              laneCandidateSec = 0;
+            }
+          } else {
+            laneCandidateIdx = -1;
+            laneCandidateSec = 0;
+          }
+        } else {
+          laneCandidateIdx = -1;
+          laneCandidateSec = 0;
+        }
+
+        activeLaneLat = THREE.MathUtils.damp(activeLaneLat, laneCenters[activeLaneIdx], 3.2, dt);
+        gpsLatBias = THREE.MathUtils.damp(gpsLatBias, 0, 2.4, dt);
+
+        const inLaneDrift = THREE.MathUtils.clamp((roadProj.signedLateral - activeLaneLat) * 0.38, -0.58, 0.58);
+        steerLaneSway = THREE.MathUtils.damp(
+          steerLaneSway,
+          THREE.MathUtils.clamp(frame.turnRate * 0.58, -0.68, 0.68),
+          6.5,
+          dt
+        );
+        const maxSafeLat = Math.max(0.4, roadProj.road.widthM * 0.5 - 0.95);
+        finalLat = THREE.MathUtils.clamp(activeLaneLat + inLaneDrift + steerLaneSway, -maxSafeLat, maxSafeLat);
       } else {
+        activeLaneIdx = -1;
+        laneCandidateIdx = -1;
+        laneCandidateSec = 0;
+        const targetLane = laneCenters[0];
+        const latErr = roadProj.signedLateral - targetLane;
         if (targetSnap > 0.5 && Math.abs(frame.turnRate) < 0.25) {
           gpsLatBias = THREE.MathUtils.damp(gpsLatBias, latErr, 0.55, dt);
         } else {
@@ -857,6 +941,7 @@ if (!stage) {
         const maxSafeLat = Math.max(0.4, roadProj.road.widthM * 0.5 - 0.95);
         finalLat = THREE.MathUtils.clamp(targetLane + fastLat * 0.65 + steerLaneSway, -maxSafeLat, maxSafeLat);
       }
+      lastLaneRoadKey = roadKey;
 
       const snapX = roadProj.centerX + roadProj.rightX * finalLat;
       const snapZ = roadProj.centerZ + roadProj.rightZ * finalLat;
@@ -866,6 +951,9 @@ if (!stage) {
       };
     } else {
       roadSnapBlend = THREE.MathUtils.damp(roadSnapBlend, 0, 4.2, dt);
+      activeLaneIdx = -1;
+      laneCandidateIdx = -1;
+      laneCandidateSec = 0;
     }
 
     avatar.visible = hasActiveWorld;

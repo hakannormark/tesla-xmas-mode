@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { geoDeltaMeters, type OsmMapSnapshot, type OsmPoint2D, type OsmRoadRibbon } from '../core/osmWorld';
 import type { ChristmasMapData } from './ChristmasMap';
+import { getEffectiveLanes, getTravelLaneCenters } from './mappedRoads';
 import { getSoftGlowTexture } from './pixarMaterials';
 import {
   createAccurateCybertruck,
@@ -88,7 +89,6 @@ interface MovingVehicle {
   poseTx: number;
   poseTz: number;
   hasPose: boolean;
-  coasting: boolean;
   smoothYaw: number;
   smoothPitch: number;
   smoothRoll: number;
@@ -123,7 +123,7 @@ function makePlayerFrame(playerPos: THREE.Vector3, playerHeading: number): Playe
 
 function vehicleDimensions(role: FleetRole): { halfLength: number; halfWidth: number } {
   if (role === 'semi_coca' || role === 'semi_tesla') {
-    return { halfLength: 8.6, halfWidth: 1.45 };
+    return { halfLength: 7.4, halfWidth: 1.45 };
   }
   if (role === 'cyber_tree' || role === 'cyber_plow') {
     return { halfLength: 3.1, halfWidth: 1.15 };
@@ -132,6 +132,50 @@ function vehicleDimensions(role: FleetRole): { halfLength: number; halfWidth: nu
     return { halfLength: 2.4, halfWidth: 1.05 };
   }
   return { halfLength: 5.5, halfWidth: 1.2 };
+}
+
+function obbOverlap(
+  ax: number,
+  az: number,
+  atx: number,
+  atz: number,
+  aHalfLen: number,
+  aHalfWid: number,
+  bx: number,
+  bz: number,
+  btx: number,
+  btz: number,
+  bHalfLen: number,
+  bHalfWid: number,
+  padLen = 0,
+  padWid = 0,
+): boolean {
+  const anx = -atz;
+  const anz = atx;
+  const bnx = -btz;
+  const bnz = btx;
+  const dx = bx - ax;
+  const dz = bz - az;
+  const al = aHalfLen + padLen;
+  const aw = aHalfWid + padWid;
+  const bl = bHalfLen + padLen;
+  const bw = bHalfWid + padWid;
+
+  const axes: Array<[number, number]> = [
+    [atx, atz],
+    [anx, anz],
+    [btx, btz],
+    [bnx, bnz],
+  ];
+  for (let i = 0; i < 4; i++) {
+    const ux = axes[i][0];
+    const uz = axes[i][1];
+    const dist = Math.abs(dx * ux + dz * uz);
+    const projA = al * Math.abs(atx * ux + atz * uz) + aw * Math.abs(anx * ux + anz * uz);
+    const projB = bl * Math.abs(btx * ux + btz * uz) + bw * Math.abs(bnx * ux + bnz * uz);
+    if (dist > projA + projB) return false;
+  }
+  return true;
 }
 
 function legalRoadDir(road: OsmRoadRibbon, preferred: 1 | -1): 1 | -1 {
@@ -146,53 +190,28 @@ function isDirLegalOnRoad(road: OsmRoadRibbon, dir: 1 | -1): boolean {
   return true;
 }
 
-function getEffectiveLanes(road: OsmRoadRibbon): number {
-  if (road.lanes && road.lanes >= 1) return road.lanes;
-  if (road.oneway === 1 || road.oneway === -1) {
-    if (road.highway === 'motorway' || road.highway === 'trunk') {
-      return Math.max(2, Math.round(road.widthM / 3.5));
-    }
-    return road.widthM >= 6.6 ? Math.max(2, Math.round(road.widthM / 3.4)) : 1;
-  }
-  return road.widthM >= 11.5 ? Math.max(4, Math.round(road.widthM / 3.2)) : 2;
-}
-
 /**
  * Signed lateral offset along the road's travel-right normal `(nx * dir, nz * dir)`.
- * - Single-lane oneway: 0 (centered in lane).
- * - Multi-lane oneway: spread cleanly across available lanes (negative = left passing lane, positive = right lane).
- * - Two-way road: right-hand carriageway half (positive offset).
+ * Uses shared `getTravelLaneCenters` so traffic aligns with player lanes.
  */
 function getTravelRightOffset(
   dr: DrivableRoad,
   car: Pick<MovingVehicle, 'isSemi' | 'laneSlot'>,
 ): number {
-  const road = dr.road;
-  const isOneway = road.oneway === 1 || road.oneway === -1;
-  if (isOneway) {
-    const lanes = getEffectiveLanes(road);
-    if (lanes <= 1) return 0;
-    const usableWidth = Math.min(Math.max(3.2, road.widthM - 1.4), lanes * 3.4);
-    const laneIdx = car.isSemi
-      ? lanes >= 3
-        ? lanes - 1 - (car.laneSlot % 2)
-        : lanes - 1
-      : car.laneSlot % lanes;
-    return ((laneIdx + 0.5) / lanes - 0.5) * usableWidth;
+  const centers = getTravelLaneCenters(dr.road);
+  if (centers.length === 1) {
+    if (dr.road.oneway === 1 || dr.road.oneway === -1) return 0;
+    const halfRoad = dr.road.widthM * 0.5;
+    const maxOnRoad = Math.max(1.35, halfRoad - (car.isSemi ? 1.15 : 0.95));
+    const idealLane = Math.max(1.45, Math.min(2.35, dr.road.widthM * 0.27));
+    return Math.min(idealLane, maxOnRoad);
   }
-
-  const lanes = getEffectiveLanes(road);
-  const lanesPerDir = Math.max(1, Math.floor(lanes / 2));
-  const halfRoad = road.widthM * 0.5;
-  if (lanesPerDir >= 2 && road.widthM >= 10.5) {
-    const innerEdge = 0.45;
-    const outerEdge = Math.max(innerEdge + 2.4, halfRoad - 1.05);
-    const laneIdx = car.isSemi ? lanesPerDir - 1 : car.laneSlot % lanesPerDir;
-    return innerEdge + ((laneIdx + 0.5) / lanesPerDir) * (outerEdge - innerEdge);
-  }
-  const maxOnRoad = Math.max(1.35, halfRoad - (car.isSemi ? 1.15 : 0.95));
-  const idealLane = Math.max(1.45, Math.min(2.35, road.widthM * 0.27));
-  return Math.min(idealLane, maxOnRoad);
+  const laneIdx = car.isSemi
+    ? centers.length >= 3
+      ? centers.length - 1 - (car.laneSlot % 2)
+      : centers.length - 1
+    : car.laneSlot % centers.length;
+  return centers[laneIdx];
 }
 
 /**
@@ -729,7 +748,6 @@ export class AmbientTraffic {
         poseTx: 0,
         poseTz: -1,
         hasPose: false,
-        coasting: false,
         smoothYaw: 0,
         smoothPitch: 0,
         smoothRoll: 0,
@@ -966,13 +984,28 @@ export class AmbientTraffic {
         for (let m = 0; m < this.movingFleet.length; m++) {
           const other = this.movingFleet[m];
           if (other === car) continue;
-          const minOtherDist = car.isSemi || other.isSemi ? 34 : 26;
           if (
             (other.roadIdx === rIdx &&
               other.dir === candDir &&
               Math.abs(other.dist - d) < 42 &&
               (!isOneway || getEffectiveLanes(dr.road) <= 1 || other.laneSlot % getEffectiveLanes(dr.road) === car.laneSlot % getEffectiveLanes(dr.road))) ||
-            (other.hasPose && Math.hypot(other.worldX - candX, other.worldZ - candZ) < minOtherDist)
+            (other.hasPose &&
+              obbOverlap(
+                candX,
+                candZ,
+                travelTx,
+                travelTz,
+                car.halfLength,
+                car.halfWidth,
+                other.worldX,
+                other.worldZ,
+                other.poseTx,
+                other.poseTz,
+                other.halfLength,
+                other.halfWidth,
+                10,
+                0.6,
+              ))
           ) {
             nearMoving = true;
             break;
@@ -980,7 +1013,27 @@ export class AmbientTraffic {
         }
         let nearConvoy = false;
         for (let c = 0; c < convoyPositions.length; c++) {
-          if (Math.hypot(convoyPositions[c].x - candX, convoyPositions[c].z - candZ) < 32) {
+          const cv = convoyPositions[c] as { x: number; z: number; heading?: number };
+          const cvTx = cv.heading !== undefined ? Math.sin(cv.heading) : travelTx;
+          const cvTz = cv.heading !== undefined ? -Math.cos(cv.heading) : travelTz;
+          if (
+            obbOverlap(
+              candX,
+              candZ,
+              travelTx,
+              travelTz,
+              car.halfLength,
+              car.halfWidth,
+              cv.x,
+              cv.z,
+              cvTx,
+              cvTz,
+              7.6,
+              1.48,
+              10,
+              0.6,
+            )
+          ) {
             nearConvoy = true;
             break;
           }
@@ -993,8 +1046,21 @@ export class AmbientTraffic {
             break;
           }
         }
+        const narrowSemiPenalty = car.isSemi && dr.road.widthM < 6.4 ? 220 : 0;
+        const candLatToPlayer = Math.abs(dx * pf.rightX + dz * pf.rightZ);
+        const sameLanePenalty =
+          travelDotFwd > 0.5 && ahead < 120 && getTravelLaneCenters(dr.road).length >= 2 && candLatToPlayer < 2.2
+            ? 160
+            : 0;
         const crowdPenalty = nearMoving || nearConvoy ? 400 : nearParked ? 90 : 0;
-        const score = Math.abs(ahead - desiredAhead) + lateral * 0.55 + alignmentPenalty + flowPenalty + crowdPenalty;
+        const score =
+          Math.abs(ahead - desiredAhead) +
+          lateral * 0.55 +
+          alignmentPenalty +
+          flowPenalty +
+          narrowSemiPenalty +
+          sameLanePenalty +
+          crowdPenalty;
         if (score < bestScore) {
           bestScore = score;
           bestRoadIdx = rIdx;
@@ -1020,7 +1086,6 @@ export class AmbientTraffic {
     car.dir = bestDir;
     car.turnArc = undefined;
     car.hasPose = false;
-    car.coasting = false;
     car.blockedSec = 0;
     car.avoidLat = 0;
     const dr = this.drivableRoads[bestRoadIdx];
@@ -1077,7 +1142,7 @@ export class AmbientTraffic {
     // Pass 1: exact endpoint links (strictly obeying oneway; prefer flow-aligned & player-safe)
     if (rawLinks) {
       for (const enforceFlow of mustAvoidDespawn ? [true, false] : [true]) {
-        const candidates: Array<{ roadIdx: number; dist: number; dir: 1 | -1 }> = [];
+        const candidates: Array<{ roadIdx: number; dist: number; dir: 1 | -1; wide: boolean }> = [];
         for (let li = 0; li < rawLinks.length; li++) {
           const l = rawLinks[li];
           if (l.roadIdx === car.roadIdx) continue;
@@ -1099,16 +1164,18 @@ export class AmbientTraffic {
           const inset = Math.min(nextDr.totalLen * 0.22, 5.5);
           const nextDist = l.atEnd ? nextDr.totalLen - inset : inset;
           if (!isCandidateSafe(l.roadIdx, nextDr, nextDist, dirSign)) continue;
-          candidates.push({ roadIdx: l.roadIdx, dist: nextDist, dir: dirSign });
+          candidates.push({ roadIdx: l.roadIdx, dist: nextDist, dir: dirSign, wide: nextDr.road.widthM >= 6.4 });
         }
         if (candidates.length > 0) {
-          const targetPick = Math.floor(time * 7 + car.roadIdx + k) % candidates.length;
-          return candidates[targetPick];
+          const pool = car.isSemi ? candidates.filter(c => c.wide) : candidates;
+          const pickList = pool.length > 0 ? pool : candidates;
+          const targetPick = Math.floor(time * 7 + car.roadIdx + k) % pickList.length;
+          return pickList[targetPick];
         }
       }
     }
 
-    // Pass 2: T-junction / mid-segment / nearby road continuation within 14m (strictly obeying oneway)
+    // Pass 2: T-junction / mid-segment / nearby road continuation within 6.5m (strictly obeying oneway)
     let bestScore = Infinity;
     let bestResult: { roadIdx: number; dist: number; dir: 1 | -1 } | undefined;
     for (let rIdx = 0; rIdx < this.drivableRoads.length; rIdx++) {
@@ -1124,18 +1191,19 @@ export class AmbientTraffic {
         const cx = seg.ax + seg.dx * t;
         const cz = seg.az + seg.dz * t;
         const d = Math.hypot(poseX - cx, poseZ - cz);
-        if (d > 14) continue;
+        if (d > 6.5) continue;
         const along = seg.startDist + t * seg.len;
         const rawDot = seg.tx * poseTx + seg.tz * poseTz;
         const dirSign = legalRoadDir(candDr.road, rawDot >= 0 ? 1 : -1);
         const alignedDot = (seg.tx * dirSign) * poseTx + (seg.tz * dirSign) * poseTz;
-        // Reject sharp U-turns into opposite one-way segments
-        if (alignedDot < -0.35) continue;
+        // Reject sharp turns or wrong-way jumps across medians
+        if (alignedDot < 0.05) continue;
         const remain = dirSign > 0 ? candDr.totalLen - along : along;
         if (remain < 8) continue;
         const targetAlong = THREE.MathUtils.clamp(along + dirSign * 4.5, 2, candDr.totalLen - 2);
         if (!isCandidateSafe(rIdx, candDr, targetAlong, dirSign)) continue;
-        const score = d + (1 - Math.max(0, alignedDot)) * 7.5;
+        const semiNarrowPenalty = car.isSemi && candDr.road.widthM < 6.4 ? 12 : 0;
+        const score = d + (1 - Math.max(0, alignedDot)) * 7.5 + semiNarrowPenalty;
         if (score < bestScore) {
           bestScore = score;
           bestResult = { roadIdx: rIdx, dist: targetAlong, dir: dirSign };
@@ -1174,7 +1242,7 @@ export class AmbientTraffic {
         const cx = seg.ax + seg.dx * t + seg.nx * dirSign * laneOff;
         const cz = seg.az + seg.dz * t + seg.nz * dirSign * laneOff;
         const d = Math.hypot(car.worldX - cx, car.worldZ - cz);
-        if (d > 14) continue;
+        if (d > 7.5) continue;
         const score = d + (1 - alignedDot) * 8;
         if (score < bestScore) {
           bestScore = score;
@@ -1190,7 +1258,6 @@ export class AmbientTraffic {
     car.dist = bestDist;
     car.dir = bestDir;
     car.turnArc = undefined;
-    car.coasting = false;
     return true;
   }
 
@@ -1299,7 +1366,7 @@ export class AmbientTraffic {
     }
 
     // 5. Side-street junction approach: stop before stop line if junction sits in player's approaching path
-    if (!car.turnArc && !car.coasting && dr) {
+    if (!car.turnArc && dr) {
       const remainDist = car.dir > 0 ? dr.totalLen - car.dist : car.dist;
       const junctionLook = (car.isSemi ? 22 : 14) + car.currentSpeed * 0.85;
       if (remainDist <= junctionLook) {
@@ -1585,13 +1652,12 @@ export class AmbientTraffic {
         const ahead = dx * fwdX + dz * fwdZ;
         const dist = Math.hypot(dx, dz);
         if (ahead > -30 && dist < 200) {
-          // Stay visible and re-anchor onto closest matching road (or coast smoothly past camera)
-          if (!this.reanchorVehicleOnSnapshot(car)) {
-            car.coasting = true;
-            car.turnArc = undefined;
+          // Stay visible and re-anchor onto closest matching road; if no road matches within 7.5m, recycle cleanly
+          if (this.reanchorVehicleOnSnapshot(car)) {
+            car.group.position.set(car.worldX, groundAt?.(car.worldX, car.worldZ) ?? car.group.position.y, car.worldZ);
+            continue;
           }
-          car.group.position.set(car.worldX, groundAt?.(car.worldX, car.worldZ) ?? car.group.position.y, car.worldZ);
-          continue;
+          car.group.visible = false;
         }
       }
       const minAhead = isInitialBuild
@@ -1698,14 +1764,14 @@ export class AmbientTraffic {
     for (let k = 0; k < this.movingFleet.length; k++) {
       const car = this.movingFleet[k];
       let dr = this.drivableRoads[car.roadIdx];
-      if (!dr && !car.coasting) continue;
+      if (!dr) continue;
 
       let poseX = car.worldX;
       let poseZ = car.worldZ;
       let poseTx = car.poseTx;
       let poseTz = car.poseTz;
 
-      if (!car.hasPose && dr) {
+      if (!car.hasPose) {
         car.dir = legalRoadDir(dr.road, car.dir);
         const initSample = sampleRoad(dr, car.dist);
         const initOff = getTravelRightOffset(dr, car);
@@ -1719,18 +1785,13 @@ export class AmbientTraffic {
         car.poseTz = poseTz;
         car.smoothYaw = Math.atan2(poseTx, poseTz);
         car.hasPose = true;
-      } else if (car.coasting) {
-        poseX = car.worldX;
-        poseZ = car.worldZ;
-        poseTx = car.poseTx;
-        poseTz = car.poseTz;
       } else if (car.turnArc) {
         const ev = evalCubicBezier(car.turnArc, car.turnArc.t);
         poseX = ev.x;
         poseZ = ev.z;
         poseTx = ev.tx;
         poseTz = ev.tz;
-      } else if (dr) {
+      } else {
         car.dir = legalRoadDir(dr.road, car.dir);
         const curSample = sampleRoad(dr, car.dist);
         const laneOffset = getTravelRightOffset(dr, car);
@@ -1743,8 +1804,8 @@ export class AmbientTraffic {
       const dPlayer = Math.hypot(poseX - playerPos.x, poseZ - playerPos.z);
       const aheadPlayer = (poseX - playerPos.x) * fwdPlayerX + (poseZ - playerPos.z) * fwdPlayerZ;
 
-      // ONLY recycle a vehicle once it is cleanly behind the camera or deep out in the fog
-      const outOfView = aheadPlayer < -32 || dPlayer > 205;
+      // ONLY recycle a vehicle once it is cleanly behind the camera or deep out in the fog (or deadlocked out of close view)
+      const outOfView = aheadPlayer < -32 || dPlayer > 205 || (car.blockedSec > 6.0 && (aheadPlayer < -12 || dPlayer > 95));
       if (outOfView) {
         const minSpawn = car.flow === 'same_dir' ? 115 : 138;
         const maxSpawn = car.flow === 'same_dir' ? 205 : 225;
@@ -1764,41 +1825,126 @@ export class AmbientTraffic {
         car.hasPose = true;
       }
 
-      // Direction-aware pairwise spacing + full-footprint player corridor yield
+      // Full-OBB direction-aware pairwise spacing + convoy separation + full-footprint player corridor yield
       let shouldYieldTraffic = false;
+      const stopDist = (car.isSemi ? 11 : 7) + car.currentSpeed * 1.15;
+      const checkObstacle = (
+        bx: number,
+        bz: number,
+        btx: number,
+        btz: number,
+        bHalfLen: number,
+        bHalfWid: number,
+        bSpeed: number,
+      ): boolean => {
+        const dx = bx - poseX;
+        const dz = bz - poseZ;
+        const sep = Math.hypot(dx, dz);
+        if (sep > car.halfLength + bHalfLen + stopDist + 10) return false;
+        const dirDot = poseTx * btx + poseTz * btz;
+        const latSep = Math.abs(dx * -poseTz + dz * poseTx);
+        const fwdDot = sep > 0.01 ? (dx * poseTx + dz * poseTz) / sep : 1;
+
+        if (dirDot > 0.55) {
+          if (latSep > car.halfWidth + bHalfWid + 0.65) return false;
+          if (fwdDot > 0.35 && sep < car.halfLength + bHalfLen + stopDist) {
+            return obbOverlap(
+              poseX + poseTx * stopDist * 0.5,
+              poseZ + poseTz * stopDist * 0.5,
+              poseTx,
+              poseTz,
+              car.halfLength,
+              car.halfWidth,
+              bx,
+              bz,
+              btx,
+              btz,
+              bHalfLen,
+              bHalfWid,
+              stopDist * 0.5 + 1.5,
+              0.35,
+            );
+          }
+          return false;
+        }
+
+        if (Math.abs(dirDot) <= 0.55) {
+          for (const frac of [0, 0.35, 0.7, 1.0]) {
+            const pDist = stopDist * frac;
+            const oDist = bSpeed * 0.6 * frac;
+            if (
+              obbOverlap(
+                poseX + poseTx * pDist,
+                poseZ + poseTz * pDist,
+                poseTx,
+                poseTz,
+                car.halfLength,
+                car.halfWidth,
+                bx + btx * oDist,
+                bz + btz * oDist,
+                btx,
+                btz,
+                bHalfLen,
+                bHalfWid,
+                1.2,
+                0.45,
+              )
+            ) {
+              return true;
+            }
+          }
+          return false;
+        }
+
+        // Opposite traffic only yields if directly head-on in same lateral path
+        if (latSep <= car.halfWidth + bHalfWid + 0.2 && fwdDot > 0.5) {
+          return obbOverlap(
+            poseX + poseTx * 6,
+            poseZ + poseTz * 6,
+            poseTx,
+            poseTz,
+            car.halfLength,
+            car.halfWidth,
+            bx,
+            bz,
+            btx,
+            btz,
+            bHalfLen,
+            bHalfWid,
+            4.0,
+            0.2,
+          );
+        }
+        return false;
+      };
+
       for (let m = 0; m < this.movingFleet.length; m++) {
         if (m === k) continue;
         const other = this.movingFleet[m];
         if (!other.hasPose) continue;
-        const dx = other.worldX - poseX;
-        const dz = other.worldZ - poseZ;
-        const sep = Math.hypot(dx, dz);
-        const minSep = car.halfLength + other.halfLength + 6;
-        if (sep < minSep) {
-          // Cars traveling in opposite directions pass cleanly in opposite lanes
-          const dirDot = poseTx * other.poseTx + poseTz * other.poseTz;
-          if (dirDot < -0.35) continue;
-          // Cars in adjacent parallel lanes on multi-lane roads pass cleanly without false braking
-          const latSep = Math.abs(dx * -poseTz + dz * poseTx);
-          if (dirDot > 0.7 && latSep > car.halfWidth + other.halfWidth + 0.65) continue;
-          const fwdDot = sep > 0.01 ? (dx * poseTx + dz * poseTz) / sep : 1;
-          if (fwdDot > 0.42) {
-            shouldYieldTraffic = true;
-          }
+        if (
+          checkObstacle(
+            other.worldX,
+            other.worldZ,
+            other.poseTx,
+            other.poseTz,
+            other.halfLength,
+            other.halfWidth,
+            other.currentSpeed,
+          )
+        ) {
+          shouldYieldTraffic = true;
+          break;
         }
       }
-      for (let c = 0; c < convoyPositions.length; c++) {
-        const cv = convoyPositions[c];
-        const dx = cv.x - poseX;
-        const dz = cv.z - poseZ;
-        const sep = Math.hypot(dx, dz);
-        if (sep < car.halfLength + 17) {
+      if (!shouldYieldTraffic) {
+        for (let c = 0; c < convoyPositions.length; c++) {
+          const cv = convoyPositions[c];
           const cvTx = Math.sin(cv.heading);
           const cvTz = -Math.cos(cv.heading);
-          const dirDot = poseTx * cvTx + poseTz * cvTz;
-          const fwdDot = sep > 0.01 ? (dx * poseTx + dz * poseTz) / sep : 1;
-          if (dirDot > -0.35 && fwdDot > 0.35) {
+          if (checkObstacle(cv.x, cv.z, cvTx, cvTz, 7.6, 1.48, 15)) {
             shouldYieldTraffic = true;
+            break;
           }
         }
       }
@@ -1812,34 +1958,51 @@ export class AmbientTraffic {
       const relAlign = poseTx * pf.fwdX + poseTz * pf.fwdZ;
       const sameDirAheadInCorridor =
         relAlign > 0.65 &&
-        relAlong > -(car.halfLength + 2.5) &&
-        relAlong < 46 &&
-        Math.abs(relLat) < PLAYER_CORRIDOR_HALF_W + car.halfWidth + 0.85;
+        relAlong > -(car.halfLength + 5) &&
+        relAlong < 74 &&
+        Math.abs(relLat) < PLAYER_CORRIDOR_HALF_W + car.halfWidth + 0.9;
 
-      // When yielding for the player, stay cleanly stopped until the player passes (never creep forward into player!)
-      // When yielding only for ambient traffic, gently ease forward if deadlocked > 2.2s.
-      const effectiveYieldTraffic = shouldYieldTraffic && !(sameDirAheadInCorridor && relAlong < 24);
-      car.blockedSec =
-        effectiveYieldTraffic && !yieldForPlayer ? car.blockedSec + dt : Math.max(0, car.blockedSec - dt * 2);
-      let isBraking = yieldForPlayer || (effectiveYieldTraffic && car.blockedSec <= 2.2);
-      let targetSpeed = yieldForPlayer
-        ? 0
-        : effectiveYieldTraffic
-          ? car.blockedSec > 2.2
-            ? car.baseSpeed * 0.35
-            : 0
-          : car.baseSpeed;
-      if (sameDirAheadInCorridor && !yieldForPlayer) {
-        targetSpeed = Math.max(targetSpeed, playerSpeedMs + 3.8);
+      // On multi-lane roads, shift lane well ahead of an overtaking player if the adjacent lane is clear
+      if (sameDirAheadInCorridor && relAlong > 18 && !car.turnArc && dr) {
+        const laneCount = getTravelLaneCenters(dr.road).length;
+        if (laneCount >= 2) {
+          const candSlot = (car.laneSlot + 1) % laneCount;
+          if (candSlot !== car.laneSlot) {
+            const oldSlot = car.laneSlot;
+            car.laneSlot = candSlot;
+            const testOff = getTravelRightOffset(dr, car);
+            const curS = sampleRoad(dr, car.dist);
+            const testX = curS.x + curS.nx * car.dir * testOff;
+            const testZ = curS.z + curS.nz * car.dir * testOff;
+            let laneFree = true;
+            for (let m = 0; m < this.movingFleet.length; m++) {
+              if (m === k) continue;
+              const other = this.movingFleet[m];
+              if (other.hasPose && Math.hypot(other.worldX - testX, other.worldZ - testZ) < 28) {
+                laneFree = false;
+                break;
+              }
+            }
+            if (!laneFree) car.laneSlot = oldSlot;
+          }
+        }
+      }
+
+      // Blocked vehicles stay cleanly stopped (never creep forward into the vehicle ahead!)
+      car.blockedSec = shouldYieldTraffic && !yieldForPlayer ? car.blockedSec + dt : 0;
+      let isBraking = yieldForPlayer || shouldYieldTraffic;
+      let targetSpeed = yieldForPlayer || shouldYieldTraffic ? 0 : car.baseSpeed;
+      if (sameDirAheadInCorridor && !yieldForPlayer && !shouldYieldTraffic) {
+        targetSpeed = Math.max(targetSpeed, playerSpeedMs + 6.5);
         isBraking = false;
       }
       car.currentSpeed = THREE.MathUtils.damp(
         car.currentSpeed,
         targetSpeed,
-        yieldForPlayer ? 9.5 : sameDirAheadInCorridor ? 6.8 : effectiveYieldTraffic ? 7.5 : 3.2,
+        yieldForPlayer || shouldYieldTraffic ? 10.0 : sameDirAheadInCorridor ? 9.5 : 3.2,
         dt,
       );
-      if (yieldForPlayer && car.currentSpeed < 0.25) car.currentSpeed = 0;
+      if ((yieldForPlayer || shouldYieldTraffic) && car.currentSpeed < 0.25) car.currentSpeed = 0;
 
       const prevX = poseX;
       const prevZ = poseZ;
@@ -1859,12 +2022,57 @@ export class AmbientTraffic {
         38,
         0.35,
       );
+      let prevObbHit = false;
+      for (let m = 0; m < this.movingFleet.length && !prevObbHit; m++) {
+        if (m === k) continue;
+        const other = this.movingFleet[m];
+        if (!other.hasPose) continue;
+        if (
+          obbOverlap(
+            prevX,
+            prevZ,
+            prevTx,
+            prevTz,
+            car.halfLength,
+            car.halfWidth,
+            other.worldX,
+            other.worldZ,
+            other.poseTx,
+            other.poseTz,
+            other.halfLength,
+            other.halfWidth,
+            0.9,
+            0.25,
+          )
+        ) {
+          prevObbHit = true;
+        }
+      }
+      for (let c = 0; c < convoyPositions.length && !prevObbHit; c++) {
+        const cv = convoyPositions[c];
+        if (
+          obbOverlap(
+            prevX,
+            prevZ,
+            prevTx,
+            prevTz,
+            car.halfLength,
+            car.halfWidth,
+            cv.x,
+            cv.z,
+            Math.sin(cv.heading),
+            -Math.cos(cv.heading),
+            7.6,
+            1.48,
+            0.9,
+            0.25,
+          )
+        ) {
+          prevObbHit = true;
+        }
+      }
 
-      if (car.coasting) {
-        // Smooth straight glide until behind camera / in fog — never glides into player's lane
-        poseX += poseTx * car.currentSpeed * dt;
-        poseZ += poseTz * car.currentSpeed * dt;
-      } else if (car.turnArc) {
+      if (car.turnArc) {
         car.turnArc.t += (car.currentSpeed * dt) / Math.max(4, car.turnArc.durationDist);
         if (car.turnArc.t >= 1) {
           car.roadIdx = car.turnArc.nextRoadIdx;
@@ -1881,12 +2089,12 @@ export class AmbientTraffic {
         }
       }
 
-      if (!car.coasting && !car.turnArc && dr) {
+      if (!car.turnArc && dr) {
         car.dist += car.dir * car.currentSpeed * dt;
         const exitPad = Math.min(dr.totalLen * 0.12, 3.5);
         if (car.dist > dr.totalLen - exitPad || car.dist < exitPad) {
           const atEnd = car.dist > dr.totalLen * 0.5;
-          const inView = aheadPlayer > -30 && dPlayer < 195;
+          const inView = aheadPlayer > -16 && dPlayer < 135;
           const cont = this.findRoadContinuation(
             car,
             poseX,
@@ -1919,46 +2127,26 @@ export class AmbientTraffic {
               cont.dir,
               car,
             );
-          } else if (car.dist > dr.totalLen || car.dist < 0) {
-            if (inView) {
-              // True dead-end while visible: hold if coasting would cross player's lane, else glide smoothly out of view
-              const coastHitsPlayer = footprintHitsPlayerCorridor(
-                poseX + poseTx * 12,
-                poseZ + poseTz * 12,
-                poseTx,
-                poseTz,
-                car.halfLength,
-                car.halfWidth,
-                pf,
-                -12,
-                55,
-                0.8,
-              );
-              if (coastHitsPlayer) {
-                car.dist = atEnd ? dr.totalLen - exitPad : exitPad;
-                car.currentSpeed = 0;
-                yieldForPlayer = true;
-                isBraking = true;
-              } else {
-                car.coasting = true;
-                poseX += poseTx * car.currentSpeed * dt;
-                poseZ += poseTz * car.currentSpeed * dt;
-              }
-            } else {
-              this.placeTrafficAhead(
-                car,
-                k,
-                playerPos,
-                playerHeading,
-                car.flow === 'same_dir' ? 115 : 138,
-                car.flow === 'same_dir' ? 205 : 225,
-                convoyPositions,
-              );
-              continue;
-            }
+          } else if (!inView) {
+            this.placeTrafficAhead(
+              car,
+              k,
+              playerPos,
+              playerHeading,
+              car.flow === 'same_dir' ? 115 : 138,
+              car.flow === 'same_dir' ? 205 : 225,
+              convoyPositions,
+            );
+            continue;
+          } else {
+            // Dead-end while visible: stop neatly at the road end instead of driving off-road!
+            car.dist = atEnd ? dr.totalLen - exitPad : exitPad;
+            car.currentSpeed = 0;
+            yieldForPlayer = true;
+            isBraking = true;
           }
         }
-        if (!car.coasting && !car.turnArc) {
+        if (!car.turnArc) {
           const nextSample = sampleRoad(dr, car.dist);
           const nextLaneOffset = getTravelRightOffset(dr, car);
           const targetX = nextSample.x + nextSample.nx * car.dir * nextLaneOffset;
@@ -1978,9 +2166,7 @@ export class AmbientTraffic {
         }
       }
 
-      // Predictive multi-point clearance guard (front bumper, center, rear trailer + visual Semi yaw):
-      // Guarantees no crossing, turning, or tailgating vehicle (especially a 17m Semi trailer!) ever steps into the player's lane clearance box,
-      // while allowing parallel oncoming traffic in the opposite lane to pass smoothly.
+      // Predictive multi-point clearance guard (player corridor + car-vs-car / car-vs-convoy OBB rollback)
       const nextAlign = poseTx * pf.fwdX + poseTz * pf.fwdZ;
       const visAlign = Math.sin(car.smoothYaw) * pf.fwdX + Math.cos(car.smoothYaw) * pf.fwdZ;
       const nextAhead = (poseX - pf.px) * pf.fwdX + (poseZ - pf.pz) * pf.fwdZ;
@@ -1989,6 +2175,7 @@ export class AmbientTraffic {
         Boolean(car.turnArc) ||
         (car.isSemi && Math.abs(visAlign) < 0.78);
       const isTailgatingPlayer = nextAlign > 0.72 && nextAhead <= 2 && nextAhead > -(car.halfLength + 14);
+      let rollback = false;
       if (!prevInCloseBox && (isCrossingOrTurning || isTailgatingPlayer)) {
         const nextEntersCloseBox =
           footprintHitsPlayerCorridor(
@@ -2017,18 +2204,71 @@ export class AmbientTraffic {
               0.35,
             ));
         if (nextEntersCloseBox) {
-          poseX = prevX;
-          poseZ = prevZ;
-          poseTx = prevTx;
-          poseTz = prevTz;
-          car.dist = prevDist;
-          if (car.turnArc && prevArcT !== undefined) {
-            car.turnArc.t = prevArcT;
-          }
-          car.currentSpeed = 0;
+          rollback = true;
           yieldForPlayer = true;
-          isBraking = true;
         }
+      }
+      if (!rollback && !prevObbHit) {
+        for (let m = 0; m < this.movingFleet.length && !rollback; m++) {
+          if (m === k) continue;
+          const other = this.movingFleet[m];
+          if (!other.hasPose) continue;
+          if (
+            obbOverlap(
+              poseX,
+              poseZ,
+              poseTx,
+              poseTz,
+              car.halfLength,
+              car.halfWidth,
+              other.worldX,
+              other.worldZ,
+              other.poseTx,
+              other.poseTz,
+              other.halfLength,
+              other.halfWidth,
+              0.9,
+              0.25,
+            )
+          ) {
+            rollback = true;
+          }
+        }
+        for (let c = 0; c < convoyPositions.length && !rollback; c++) {
+          const cv = convoyPositions[c];
+          if (
+            obbOverlap(
+              poseX,
+              poseZ,
+              poseTx,
+              poseTz,
+              car.halfLength,
+              car.halfWidth,
+              cv.x,
+              cv.z,
+              Math.sin(cv.heading),
+              -Math.cos(cv.heading),
+              7.6,
+              1.48,
+              0.9,
+              0.25,
+            )
+          ) {
+            rollback = true;
+          }
+        }
+      }
+      if (rollback) {
+        poseX = prevX;
+        poseZ = prevZ;
+        poseTx = prevTx;
+        poseTz = prevTz;
+        car.dist = prevDist;
+        if (car.turnArc && prevArcT !== undefined) {
+          car.turnArc.t = prevArcT;
+        }
+        car.currentSpeed = 0;
+        isBraking = true;
       }
 
       car.wheelPhase += car.currentSpeed * 3.6 * dt;
@@ -2053,28 +2293,44 @@ export class AmbientTraffic {
       car.poseTx = poseTx;
       car.poseTz = poseTz;
 
-      // Fail-safe player-corridor lateral clearance so oncoming or overtaken vehicles never clip the sleigh,
-      // clamped tightly so cars remain on the road surface rather than drifting off into yards.
+      // Fail-safe player-corridor lateral clearance clamped strictly inside road asphalt width
       const finRx = poseX - pf.px;
       const finRz = poseZ - pf.pz;
       const finFwd = finRx * pf.fwdX + finRz * pf.fwdZ;
       const finLat = finRx * pf.rightX + finRz * pf.rightZ;
       const finAlign = poseTx * pf.fwdX + poseTz * pf.fwdZ;
       let desiredAvoidLat = 0;
-      if (finFwd > -14 && finFwd < 52) {
+      if (finFwd > -(car.halfLength + 10) && finFwd < car.halfLength + 48) {
         const minClearLat = 1.15 + car.halfWidth + 0.45;
         if (Math.abs(finLat) < minClearLat) {
           if (finAlign < -0.35) {
-            const env = THREE.MathUtils.smoothstep(finFwd, -14, -6) * (1 - THREE.MathUtils.smoothstep(finFwd, 32, 52));
+            const env = THREE.MathUtils.smoothstep(finFwd, -(car.halfLength + 10), -(car.halfLength + 2)) *
+              (1 - THREE.MathUtils.smoothstep(finFwd, car.halfLength + 24, car.halfLength + 48));
             desiredAvoidLat = (-minClearLat - finLat) * env;
-          } else if (finAlign > 0.35 && finFwd > -10 && finFwd < 24) {
-            const env = THREE.MathUtils.smoothstep(finFwd, -10, -4) * (1 - THREE.MathUtils.smoothstep(finFwd, 15, 24));
+          } else if (finAlign > 0.35 && finFwd > -(car.halfLength + 6) && finFwd < car.halfLength + 22) {
+            const env = THREE.MathUtils.smoothstep(finFwd, -(car.halfLength + 6), -2) *
+              (1 - THREE.MathUtils.smoothstep(finFwd, car.halfLength + 12, car.halfLength + 22));
             const sideSign = Math.abs(finLat) >= 0.2 ? Math.sign(finLat) : 1;
             desiredAvoidLat = (sideSign * minClearLat - finLat) * env;
           }
         }
       }
-      desiredAvoidLat = THREE.MathUtils.clamp(desiredAvoidLat, -1.35, 1.35);
+      let maxAvoid = 1.35;
+      if (dr && !car.turnArc) {
+        const roadCenter = sampleRoad(dr, car.dist);
+        const curLatFromCenter = (poseX - roadCenter.x) * roadCenter.nx + (poseZ - roadCenter.z) * roadCenter.nz;
+        const projOnRoadNormal = pf.rightX * roadCenter.nx + pf.rightZ * roadCenter.nz;
+        const maxCenterDist = Math.max(0.4, dr.road.widthM * 0.5 - car.halfWidth * 0.75);
+        if (Math.abs(projOnRoadNormal) > 0.15) {
+          const sign = desiredAvoidLat >= 0 ? 1 : -1;
+          const room =
+            sign * projOnRoadNormal > 0
+              ? maxCenterDist - curLatFromCenter
+              : maxCenterDist + curLatFromCenter;
+          maxAvoid = Math.min(maxAvoid, Math.max(0, room / Math.abs(projOnRoadNormal)));
+        }
+      }
+      desiredAvoidLat = THREE.MathUtils.clamp(desiredAvoidLat, -maxAvoid, maxAvoid);
       car.avoidLat = THREE.MathUtils.damp(car.avoidLat, desiredAvoidLat, 7.5, dt);
       const renderX = poseX + pf.rightX * car.avoidLat;
       const renderZ = poseZ + pf.rightZ * car.avoidLat;

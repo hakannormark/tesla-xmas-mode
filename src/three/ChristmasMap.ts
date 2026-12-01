@@ -22,6 +22,7 @@ import { buildingWallHeight, cottageModel, cottageStyles, roofProjection } from 
 import { buildCottageBay } from './cottageBay';
 import { createAccurateSuperchargerPlaza, type SuperchargerPlazaHandle } from './teslaModels';
 import { VillageLights } from './VillageLights';
+import { HOUSE_GLB_FILES, mountHouseGlb, preloadHouseGlbs } from './houseGlbLibrary';
 
 const asphalt = createWinterRoad();
 asphalt.polygonOffset = true;
@@ -1041,6 +1042,7 @@ interface MapBuildJob {
   batches: Map<THREE.Material, THREE.BufferGeometry[]>;
   buildingIndex: number;
   gigaCount: number;
+  heroHouseCount: number;
   landmarkSigns: number;
   roadPropsDone: boolean;
   batchKeys?: THREE.Material[];
@@ -1084,6 +1086,7 @@ export class ChristmasMap {
   private gigaFacadeSlots: GigaFacadeSlot[] = [];
 
   constructor() {
+    preloadHouseGlbs();
     this.activeContent.add(this.celebrationGroup);
     this.group.add(this.activeContent, this.villageLights.group);
   }
@@ -1431,6 +1434,83 @@ export class ChristmasMap {
       const base = Math.max(levels[Math.floor(levels.length / 2)], highest - 0.8);
       const foundation = levels[0] - 0.3;
       const nearDetail = b.centerX * b.centerX + b.centerZ * b.centerZ <= 140 * 140;
+
+      // Mount sculpted ChatGPT GLB houses on ~42% of eligible residential lots
+      if (
+        cottage &&
+        !church &&
+        !isGiga &&
+        cottage.variation < 0.42 &&
+        b.widthM >= 5.5 &&
+        b.depthM >= 5.5 &&
+        b.widthM <= 18 &&
+        b.depthM <= 18 &&
+        job.heroHouseCount < 24 &&
+        b.centerX * b.centerX + b.centerZ * b.centerZ <= 190 * 190
+      ) {
+        const heroShape = outline(b.footprint);
+        const heroWinding = THREE.ShapeUtils.isClockWise(heroShape.getPoints()) ? 1 : -1;
+        const heroLengths = b.footprint.map((a, idx) => {
+          const c = b.footprint[(idx + 1) % b.footprint.length];
+          return Math.hypot(c.x - a.x, c.z - a.z);
+        });
+        const heroLongest = Math.max(...heroLengths);
+        const heroStreet = clearance.nearestStreet({ x: b.centerX, z: b.centerZ });
+        const heroScores = b.footprint.map((a, idx) => {
+          const len = heroLengths[idx];
+          if (!heroStreet || len < 3) return len;
+          const c = b.footprint[(idx + 1) % b.footprint.length];
+          const sx = heroStreet.x - (a.x + c.x) / 2;
+          const sz = heroStreet.z - (a.z + c.z) / 2;
+          const facing = (heroWinding * ((c.z - a.z) * sx - (c.x - a.x) * sz)) / (len * (Math.hypot(sx, sz) || 1));
+          return len + facing * Math.min(25, heroLongest * 1.6);
+        });
+        const heroFaceIdx = heroScores.indexOf(Math.max(...heroScores));
+        const ha = b.footprint[heroFaceIdx];
+        const hc = b.footprint[(heroFaceIdx + 1) % b.footprint.length];
+        const hLen = heroLengths[heroFaceIdx] || 1;
+        const hnx = (heroWinding * (hc.z - ha.z)) / hLen;
+        const hnz = (-heroWinding * (hc.x - ha.x)) / hLen;
+        const streetYaw = Math.atan2(hnx, hnz);
+
+        const modelIdx = Math.floor(cottage.variation * 1000) % HOUSE_GLB_FILES.length;
+        const anchor = new THREE.Group();
+        anchor.position.set(b.centerX, base, b.centerZ);
+        anchor.rotation.y = streetYaw;
+        job.group.add(anchor);
+
+        const target: ChristmasBuildingTarget = {
+          id: b.id,
+          x: b.centerX,
+          roofY: base + height + 1.8,
+          z: b.centerZ,
+          isChurch: false,
+        };
+        job.buildingTargets.push(target);
+        mountHouseGlb(modelIdx, anchor, b.widthM, b.depthM, (topH) => {
+          target.roofY = base + topH;
+        });
+
+        this.jobAddDetail(
+          job,
+          aoShadowMat,
+          b.centerX,
+          0.022,
+          b.centerZ,
+          0,
+          Math.max(4, b.widthM * 1.24),
+          Math.max(4, b.depthM * 1.24),
+          1,
+          0,
+          base
+        );
+        job.heroHouseCount++;
+        if (job.buildingIndex % 6 === 0 && performance.now() - tStart >= budgetMs) {
+          return false;
+        }
+        continue;
+      }
+
       const largeWallIdx = Math.abs(Math.round(b.centerX * 3 + b.centerZ * 5)) % largeBuildingWallColors.length;
       const wall = cottage
         ? cottageWalls[cottage.index]
@@ -1688,9 +1768,9 @@ export class ChristmasMap {
       this.jobAddDetail(job, aoShadowMat, b.centerX, 0.022, b.centerZ, 0, Math.max(4, b.widthM * 1.24), Math.max(4, b.depthM * 1.24));
       job.buildingTargets.push({ id: b.id, x: b.centerX, roofY: buildingTopY, z: b.centerZ, isChurch: church });
 
-      if (job.landmarkSigns < 3 && (isGiga || church)) {
-        const text = isGiga ? 'GIGA TEXAS · JUL' : (b.name || 'KYRKA');
-        const sign = createLandmarkLabelMesh(text, isGiga);
+      if (job.landmarkSigns < 3 && church) {
+        const text = b.name || 'KYRKA';
+        const sign = createLandmarkLabelMesh(text, false);
         sign.mesh.position.set(b.centerX, buildingTopY + 2.1, b.centerZ);
         job.group.add(sign.mesh);
         job.resources.dynamicAssets.push({ geometry: sign.mesh.geometry, material: sign.material, texture: sign.texture });
@@ -2838,6 +2918,7 @@ export class ChristmasMap {
         batches: new Map(),
         buildingIndex: 0,
         gigaCount: 0,
+        heroHouseCount: 0,
         landmarkSigns: 0,
         roadPropsDone: false,
         batchMergeIdx: 0,

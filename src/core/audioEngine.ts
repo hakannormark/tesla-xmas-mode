@@ -351,14 +351,6 @@ export class HolidayAudioEngine {
   private plaidFilter: BiquadFilterNode | null = null;
   private plaidGain: GainNode | null = null;
 
-  private glideRootOsc: OscillatorNode | null = null;
-  private glideFifthOsc: OscillatorNode | null = null;
-  private glideOctOsc: OscillatorNode | null = null;
-  private glideOctGain: GainNode | null = null;
-  private glideFilter: BiquadFilterNode | null = null;
-  private glideGain: GainNode | null = null;
-  private glidePanner: StereoPannerNode | null = null;
-
   private whiteNoiseBuf: AudioBuffer | null = null;
 
   private mixMode: AudioMixMode = 'sfx';
@@ -547,7 +539,6 @@ export class HolidayAudioEngine {
       this.setupMusicPad();
       this.setupAmbientBus();
       this.setupWindBed();
-      this.setupCyberGlideBed();
       this.reconnectOutput();
       this.applyGainStates();
     }
@@ -711,69 +702,6 @@ export class HolidayAudioEngine {
     src.start();
   }
 
-  private setupCyberGlideBed(): void {
-    if (!this.ctx || !this.ambientBus) return;
-    const baseHz = 146.83;
-
-    this.glideFilter = this.ctx.createBiquadFilter();
-    this.glideFilter.type = 'lowpass';
-    this.glideFilter.frequency.value = 360;
-    this.glideFilter.Q.value = 1.8;
-
-    this.glideGain = this.ctx.createGain();
-    this.glideGain.gain.value = 0.0001;
-
-    this.glideFilter.connect(this.glideGain);
-    if (typeof this.ctx.createStereoPanner === 'function') {
-      this.glidePanner = this.ctx.createStereoPanner();
-      this.glidePanner.pan.value = 0;
-      this.glideGain.connect(this.glidePanner);
-      this.glidePanner.connect(this.ambientBus);
-    } else {
-      this.glideGain.connect(this.ambientBus);
-    }
-
-    this.glideRootOsc = this.ctx.createOscillator();
-    this.glideRootOsc.type = 'triangle';
-    this.glideRootOsc.frequency.value = baseHz;
-    const rootGain = this.ctx.createGain();
-    rootGain.gain.value = 0.48;
-    this.glideRootOsc.connect(rootGain);
-    rootGain.connect(this.glideFilter);
-
-    this.glideFifthOsc = this.ctx.createOscillator();
-    this.glideFifthOsc.type = 'sine';
-    this.glideFifthOsc.frequency.value = baseHz * 1.498;
-    this.glideFifthOsc.detune.value = 5;
-    const fifthGain = this.ctx.createGain();
-    fifthGain.gain.value = 0.40;
-    this.glideFifthOsc.connect(fifthGain);
-    fifthGain.connect(this.glideFilter);
-
-    this.glideOctOsc = this.ctx.createOscillator();
-    this.glideOctOsc.type = 'triangle';
-    this.glideOctOsc.frequency.value = baseHz * 2.004;
-    this.glideOctOsc.detune.value = -5;
-    this.glideOctGain = this.ctx.createGain();
-    this.glideOctGain.gain.value = 0.12;
-    this.glideOctOsc.connect(this.glideOctGain);
-    this.glideOctGain.connect(this.glideFilter);
-
-    // Gentle organic motion LFO so hover hum breathes subtly
-    const lfo = this.ctx.createOscillator();
-    lfo.type = 'sine';
-    lfo.frequency.value = 0.32;
-    const lfoGain = this.ctx.createGain();
-    lfoGain.gain.value = 55;
-    lfo.connect(lfoGain);
-    lfoGain.connect(this.glideFilter.frequency);
-
-    this.glideRootOsc.start();
-    this.glideFifthOsc.start();
-    this.glideOctOsc.start();
-    lfo.start();
-  }
-
   setSpeechDucking(active: boolean): void {
     if (this.speechDucking === active) return;
     this.speechDucking = active;
@@ -870,7 +798,6 @@ export class HolidayAudioEngine {
 
     const moveBlend = Math.min(1, Math.max(0, (telemetry.speedKmh - 1.5) / 10.5));
     const posAccel = Math.max(0, Math.min(4, telemetry.acceleration)) / 4;
-    const negAccel = Math.max(0, Math.min(4, -telemetry.acceleration)) / 4;
     const plaidBlend = Math.min(1, Math.max(0, (telemetry.speedKmh - 35) / 65));
 
     // 2. Dynamic Winter Wind & Speed/Steering Swish + Plaid Shimmer
@@ -907,50 +834,7 @@ export class HolidayAudioEngine {
       this.plaidGain.gain.setTargetAtTime(plaidGainTarget, now, 0.22);
     }
 
-    // 3. Speed-Varied Cyber Hover Glide
-    if (this.glideRootOsc && this.glideFifthOsc && this.glideOctOsc && this.glideFilter && this.glideGain) {
-      const isCyber = this.musicStyle === 'cyber2099';
-      const isNordic = this.musicStyle === 'nordic';
-      const cyberScale = isCyber ? 1.2 : 1.0;
-      const nordicScale = isNordic ? 1.18 : 1.0;
-      const themeQ = isCyber ? 2.6 : isNordic ? 1.9 : 1.7;
-
-      const rootHz =
-        146.83 + speedRatio * 146.83 + (telemetry.isPlaidSpeed ? 22 : 0) + posAccel * 20 - negAccel * 14;
-      this.glideRootOsc.frequency.setTargetAtTime(rootHz, now, 0.18);
-      this.glideFifthOsc.frequency.setTargetAtTime(rootHz * 1.498, now, 0.18);
-      this.glideOctOsc.frequency.setTargetAtTime(rootHz * 2.004, now, 0.18);
-
-      const glideCutoff =
-        340 +
-        speedRatio * 1310 +
-        posAccel * 450 -
-        negAccel * 220 +
-        (telemetry.isPlaidSpeed ? 320 : 0) -
-        telemetry.tunnelBlend * 280 +
-        (isCyber ? 240 : 0);
-      this.glideFilter.frequency.setTargetAtTime(Math.max(240, glideCutoff), now, 0.16);
-      this.glideFilter.Q.setTargetAtTime(themeQ, now, 0.2);
-
-      const glideGainTarget =
-        moveBlend < 0.005
-          ? 0.0001
-          : (0.065 + Math.pow(speedRatio, 0.8) * 0.115 + posAccel * 0.045 + telemetry.tunnelBlend * 0.03) *
-            moveBlend *
-            cyberScale;
-      this.glideGain.gain.setTargetAtTime(glideGainTarget, now, 0.18);
-
-      if (this.glideOctGain) {
-        const octTarget =
-          (0.12 + Math.pow(speedRatio, 1.2) * 0.3 + (telemetry.isPlaidSpeed ? 0.12 : 0)) * nordicScale;
-        this.glideOctGain.gain.setTargetAtTime(octTarget, now, 0.2);
-      }
-      if (this.glidePanner) {
-        this.glidePanner.pan.setTargetAtTime(Math.max(-0.4, Math.min(0.4, telemetry.turnRate * 0.34)), now, 0.14);
-      }
-    }
-
-    // 4. Sparse Stardust Glimmers (SFX mode only, non-rhythmic)
+    // 3. Sparse Stardust Glimmers (SFX mode only, non-rhythmic)
     if (this.mixMode === 'sfx') {
       this.stardustTimer -= dt;
       if (this.stardustTimer <= 0) {
@@ -1696,13 +1580,6 @@ export class HolidayAudioEngine {
     this.windPanner = null;
     this.plaidFilter = null;
     this.plaidGain = null;
-    this.glideRootOsc = null;
-    this.glideFifthOsc = null;
-    this.glideOctOsc = null;
-    this.glideOctGain = null;
-    this.glideFilter = null;
-    this.glideGain = null;
-    this.glidePanner = null;
     if (this.ctx) {
       this.ctx.close().catch(() => {});
       this.ctx = null;

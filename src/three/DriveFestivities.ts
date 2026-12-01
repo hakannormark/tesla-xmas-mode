@@ -5,7 +5,7 @@ import { ElonEventDirector } from '../core/elonEvents';
 import { EnvironmentManager, type EnvironmentState } from '../core/environment';
 import { i18n, type ElonEventType } from '../core/i18n';
 import type { LiveWorldState } from '../core/liveWorldData';
-import { geoDeltaMeters, type OsmMapSnapshot } from '../core/osmWorld';
+import { geoDeltaMeters, type OsmMapSnapshot, type OsmRoadRibbon } from '../core/osmWorld';
 import {
   getSkyCinemaLibrary,
   loadSkyCinemaLibrary,
@@ -409,8 +409,8 @@ export class DriveFestivities {
   private readonly effects = new THREE.Group();
 
   private readonly convoy = [
-    { handle: createAccurateTeslaSemi('coca_cola'), dir: -1 as const, baseOffset: 98, active: false, worldX: 0, worldZ: 0, heading: 0, aheadMeters: 98 },
-    { handle: createAccurateTeslaSemi('tesla'), dir: -1 as const, baseOffset: 152, active: false, worldX: 0, worldZ: 0, heading: 0, aheadMeters: 152 },
+    { handle: createAccurateTeslaSemi('coca_cola'), dir: -1 as const, baseOffset: 98, active: false, worldX: 0, worldZ: 0, heading: 0, aheadMeters: 98, roadWidthM: 6.5 },
+    { handle: createAccurateTeslaSemi('tesla'), dir: -1 as const, baseOffset: 152, active: false, worldX: 0, worldZ: 0, heading: 0, aheadMeters: 152, roadWidthM: 6.5 },
   ];
   readonly convoyPositions: Array<{ x: number; y: number; z: number; heading: number }> = [];
   private readonly convoyPosPool = [
@@ -491,7 +491,16 @@ export class DriveFestivities {
     const rawZ = plow.z + Math.sin(plow.heading) * effectiveSide;
     const safe =
       side < 0
-        ? this.enforcePlayerLaneClearance(rawX, rawZ, 2.9, this.lastCenter, this.lastHeading)
+        ? this.enforcePlayerLaneClearance(
+            rawX,
+            rawZ,
+            2.9,
+            this.lastCenter,
+            this.lastHeading,
+            plow.heading + Math.PI,
+            3.1,
+            Math.max(1.2, (this.matchedStreet?.widthM ?? 6.0) * 0.5 - 1.1)
+          )
         : { x: rawX, z: rawZ };
     out.set(safe.x, this.activeGroundAt(safe.x, safe.z), safe.z);
     return this.effects.worldToLocal(out);
@@ -1300,37 +1309,256 @@ export class DriveFestivities {
   }
 
   /**
-   * Fail-safe player-lane exclusion guard: ensures oncoming convoy Semis and plows never drift
-   * into or clip straight through the player's lane on curves, street ends, or narrow roads.
+   * Fail-safe multi-point player-lane exclusion guard: checks front, center, and rear of long vehicles
+   * (especially 17m Semis) so oncoming vehicles never clip the player's lane while staying inside road bounds.
    */
   private enforcePlayerLaneClearance(
     wx: number,
     wz: number,
     minLateralM: number,
     center: THREE.Vector3,
-    heading: number
+    heading: number,
+    vehHeading = heading + Math.PI,
+    halfLen = 0,
+    maxShiftLat = 2.4
   ): { x: number; z: number } {
     const fwdX = Math.sin(heading);
     const fwdZ = -Math.cos(heading);
     const rightX = Math.cos(heading);
     const rightZ = Math.sin(heading);
-    const dx = wx - center.x;
-    const dz = wz - center.z;
-    const fwd = dx * fwdX + dz * fwdZ;
-    if (fwd <= -30 || fwd >= 68) return { x: wx, z: wz };
-
-    const lat = dx * rightX + dz * rightZ;
+    const vFwdX = Math.sin(vehHeading);
+    const vFwdZ = -Math.cos(vehHeading);
     const desiredLat = -minLateralM;
-    if (lat <= desiredLat) return { x: wx, z: wz };
+    const offsets = halfLen > 0 ? [-halfLen, 0, halfLen] : [0];
 
-    const envAhead = 1 - THREE.MathUtils.smoothstep(fwd, 42, 68);
-    const envBehind = THREE.MathUtils.smoothstep(fwd, -30, -16);
-    const env = envAhead * envBehind;
-    const shiftLat = (desiredLat - lat) * env;
+    let worstShift = 0;
+    for (let i = 0; i < offsets.length; i++) {
+      const px = wx + vFwdX * offsets[i];
+      const pz = wz + vFwdZ * offsets[i];
+      const dx = px - center.x;
+      const dz = pz - center.z;
+      const fwd = dx * fwdX + dz * fwdZ;
+      if (fwd <= -22 || fwd >= 68) continue;
+
+      const lat = dx * rightX + dz * rightZ;
+      if (lat <= desiredLat) continue;
+
+      const envAhead = 1 - THREE.MathUtils.smoothstep(fwd, 42, 68);
+      const envBehind = THREE.MathUtils.smoothstep(fwd, -22, -10);
+      const env = envAhead * envBehind;
+      const shiftLat = (desiredLat - lat) * env;
+      if (shiftLat < worstShift) worstShift = shiftLat;
+    }
+
+    if (worstShift >= 0) return { x: wx, z: wz };
+    const clampedShift = Math.max(-maxShiftLat, worstShift);
     return {
-      x: wx + rightX * shiftLat,
-      z: wz + rightZ * shiftLat,
+      x: wx + rightX * clampedShift,
+      z: wz + rightZ * clampedShift,
     };
+  }
+
+  /**
+   * Advances a vehicle strictly along mapped OSM roads (with smooth junction hops up to 6.5m).
+   * Returns `{ onRoad: false }` when a road ends so vehicles never drive off-road into yards or forests.
+   */
+  private advanceOnMappedRoads(
+    snapshot: OsmMapSnapshot | undefined,
+    worldX: number,
+    worldZ: number,
+    travelHeading: number,
+    stepMeters: number,
+    isSemi: boolean
+  ): { onRoad: true; x: number; z: number; heading: number; streetWidthM: number } | { onRoad: false } {
+    if (!snapshot || !snapshot.roads.length) return { onRoad: false };
+    const tx = Math.sin(travelHeading);
+    const tz = -Math.cos(travelHeading);
+
+    let bestScore = Infinity;
+    let bestRoad: OsmRoadRibbon | undefined;
+    let bestSegIdx = 0;
+    let bestT = 0;
+    let bestDir: 1 | -1 = 1;
+    let bestCx = 0;
+    let bestCz = 0;
+    let bestSegTx = tx;
+    let bestSegTz = tz;
+
+    for (let ri = 0; ri < snapshot.roads.length; ri++) {
+      const r = snapshot.roads[ri];
+      if (r.points.length < 2) continue;
+      for (let si = 1; si < r.points.length; si++) {
+        const a = r.points[si - 1];
+        const b = r.points[si];
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const len = Math.hypot(dx, dz);
+        if (len < 0.5) continue;
+        const segTx = dx / len;
+        const segTz = dz / len;
+        const rawDot = segTx * tx + segTz * tz;
+        const dir: 1 | -1 = r.oneway === 1 ? 1 : r.oneway === -1 ? -1 : rawDot >= 0 ? 1 : -1;
+        const dot = (segTx * dir) * tx + (segTz * dir) * tz;
+        if (dot < 0.45) continue;
+
+        const t = THREE.MathUtils.clamp(((worldX - a.x) * dx + (worldZ - a.z) * dz) / (len * len), 0, 1);
+        const cx = a.x + dx * t;
+        const cz = a.z + dz * t;
+        const dist = Math.hypot(worldX - cx, worldZ - cz);
+        if (dist > Math.min(10.5, r.widthM * 0.5 + 4.5)) continue;
+
+        const score = dist + (1 - dot) * 8 + (isSemi && r.widthM < 6.2 ? 6 : 0);
+        if (score < bestScore) {
+          bestScore = score;
+          bestRoad = r;
+          bestSegIdx = si - 1;
+          bestT = t;
+          bestDir = dir;
+          bestCx = cx;
+          bestCz = cz;
+          bestSegTx = segTx * dir;
+          bestSegTz = segTz * dir;
+        }
+      }
+    }
+
+    if (!bestRoad) return { onRoad: false };
+
+    const sampleAtAlong = (road: OsmRoadRibbon, targetAlong: number) => {
+      let acc = 0;
+      let total = 0;
+      for (let si = 1; si < road.points.length; si++) {
+        const a = road.points[si - 1];
+        const b = road.points[si];
+        total += Math.hypot(b.x - a.x, b.z - a.z);
+      }
+      const clamped = THREE.MathUtils.clamp(targetAlong, 0, total);
+      for (let si = 1; si < road.points.length; si++) {
+        const a = road.points[si - 1];
+        const b = road.points[si];
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const len = Math.hypot(dx, dz);
+        if (len < 0.01) continue;
+        if (clamped <= acc + len || si === road.points.length - 1) {
+          const frac = THREE.MathUtils.clamp((clamped - acc) / len, 0, 1);
+          return {
+            x: a.x + dx * frac,
+            z: a.z + dz * frac,
+            tx: dx / len,
+            tz: dz / len,
+            total,
+          };
+        }
+        acc += len;
+      }
+      const p0 = road.points[0];
+      const p1 = road.points[1];
+      const l = Math.hypot(p1.x - p0.x, p1.z - p0.z) || 1;
+      return { x: p0.x, z: p0.z, tx: (p1.x - p0.x) / l, tz: (p1.z - p0.z) / l, total };
+    };
+
+    let along = 0;
+    let totalLen = 0;
+    for (let si = 1; si < bestRoad.points.length; si++) {
+      const a = bestRoad.points[si - 1];
+      const b = bestRoad.points[si];
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      if (si - 1 < bestSegIdx) along += len;
+      else if (si - 1 === bestSegIdx) along += bestT * len;
+      totalLen += len;
+    }
+
+    const rightX = -bestSegTz;
+    const rightZ = bestSegTx;
+    const rawLat = (worldX - bestCx) * rightX + (worldZ - bestCz) * rightZ;
+    const maxHalf = Math.max(1.2, bestRoad.widthM * 0.5 - (isSemi ? 1.1 : 0.85));
+    const idealRightLat = bestRoad.oneway ? 0 : Math.abs(this.oncomingLaneOffset(bestRoad.widthM, isSemi ? 0.35 : 0.2));
+    const targetLat = rawLat >= -0.25 && !bestRoad.oneway ? Math.min(idealRightLat, maxHalf) : THREE.MathUtils.clamp(rawLat, -maxHalf, maxHalf);
+    const latOff = THREE.MathUtils.lerp(THREE.MathUtils.clamp(rawLat, -maxHalf, maxHalf), targetLat, 0.25);
+
+    const nextAlong = along + bestDir * stepMeters;
+    if (nextAlong >= 0 && nextAlong <= totalLen) {
+      const s = sampleAtAlong(bestRoad, nextAlong);
+      const rTx = s.tx * bestDir;
+      const rTz = s.tz * bestDir;
+      const rNx = -rTz;
+      const rNz = rTx;
+      return {
+        onRoad: true,
+        x: s.x + rNx * latOff,
+        z: s.z + rNz * latOff,
+        heading: Math.atan2(rTx, -rTz),
+        streetWidthM: bestRoad.widthM,
+      };
+    }
+
+    // Try seamless junction hop onto a connected road within 6.5m
+    const overflow = nextAlong > totalLen ? nextAlong - totalLen : -nextAlong;
+    const endSample = sampleAtAlong(bestRoad, nextAlong > totalLen ? totalLen : 0);
+    const endTx = endSample.tx * bestDir;
+    const endTz = endSample.tz * bestDir;
+
+    let hopScore = Infinity;
+    let hopRes: { x: number; z: number; heading: number; streetWidthM: number } | undefined;
+
+    for (let ri = 0; ri < snapshot.roads.length; ri++) {
+      const nr = snapshot.roads[ri];
+      if (nr === bestRoad || nr.points.length < 2) continue;
+      let nrTotal = 0;
+      for (let si = 1; si < nr.points.length; si++) {
+        nrTotal += Math.hypot(nr.points[si].x - nr.points[si - 1].x, nr.points[si].z - nr.points[si - 1].z);
+      }
+      let nrAcc = 0;
+      for (let si = 1; si < nr.points.length; si++) {
+        const a = nr.points[si - 1];
+        const b = nr.points[si];
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const len = Math.hypot(dx, dz);
+        if (len < 0.5) continue;
+        const t = THREE.MathUtils.clamp(((endSample.x - a.x) * dx + (endSample.z - a.z) * dz) / (len * len), 0, 1);
+        const cx = a.x + dx * t;
+        const cz = a.z + dz * t;
+        const d = Math.hypot(endSample.x - cx, endSample.z - cz);
+        if (d <= 6.5) {
+          const nTx = dx / len;
+          const nTz = dz / len;
+          const rawDot = nTx * endTx + nTz * endTz;
+          const nDir: 1 | -1 = nr.oneway === 1 ? 1 : nr.oneway === -1 ? -1 : rawDot >= 0 ? 1 : -1;
+          const dot = (nTx * nDir) * endTx + (nTz * nDir) * endTz;
+          if (dot > 0.25) {
+            const enterAlong = nrAcc + t * len + nDir * overflow;
+            const remain = nDir > 0 ? nrTotal - (nrAcc + t * len) : nrAcc + t * len;
+            if (remain >= 4 && enterAlong >= 0 && enterAlong <= nrTotal) {
+              const score = d + (1 - dot) * 6 + (isSemi && nr.widthM < 6.2 ? 8 : 0);
+              if (score < hopScore) {
+                hopScore = score;
+                const ns = sampleAtAlong(nr, enterAlong);
+                const rTx = ns.tx * nDir;
+                const rTz = ns.tz * nDir;
+                const rNx = -rTz;
+                const rNz = rTx;
+                const nMaxHalf = Math.max(1.2, nr.widthM * 0.5 - (isSemi ? 1.1 : 0.85));
+                const nLat = nr.oneway ? 0 : Math.min(Math.abs(this.oncomingLaneOffset(nr.widthM, isSemi ? 0.35 : 0.2)), nMaxHalf);
+                hopRes = {
+                  x: ns.x + rNx * nLat,
+                  z: ns.z + rNz * nLat,
+                  heading: Math.atan2(rTx, -rTz),
+                  streetWidthM: nr.widthM,
+                };
+              }
+            }
+          }
+        }
+        nrAcc += len;
+      }
+    }
+
+    if (hopRes) {
+      return { onRoad: true, ...hopRes };
+    }
+    return { onRoad: false };
   }
 
   private checkMilestoneFireworks(): void {
@@ -2016,7 +2244,7 @@ export class DriveFestivities {
     this.effects.position.copy(center);
     this.effects.rotation.y = -(event ? this.eventHeading : heading);
     this.frost.update(dt, env);
-    this.sky.update(dt, time, traveled, env, live, ZERO_ELEV, 0, false);
+    this.sky.update(dt, time, traveled, env, live, ZERO_ELEV, 0, false, false);
     if (this.snapshotVersion !== mapSnapshot?.version || time - this.matchedAt > 0.25) {
       this.snapshotVersion = mapSnapshot?.version;
       this.matchedStreet = mapSnapshot && streetAtCar(mapSnapshot, frame);
@@ -2156,18 +2384,25 @@ export class DriveFestivities {
     }
     let plow: { x: number; z: number; heading: number } | false = false;
     if (event?.type === 'cyberplow') {
-      const targetAhead = 125 - event.progress * 170;
-      const rawPlow = street && pointAlongStreet(street, center, heading, targetAhead);
-      if (rawPlow && (!this.eventPlowActive || Math.hypot(rawPlow.x - this.eventPlowX, rawPlow.z - this.eventPlowZ) < 12)) {
-        this.eventPlowX = rawPlow.x;
-        this.eventPlowZ = rawPlow.z;
-        this.eventPlowHeading = rawPlow.heading;
-        this.eventPlowActive = true;
-      } else if (this.eventPlowActive) {
-        // Street ended or switched mid-event: glide smoothly oncoming along last heading so Cybertruck never vanishes!
+      if (!this.eventPlowActive) {
+        if (street && !street.oneway) {
+          const spawnSpot = pointAlongStreet(street, center, heading, 118) ?? pointAlongStreet(street, center, heading, 78);
+          if (spawnSpot) {
+            const lane = this.oncomingLaneOffset(street.widthM, 0.2);
+            this.eventPlowX = spawnSpot.x + Math.cos(spawnSpot.heading) * lane;
+            this.eventPlowZ = spawnSpot.z + Math.sin(spawnSpot.heading) * lane;
+            this.eventPlowHeading = spawnSpot.heading;
+            this.eventPlowActive = true;
+          }
+        }
+      } else {
         const travelHeading = this.eventPlowHeading + Math.PI;
-        this.eventPlowX += Math.sin(travelHeading) * 16 * dt;
-        this.eventPlowZ -= Math.cos(travelHeading) * 16 * dt;
+        const step = this.advanceOnMappedRoads(mapSnapshot, this.eventPlowX, this.eventPlowZ, travelHeading, 16 * dt, false);
+        if (step.onRoad) {
+          this.eventPlowX = step.x;
+          this.eventPlowZ = step.z;
+          this.eventPlowHeading = step.heading + Math.PI;
+        }
       }
       if (this.eventPlowActive) {
         this.eventPlowSpot.x = this.eventPlowX;
@@ -2196,7 +2431,7 @@ export class DriveFestivities {
       roadPointAt: this.eventRoadPointAt,
     });
 
-    // Coca-Cola & Tesla Convoy on Real Mapped Lanes (cleanly offset in oncoming lane; never clips player!)
+    // Coca-Cola & Tesla Convoy strictly on Real Mapped Two-Way Roads (never off-road or clipping!)
     const eastCar = Math.sin(heading);
     const northCar = Math.cos(heading);
     this.convoyTime = Math.max(0, this.convoyTime - dt);
@@ -2206,50 +2441,63 @@ export class DriveFestivities {
     const lightShowBoost = beat * 0.65 + (this.hornFlashTimer > 0 ? 0.85 : 0);
     for (let index = 0; index < this.convoy.length; index++) {
       const entry = this.convoy[index];
+      let convoyRoadEnded = false;
       if (!entry.active) {
-        if (this.convoyTime <= 0 || !street) {
+        if (this.convoyTime <= 0 || !street || street.oneway || street.widthM < 5.8) {
           entry.handle.group.visible = false;
           continue;
         }
         entry.aheadMeters -= 15 * dt;
-        const spawnSlot = entry.aheadMeters > 16 && pointAlongStreet(street, center, heading, entry.aheadMeters);
+        const spawnSlot = entry.aheadMeters > 20 && pointAlongStreet(street, center, heading, entry.aheadMeters);
         const laneOffset = this.oncomingLaneOffset(street.widthM, 0.35);
         if (spawnSlot) {
           entry.worldX = spawnSlot.x + Math.cos(spawnSlot.heading) * laneOffset;
           entry.worldZ = spawnSlot.z + Math.sin(spawnSlot.heading) * laneOffset;
           entry.heading = spawnSlot.heading + Math.PI;
+          entry.roadWidthM = street.widthM;
           entry.active = true;
         } else {
           entry.handle.group.visible = false;
           continue;
         }
       } else {
-        entry.aheadMeters -= 15 * dt;
-        const candSlot = street && pointAlongStreet(street, center, heading, entry.aheadMeters);
-        if (candSlot && street) {
-          const laneOffset = this.oncomingLaneOffset(street.widthM, 0.35);
-          const cx = candSlot.x + Math.cos(candSlot.heading) * laneOffset;
-          const cz = candSlot.z + Math.sin(candSlot.heading) * laneOffset;
-          if (Math.hypot(cx - entry.worldX, cz - entry.worldZ) < 11.0) {
-            entry.worldX = cx;
-            entry.worldZ = cz;
-            entry.heading = candSlot.heading + Math.PI;
+        // Maintain >= 24m separation behind preceding active convoy Semi so Semi #2 never clips Semi #1
+        let stepMeters = 15 * dt;
+        if (index > 0 && this.convoy[index - 1].active) {
+          const lead = this.convoy[index - 1];
+          const sep = Math.hypot(lead.worldX - entry.worldX, lead.worldZ - entry.worldZ);
+          if (sep < 24) stepMeters = 0;
+          else if (sep < 30) stepMeters *= (sep - 24) / 6;
+        }
+        if (stepMeters > 0.001) {
+          const step = this.advanceOnMappedRoads(mapSnapshot, entry.worldX, entry.worldZ, entry.heading, stepMeters, true);
+          if (step.onRoad) {
+            entry.worldX = step.x;
+            entry.worldZ = step.z;
+            entry.heading = step.heading;
+            entry.roadWidthM = step.streetWidthM;
           } else {
-            entry.worldX += Math.sin(entry.heading) * 15 * dt;
-            entry.worldZ -= Math.cos(entry.heading) * 15 * dt;
+            convoyRoadEnded = true;
           }
-        } else {
-          entry.worldX += Math.sin(entry.heading) * 15 * dt;
-          entry.worldZ -= Math.cos(entry.heading) * 15 * dt;
         }
       }
 
-      const safeConvoy = this.enforcePlayerLaneClearance(entry.worldX, entry.worldZ, 3.15, center, heading);
+      const maxConvoyShift = Math.max(0.9, entry.roadWidthM * 0.5 - 1.1);
+      const safeConvoy = this.enforcePlayerLaneClearance(
+        entry.worldX,
+        entry.worldZ,
+        3.25,
+        center,
+        heading,
+        entry.heading,
+        7.4,
+        maxConvoyShift
+      );
       const dx = safeConvoy.x - center.x;
       const dz = safeConvoy.z - center.z;
       const ahead = dx * eastCar - dz * northCar;
       const dist = Math.hypot(dx, dz);
-      if (ahead < -40 || dist > 210) {
+      if (ahead < -40 || dist > 210 || (convoyRoadEnded && (ahead < -12 || dist > 140))) {
         entry.active = false;
         entry.aheadMeters = entry.baseOffset;
         entry.handle.group.visible = false;
@@ -2294,9 +2542,9 @@ export class DriveFestivities {
       this.redLightOptimus.group.visible = false;
     }
 
-    // Red-Light Oncoming Plow cameo
+    // Red-Light Oncoming Plow cameo strictly on mapped two-way roads
     if (!this.plowActive && this.stoppedSec > 3.8 && this.plowCooldown <= 0 && hasActiveWorld) {
-      const startD = street ? [112, 88, 64, 48].find(d => pointAlongStreet(street, center, heading, d)) : undefined;
+      const startD = street && !street.oneway ? [112, 88, 64, 48].find(d => pointAlongStreet(street, center, heading, d)) : undefined;
       if (street && startD !== undefined) {
         const spawnSpot = pointAlongStreet(street, center, heading, startD);
         if (spawnSpot) {
@@ -2312,27 +2560,25 @@ export class DriveFestivities {
       }
     } else if (this.plowActive && this.plowHasPose) {
       this.plowProgress -= 14 * dt;
-      const plowSpot = street && pointAlongStreet(street, center, heading, this.plowProgress);
-      let followedStreet = false;
-      if (plowSpot && street) {
-        const lane = this.oncomingLaneOffset(street.widthM, 0.2);
-        const cx = plowSpot.x + Math.cos(plowSpot.heading) * lane;
-        const cz = plowSpot.z + Math.sin(plowSpot.heading) * lane;
-        if (Math.hypot(cx - this.plowWorldX, cz - this.plowWorldZ) < 8.5) {
-          this.plowWorldX = cx;
-          this.plowWorldZ = cz;
-          this.plowHeading = plowSpot.heading + Math.PI;
-          followedStreet = true;
-        }
-      }
-      if (!followedStreet) {
-        this.plowWorldX += Math.sin(this.plowHeading) * 14 * dt;
-        this.plowWorldZ -= Math.cos(this.plowHeading) * 14 * dt;
+      const step = this.advanceOnMappedRoads(mapSnapshot, this.plowWorldX, this.plowWorldZ, this.plowHeading, 14 * dt, false);
+      if (step.onRoad) {
+        this.plowWorldX = step.x;
+        this.plowWorldZ = step.z;
+        this.plowHeading = step.heading;
       }
     }
 
     if (this.plowActive && this.plowHasPose) {
-      const safePlow = this.enforcePlayerLaneClearance(this.plowWorldX, this.plowWorldZ, 2.9, center, heading);
+      const safePlow = this.enforcePlayerLaneClearance(
+        this.plowWorldX,
+        this.plowWorldZ,
+        2.9,
+        center,
+        heading,
+        this.plowHeading,
+        3.1,
+        Math.max(0.9, (street?.widthM ?? 6.0) * 0.5 - 1.1)
+      );
       const pdx = safePlow.x - center.x;
       const pdz = safePlow.z - center.z;
       const plowAhead = pdx * eastCar - pdz * northCar;

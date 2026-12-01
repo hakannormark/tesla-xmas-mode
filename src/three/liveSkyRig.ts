@@ -404,7 +404,8 @@ export class LiveSkyRig {
     live: LiveWorldState,
     getRoadCurveX: (z: number) => number,
     smoothCurve: number,
-    showRoadside = true
+    showRoadside = true,
+    showAdventCandles = true
   ): void {
     // 2. Festive Live ISS Gliding Across Upper Orbit
     this.issGroup.visible = live.issNearby;
@@ -425,7 +426,7 @@ export class LiveSkyRig {
 
     // 3. Advent Candles on Alpine Skyline (1..4)
     const nCandles = env.holidayCalendar.adventCandles;
-    this.adventGroup.visible = nCandles > 0;
+    this.adventGroup.visible = showAdventCandles && nCandles > 0;
     if (this.adventGroup.visible) {
       this.adventGroup.position.x = -smoothCurve * 16;
       for (let i = 0; i < 4; i++) {
