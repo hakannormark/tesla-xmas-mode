@@ -156,6 +156,12 @@ export interface TranslationDict {
     cinemaModeAria: string;
     waitingGps: string;
     retryGps: string;
+    quickDemoBtn: string;
+    launchSubtitle: string;
+    launchDemoBtn: string;
+    launchGpsBtn: string;
+    launchDisclaimer: string;
+    drawerDisclaimer: string;
     timelineKicker: string;
     timelineNext: string;
     trialTitle: string;
@@ -520,6 +526,12 @@ const SV: TranslationDict = {
     cinemaModeAria: 'Rymdbio-läge',
     waitingGps: 'Väntar på GPS',
     retryGps: 'Försök igen GPS',
+    quickDemoBtn: '▶ Default Demo',
+    launchSubtitle: 'Kör & flyg genom vilken plats som helst i världen i 3D-vinter, norrsken och julstämning.',
+    launchDemoBtn: '✨ Provkör Default Demo',
+    launchGpsBtn: '🚗 Kör live med GPS',
+    launchDisclaimer: 'Inofficiellt fan-projekt utan koppling till Tesla, SpaceX eller Coca-Cola. Endast för passagerare eller stillastående bil — håll blicken på vägen.',
+    drawerDisclaimer: 'Inofficiellt fan-projekt. Använd endast stillastående eller som passagerare.',
     timelineKicker: 'Elon-tidslinje',
     timelineNext: 'Nästa',
     trialTitle: 'Höjdtest · Badhausstraße',
@@ -530,7 +542,7 @@ const SV: TranslationDict = {
     trialCredit: 'Höjddata © JAXA · AW3D30',
     trialMasl: 'ö.h.',
     trialGrade: 'lutning',
-    demoTitle: 'Demorutt · Lokevägen',
+    demoTitle: 'Default Demo',
     speedPrefix: 'Fart',
     dockGift: '🎁 Julklapp',
     dockSnowball: '❄ Snöboll',
@@ -884,6 +896,12 @@ const EN: TranslationDict = {
     cinemaModeAria: 'Sky Cinema mode',
     waitingGps: 'Waiting for GPS',
     retryGps: 'Retry GPS',
+    quickDemoBtn: '▶ Default Demo',
+    launchSubtitle: 'Drive and fly through real streets anywhere in the world with 3D snow, northern lights & holiday festivities.',
+    launchDemoBtn: '✨ Start Default Demo',
+    launchGpsBtn: '🚗 Drive Live with GPS',
+    launchDisclaimer: 'Unofficial fan-made holiday project — not affiliated with Tesla, SpaceX, or Coca-Cola. Passenger or parked use only; keep your eyes on the road.',
+    drawerDisclaimer: 'Unofficial fan project. Use only when parked or as a passenger.',
     timelineKicker: 'Elon Timeline',
     timelineNext: 'Next',
     trialTitle: 'Elevation Trial · Badhausstraße',
@@ -894,7 +912,7 @@ const EN: TranslationDict = {
     trialCredit: 'Elevation © JAXA · AW3D30',
     trialMasl: 'elev.',
     trialGrade: 'grade',
-    demoTitle: 'Demo Route · Lokevägen',
+    demoTitle: 'Default Demo',
     speedPrefix: 'Speed',
     dockGift: '🎁 Gift',
     dockSnowball: '❄ Snowball',

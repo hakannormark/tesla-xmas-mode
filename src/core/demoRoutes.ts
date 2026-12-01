@@ -20,12 +20,12 @@ export interface DemoRoutePreset {
 
 export const FAMOUS_DEMO_ROUTES: readonly DemoRoutePreset[] = [
   {
-    id: 'djursholm',
-    flag: '🇸🇪',
-    nameSv: 'Lokevägen · Djursholm',
-    nameEn: 'Lokevägen · Stockholm',
-    subtitleSv: 'Snöig vinteridyll (direktstart offline)',
-    subtitleEn: 'Snowy Swedish village (instant offline)',
+    id: 'default_demo',
+    flag: '❄️',
+    nameSv: 'Default Demo',
+    nameEn: 'Default Demo',
+    subtitleSv: 'Snöig vinterby (direktstart offline)',
+    subtitleEn: 'Snowy winter village (instant offline)',
     countryCode: 'se',
     bundled: true,
     start: { lat: 59.3972, lon: 18.0846 },

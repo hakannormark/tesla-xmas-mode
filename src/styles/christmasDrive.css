@@ -242,14 +242,25 @@ button:focus-visible, select:focus-visible, a:focus-visible, input:focus-visible
   font-size: clamp(0.86rem, 1.7vw, 1.05rem);
   font-weight: 600;
 }
-[data-gps] {
+.street-board-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
   margin-top: 0.45rem;
+}
+[data-gps],
+[data-quick-demo] {
   min-height: 40px;
   padding: 0.38rem 0.78rem;
   border-radius: 9px;
   border: 1px solid var(--gold);
   background: rgba(34, 52, 78, 0.9);
+  color: #fff6e0;
+  font-weight: 600;
   cursor: pointer;
+}
+[data-quick-demo] {
+  background: linear-gradient(135deg, rgba(164, 24, 48, 0.88), rgba(62, 32, 74, 0.92));
 }
 
 /* Footer: Instruments & Action Dock */
@@ -1135,25 +1146,109 @@ button:focus-visible, select:focus-visible, a:focus-visible, input:focus-visible
   color: #bfe0fa;
 }
 
+.launch-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(4, 10, 24, 0.56);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.launch-overlay[hidden] {
+  display: none;
+}
+.launch-card {
+  width: min(27.5rem, 94vw);
+  border-radius: 18px;
+  border: 1px solid rgba(240, 203, 138, 0.45);
+  background: linear-gradient(155deg, rgba(14, 28, 56, 0.95), rgba(10, 18, 38, 0.96));
+  padding: 1.35rem 1.25rem 1.15rem;
+  text-align: center;
+  box-shadow: 0 24px 64px rgba(2, 6, 18, 0.78), 0 0 36px rgba(255, 208, 120, 0.14);
+}
+.launch-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+}
+.launch-brand span {
+  display: inline-flex;
+  color: var(--gold);
+}
+.launch-brand h1 {
+  margin: 0;
+  font: 700 clamp(1.25rem, 3.6vw, 1.55rem) Cinzel, Georgia, serif;
+  color: #fff6e0;
+}
+.launch-subtitle {
+  margin: 0.65rem auto 1rem;
+  max-width: 24rem;
+  color: #cfe3f4;
+  font-size: 0.92rem;
+  line-height: 1.42;
+}
+.launch-actions {
+  display: grid;
+  gap: 0.55rem;
+}
+.launch-btn-primary,
+.launch-btn-secondary {
+  min-height: 46px;
+  padding: 0.65rem 1rem;
+  border-radius: 12px;
+  font-weight: 700;
+  font-size: 0.96rem;
+  cursor: pointer;
+}
+.launch-btn-primary {
+  border: 1px solid rgba(240, 203, 138, 0.75);
+  background: linear-gradient(135deg, rgba(182, 24, 52, 0.94), rgba(114, 18, 42, 0.94));
+  color: #fff8e6;
+  box-shadow: 0 8px 24px rgba(164, 24, 48, 0.36);
+}
+.launch-btn-secondary {
+  border: 1px solid rgba(180, 212, 240, 0.32);
+  background: rgba(24, 44, 76, 0.84);
+  color: #e6f2fc;
+}
+.launch-disclaimer,
+.drawer-disclaimer {
+  margin: 0.78rem 0 0;
+  font-size: 0.73rem;
+  line-height: 1.38;
+  color: #9bb8d4;
+}
+
 @media (max-width: 640px) {
   .demo-preset-grid { grid-template-columns: 1fr; }
-  .drive-header { inset: 0.65rem 0.65rem auto; }
+  .drive-header { inset: 0.55rem 0.55rem auto; }
+  .drive-actions { flex-wrap: wrap; justify-content: flex-end; gap: 0.3rem; }
   .cinema-bar {
     top: auto;
-    left: 0.65rem;
-    right: 0.65rem;
+    left: 0.55rem;
+    right: 0.55rem;
     bottom: 9.8rem;
     width: auto;
   }
-  .glass-pill { padding: 0.4rem 0.65rem; font-size: 0.82rem; min-height: 40px; }
-  .street-board { left: 0.65rem; top: 3.7rem; max-width: calc(100vw - 1.3rem); padding: 0.55rem 0.78rem; }
-  .drive-footer { inset: auto 0.65rem 1.7rem; flex-wrap: wrap; gap: 0.45rem; }
-  .drive-action-dock { width: 100%; justify-content: space-between; }
-  .dock-btn { flex: 1 1 auto; padding: 0.48rem 0.4rem; font-size: 0.8rem; min-height: 42px; }
-  .magic-popover { left: 0.65rem; right: 0.65rem; width: auto; bottom: 6.3rem; max-height: calc(100vh - 10.5rem); }
+  .glass-pill { padding: 0.36rem 0.56rem; font-size: 0.8rem; min-height: 38px; }
+  .street-board { left: 0.55rem; top: 3.45rem; max-width: calc(100vw - 1.1rem); padding: 0.5rem 0.72rem; }
+  .drive-footer { inset: auto 0.55rem 1.45rem; flex-wrap: wrap; gap: 0.42rem; }
+  .drive-instruments { padding: 0.42rem 0.68rem; }
+  .drive-action-dock { width: 100%; justify-content: space-between; gap: 0.32rem; }
+  .dock-btn { flex: 1 1 auto; padding: 0.44rem 0.34rem; font-size: 0.76rem; min-height: 40px; }
+  .magic-popover { left: 0.55rem; right: 0.55rem; width: auto; bottom: 6.2rem; max-height: calc(100vh - 10.5rem); }
   .magic-card { min-height: 58px; padding: 0.55rem 0.65rem; gap: 0.5rem; }
-  .drive-timeline { top: auto; bottom: 10.6rem; right: 0.65rem; width: min(24rem, 90vw); }
-  .terrain-trial, .demo-pill { top: auto; right: 0.65rem; bottom: 9.2rem; width: min(14.5rem, 62vw); padding: 0.5rem 0.68rem; }
+  .drive-timeline { top: auto; bottom: 10.6rem; right: 0.55rem; width: min(24rem, 90vw); }
+  .terrain-trial, .demo-pill { top: auto; right: 0.55rem; bottom: 9.0rem; width: min(14.5rem, 64vw); padding: 0.48rem 0.65rem; }
   #app:has(.terrain-trial:not([hidden])) .drive-timeline,
-  #app:has(.demo-pill:not([hidden])) .drive-timeline { bottom: 16.4rem; }
+  #app:has(.demo-pill:not([hidden])) .drive-timeline { bottom: 16.2rem; }
+}
+@media (max-width: 480px) {
+  .street-board { top: 5.8rem; }
+  .street-board strong { font-size: 1.08rem; }
+  .speed-row strong { font-size: 1.45rem; }
 }

@@ -1,5 +1,5 @@
 import { streetAtCar } from '../three/mappedRoads';
-import district from './lokevagen.json';
+import district from './defaultDemo.json';
 import type { OsmBuilding, OsmPoint2D, OsmWorldState } from './osmWorld';
 import type { TelemetryFrame } from './telemetry';
 
@@ -17,9 +17,9 @@ const buildings: OsmBuilding[] = district.buildings.map(({ ring, height }, index
   const isLarge = areaM2 >= 215 || index % 9 === 3 || index === 5 || index === 11;
   const isGiga = isLarge && (index === 5 || index === 11 || index % 18 === 3);
   return {
-    id: 'djursholm-' + index,
+    id: 'demo-' + index,
     footprint,
-    name: isGiga ? 'Tesla Giga Djursholm' : null,
+    name: isGiga ? 'Tesla Giga Winter' : null,
     kind: isGiga ? 'gigafactory' : isLarge ? 'large_building' : 'small_cottage',
     tesla: isGiga || undefined,
     centerX: Math.min(...xs) + widthM / 2,
@@ -32,8 +32,8 @@ const buildings: OsmBuilding[] = district.buildings.map(({ ring, height }, index
 });
 
 const map: OsmWorldState = {
-  enabled: true, isLiveOsm: true, placeName: 'Djursholm', roadName: 'Lokevägen',
-  biome: 'village', nearbyLandmark: null, nearbyChargerName: 'Supercharger Djursholm', isNearRealTunnel: false,
+  enabled: true, isLiveOsm: true, placeName: 'Winter Village', roadName: 'Starlight Road',
+  biome: 'village', nearbyLandmark: null, nearbyChargerName: 'Tesla Supercharger', isNearRealTunnel: false,
   landmarkPulse: 0, buildingCount: buildings.length, waterCount: 0, forestCount: 0, demoTravelM: 0,
   snapshot: {
     version: -1, biome: 'village', originLat: district.origin[0], originLon: district.origin[1],
@@ -55,7 +55,7 @@ const map: OsmWorldState = {
         kind: 'charger',
         chargerSource: 'charging_station',
         tesla: true,
-        name: 'Supercharger Djursholm',
+        name: 'Tesla Supercharger',
       },
     ],
     trafficSignals: [

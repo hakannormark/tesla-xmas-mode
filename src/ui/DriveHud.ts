@@ -65,6 +65,8 @@ export interface DriveHudCallbacks {
   onToggleLiveElevation(): boolean;
   onSelectHouseMode(mode: HouseModelMode): void;
   onToggleGlbVehicles(): boolean;
+  onQuickStartDemo(): void;
+  onQuickStartGps(): void;
   getFsdOptions(): { fsdPath: boolean; traffic: boolean; elevation: boolean; houseMode: HouseModelMode; glbVehicles: boolean };
 }
 
@@ -82,6 +84,8 @@ export class DriveHud {
   private readonly streetEl: HTMLElement;
   private readonly junctionEl: HTMLElement;
   private readonly gpsBtn: HTMLButtonElement;
+  private readonly quickDemoBtn: HTMLButtonElement;
+  private readonly launchOverlayEl: HTMLElement;
   private readonly cameraBtn: HTMLButtonElement;
   private readonly followBtn: HTMLButtonElement;
   private readonly cinemaBtn: HTMLButtonElement;
@@ -169,7 +173,10 @@ export class DriveHud {
         <span class="street-meta" data-place></span>
         <strong data-street>Väntar på GPS</strong>
         <span class="street-junction" data-junction hidden></span>
-        <button data-gps type="button" hidden>Försök igen GPS</button>
+        <div class="street-board-actions">
+          <button data-gps type="button" hidden>Försök igen GPS</button>
+          <button data-quick-demo type="button" hidden>▶ Default Demo</button>
+        </div>
       </aside>
 
       <aside class="drive-timeline" data-timeline-card hidden>
@@ -191,7 +198,7 @@ export class DriveHud {
 
       <aside class="demo-pill" data-demo-panel hidden>
         <div class="demo-pill-head">
-          <strong>Demorutt · Lokevägen</strong>
+          <strong>Default Demo</strong>
           <div class="demo-pill-actions">
             <button type="button" data-demo-route>Byt rutt</button>
             <button type="button" data-demo-exit>Till GPS</button>
@@ -440,9 +447,22 @@ export class DriveHud {
               <button type="button" class="toggle-chip" data-terrain>⛰ Test höjdterräng</button>
             </div>
             <a class="classic-link" href="./klassisk.html">Klassiska lägen →</a>
+            <p class="drawer-disclaimer" data-drawer-disclaimer></p>
           </section>
         </div>
       </aside>
+
+      <div class="launch-overlay" data-launch-overlay role="dialog" aria-modal="true" aria-labelledby="launch-title">
+        <div class="launch-card">
+          <div class="launch-brand"><span>${ICON_ELONVERSE}</span><h1 id="launch-title">Christmas Elonverse</h1></div>
+          <p class="launch-subtitle" data-launch-subtitle></p>
+          <div class="launch-actions">
+            <button type="button" class="launch-btn-primary" data-launch-demo>✨ Provkör Default Demo</button>
+            <button type="button" class="launch-btn-secondary" data-launch-gps>🚗 Kör live med GPS</button>
+          </div>
+          <p class="launch-disclaimer" data-launch-disclaimer></p>
+        </div>
+      </div>
 
       <a class="osm-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
     `;
@@ -461,6 +481,8 @@ export class DriveHud {
     this.streetEl = q('[data-street]');
     this.junctionEl = q('[data-junction]');
     this.gpsBtn = q('[data-gps]');
+    this.quickDemoBtn = q('[data-quick-demo]');
+    this.launchOverlayEl = q('[data-launch-overlay]');
     this.cameraBtn = q('[data-camera-btn]');
     this.followBtn = q('[data-follow]');
     this.cinemaBtn = q('[data-cinema-toggle]');
@@ -516,13 +538,31 @@ export class DriveHud {
   private bindEvents(): void {
     const q = <T extends HTMLElement = HTMLElement>(s: string) => this.root.querySelector<T>(s)!;
 
-    for (const sel of ['.drive-drawer', '.magic-popover', '.magic-backdrop', '.drive-action-dock', '.drive-header', '.cinema-bar', '.street-board', '.drive-instruments', '.drive-timeline', '.terrain-trial', '.demo-pill']) {
+    for (const sel of ['.launch-overlay', '.drive-drawer', '.magic-popover', '.magic-backdrop', '.drive-action-dock', '.drive-header', '.cinema-bar', '.street-board', '.drive-instruments', '.drive-timeline', '.terrain-trial', '.demo-pill']) {
       this.root.querySelector(sel)?.addEventListener('pointerdown', e => e.stopPropagation());
     }
 
     this.cameraBtn.onclick = () => this.callbacks.onCycleCamera();
     this.followBtn.onclick = () => this.callbacks.onFollow();
     this.gpsBtn.onclick = () => this.callbacks.onRetryGps();
+    this.quickDemoBtn.onclick = () => {
+      this.dismissLaunchOverlay();
+      this.callbacks.onQuickStartDemo();
+    };
+    q('[data-launch-demo]').onclick = () => {
+      this.dismissLaunchOverlay();
+      this.callbacks.onQuickStartDemo();
+    };
+    q('[data-launch-gps]').onclick = () => {
+      this.dismissLaunchOverlay();
+      this.callbacks.onQuickStartGps();
+    };
+    this.launchOverlayEl.onclick = (e) => {
+      if (e.target === this.launchOverlayEl) {
+        this.dismissLaunchOverlay();
+        this.callbacks.onQuickStartGps();
+      }
+    };
     this.cinemaBtn.onclick = () => {
       this.festivities.toggleSkyCinema();
       this.syncCinemaUi();
@@ -949,6 +989,12 @@ export class DriveHud {
       this.streetEl.textContent = d.waitingGps;
     }
     this.gpsBtn.textContent = d.retryGps;
+    setText('[data-quick-demo]', d.quickDemoBtn);
+    setText('[data-launch-subtitle]', d.launchSubtitle);
+    setText('[data-launch-demo]', d.launchDemoBtn);
+    setText('[data-launch-gps]', d.launchGpsBtn);
+    setText('[data-launch-disclaimer]', d.launchDisclaimer);
+    setText('[data-drawer-disclaimer]', d.drawerDisclaimer);
     setText('[data-lbl="timeline-kicker"]', d.timelineKicker);
     setText('[data-lbl="timeline-next-txt"]', d.timelineNext);
     setText('[data-trial-panel] strong', d.trialTitle);
@@ -1177,6 +1223,10 @@ export class DriveHud {
     }
   }
 
+  dismissLaunchOverlay(): void {
+    this.launchOverlayEl.hidden = true;
+  }
+
   setFollowActive(active: boolean): void {
     this.followBtn.hidden = active;
     this.followBtn.setAttribute('aria-pressed', String(active));
@@ -1194,6 +1244,7 @@ export class DriveHud {
     this.lastDemoSpeedKmh = speedKmh;
     this.activeDemoTitle = active ? (routeName ?? null) : null;
     this.demoPanelEl.hidden = !active;
+    if (active) this.quickDemoBtn.hidden = true;
     const titleEl = this.demoPanelEl.querySelector<HTMLElement>('strong');
     if (titleEl) {
       titleEl.textContent = this.activeDemoTitle ?? i18n.t().drive.demoTitle;
@@ -1362,6 +1413,8 @@ export class DriveHud {
       this.junctionEl.textContent = `${glyph}${aheadJunction.name} · ${units.formatShortDistance(aheadJunction.meters)}`;
     }
     this.gpsBtn.hidden = frame.gpsStatus !== 'error';
+    this.quickDemoBtn.hidden =
+      frame.gpsStatus === 'active' || !this.demoPanelEl.hidden || !this.trialPanelEl.hidden;
 
     const dispSpeed = units.speedValue(frame.speedKmh);
     const speedUnitStr = units.speedUnit();

@@ -1,0 +1,7 @@
+name = "christmas-elonverse"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "dist"
+
+[[kv_namespaces]]
+binding = "ANALYTICS_KV"
+id = "331a1d1db8f841fd9a3b69cfd72b2b7d"

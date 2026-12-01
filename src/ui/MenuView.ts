@@ -107,7 +107,7 @@ export class MenuView {
       </header>
 
       <button type="button" class="winter-entry" data-winter-light>
-        <strong>${locale === 'sv' ? 'Vinterljus · Djursholm' : 'Winter Light · Djursholm'}</strong>
+        <strong>${locale === 'sv' ? 'Vinterljus · Default Demo' : 'Winter Light · Default Demo'}</strong>
         <span>North Pole Flight Deck · ${locale === 'sv' ? 'Filmisk prototyp' : 'Cinematic prototype'} →</span>
       </button>
       <main class="mode-grid">

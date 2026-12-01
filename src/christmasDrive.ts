@@ -1,6 +1,7 @@
 import './styles/christmasDrive.css';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { initAnalytics, trackEvent } from './core/analytics';
 import { RouteDemoDrive } from './core/demoRoutes';
 import { LiveElevationManager } from './core/liveElevation';
 import { LiveWorldDataManager, type LiveFlight } from './core/liveWorldData';
@@ -591,7 +592,10 @@ if (!stage) {
   }
 
   hud.connect(festivities, telemetry, {
-    onSelectVehicle: selectVehicle,
+    onSelectVehicle: v => {
+      selectVehicle(v);
+      trackEvent('select_vehicle', { vehicle: v });
+    },
     onSelectCamera: setCameraMode,
     onCycleCamera: () => {
       const order: CameraMode[] = ['chase', 'map', 'cinematic'];
@@ -613,6 +617,7 @@ if (!stage) {
     },
     onExitTrial: () => setTrial(false),
     onStartDemoRoute: route => {
+      hud.dismissLaunchOverlay();
       if (festivities.audio.getMixMode() !== 'muted') {
         festivities.audio.unlock();
       }
@@ -624,6 +629,7 @@ if (!stage) {
         clearActiveFlights(demo.map.snapshot.originLat, demo.map.snapshot.originLon);
         const label = i18n.getLocale() === 'en' ? route.preset.nameEn : route.preset.nameSv;
         hud.setDemoState(true, demoSpeedKmh, `${route.preset.flag} ${label}`);
+        trackEvent('start_demo', { mode: 'demo', route: route.preset.id });
       } else {
         demo = undefined;
         routeDemo = new RouteDemoDrive(route);
@@ -634,6 +640,7 @@ if (!stage) {
         director.resetLiveRoute();
         units.setGeoLocation(initPos.lat, initPos.lon, route.countryCode);
         hud.setDemoState(true, demoSpeedKmh, route.name);
+        trackEvent('start_demo', { mode: 'custom_route', route: route.countryCode || 'custom' });
       }
       follow();
     },
@@ -658,6 +665,7 @@ if (!stage) {
     },
     onSelectHouseMode: mode => {
       map.setHouseMode(mode);
+      trackEvent('house_mode', { mode });
     },
     onToggleGlbVehicles: () => {
       useGlbVehicles = !useGlbVehicles;
@@ -666,7 +674,22 @@ if (!stage) {
         preloadVehicleGlbs();
       }
       syncPlayerAndSkyVehicles();
+      trackEvent('vehicle_pack', { mode: useGlbVehicles ? 'glb' : 'classic' });
       return useGlbVehicles;
+    },
+    onQuickStartDemo: () => {
+      if (festivities.audio.getMixMode() !== 'muted') {
+        festivities.audio.unlock();
+      }
+      setDemo(true);
+      trackEvent('launch_choice', { mode: 'demo' });
+    },
+    onQuickStartGps: () => {
+      if (festivities.audio.getMixMode() !== 'muted') {
+        festivities.audio.unlock();
+      }
+      telemetry.setSource('gps');
+      trackEvent('launch_choice', { mode: 'gps' });
     },
     getFsdOptions: () => ({
       fsdPath: fsdPath.isEnabled(),
@@ -676,6 +699,8 @@ if (!stage) {
       glbVehicles: useGlbVehicles,
     }),
   });
+
+  initAnalytics(i18n.getLocale());
 
   // Attempt immediate startup audio unlock if browser autoplay/MEI allows it
   if (festivities.audio.getMixMode() !== 'muted') {
@@ -844,7 +869,9 @@ if (!stage) {
 
   // Optional ?demo=1 URL flag for instant browser preview without making demo a primary mode
   if (new URLSearchParams(window.location.search).get('demo') === '1') {
+    hud.dismissLaunchOverlay();
     setDemo(true);
+    trackEvent('launch_choice', { mode: 'demo_url' });
   } else {
     follow();
   }

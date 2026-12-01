@@ -61,7 +61,7 @@ function scheduleLoad<T>(task: () => Promise<T>): Promise<T> {
           if (next) next();
         });
     };
-    if (activeLoads < 2) {
+    if (activeLoads < 3) {
       run();
     } else {
       loadQueue.push(run);

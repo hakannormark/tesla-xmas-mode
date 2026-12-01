@@ -28,8 +28,6 @@ import {
   IRREGULAR_VILLA_GLB_FILES,
   mountHouseGlb,
   mountHouseGlbByFile,
-  preloadExtendedHouseGlbs,
-  preloadHouseGlbs,
 } from './houseGlbLibrary';
 import {
   MODULAR_STYLES,
@@ -1386,10 +1384,7 @@ export class ChristmasMap {
 
   constructor() {
     if (this.houseMode === 'all_new') {
-      preloadExtendedHouseGlbs();
       preloadModularKit();
-    } else if (this.houseMode === 'compact_glb') {
-      preloadHouseGlbs();
     }
     this.activeContent.add(this.celebrationGroup);
     this.group.add(this.activeContent, this.villageLights.group);
@@ -1410,10 +1405,7 @@ export class ChristmasMap {
       // Ignore storage errors in restricted browser contexts
     }
     if (mode === 'all_new') {
-      preloadExtendedHouseGlbs();
       preloadModularKit();
-    } else if (mode === 'compact_glb') {
-      preloadHouseGlbs();
     }
   }
 

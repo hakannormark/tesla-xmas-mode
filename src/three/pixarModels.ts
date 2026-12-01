@@ -2002,7 +2002,7 @@ export function createMagicalFloatingSign(): MagicalFloatingSignHandle {
     tex.needsUpdate = true;
   };
 
-  setDirections(3407, 'Djursholm', 'Lokevägen');
+  setDirections(3407, 'Winter Village', 'Starlight Road');
   return { group, setDirections };
 }
 
