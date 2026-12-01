@@ -68,7 +68,7 @@ def trailer():
         box('Stänkskydd',(s*1.04,9.95,.49),(.41,.069,.76),graphite)
     wheels([8.11,9.37],.485,.31,1.085,steel,'truck')
     box('Axelbalk',(0,8.7,1.12),(1.96,3,.44),graphite)
-    panel('Bakdörrarnas julhälsning',[(1.18,REAR+.003,1.56),(-1.18,REAR+.003,1.56),
+    panel('Bakdörrarnas logotyp',[(1.18,REAR+.003,1.56),(-1.18,REAR+.003,1.56),
           (-1.18,REAR+.003,3.93),(1.18,REAR+.003,3.93)],rear)
     for x in (-.99,.99):
         cut('Låsstång',[(x,REAR+.028,1.54),(x,REAR+.028,3.96)],.022,steel)

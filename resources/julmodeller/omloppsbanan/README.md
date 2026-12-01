@@ -14,7 +14,7 @@ Fem valbara fordon och ett kopplingsbart julsläp för Christmas Elonverse. Seri
 
 [![Tesla Semi med Coca-Cola-släp](bilder/tesla-semi-julkaravan.jpg)](bilder/tesla-semi-julkaravan.jpg)
 
-[Hämta hela ekipaget](modeller/tesla-semi-julkaravan.glb) eller [hämta släpet separat](modeller/coca-cola-julslap.glb). Dekalerna kommer från bibliotekets ursprungliga `fordon/semi-julkaravan.glb` och ligger inbäddade i båda filerna.
+[Hämta hela ekipaget](modeller/tesla-semi-julkaravan.glb) eller [hämta släpet separat](modeller/coca-cola-julslap.glb). Båda långsidorna och bakdörrarna bär Coca-Colas vita skrivstilslogotyp på röd botten. Dekalerna ligger inbäddade i båda GLB-filerna. [Logotypens vektorunderlag, Simple Icons 11.15.0](https://cdn.jsdelivr.net/npm/simple-icons@11.15.0/icons/cocacola.svg)
 
 Släpets origo ligger på marken rakt under kopplingstappen. Med den nya Semins origo som referens, placera släpet vid `(0, 0, -2.20)` i Three.js. Då möter kopplingsplattan vändskivan 1,235 m över marken. I det färdiga ekipaget kan noden `Släp` roteras kring sin lokala Y-axel för att vika ekipaget vid kopplingen.
 
