@@ -20,6 +20,18 @@ export const HOUSE_GLB_FILES = [
 
 export const HOUSE_GLB_COUNT = HOUSE_GLB_FILES.length;
 
+export const IRREGULAR_VILLA_GLB_FILES = [
+  'lingonflygeln.glb',
+  'stjarnudden.glb',
+  'tallbacken.glb',
+] as const;
+
+export const CIVIC_LANDMARK_GLB_FILES = [
+  'fjallgarden.glb',
+  'polarsaluhallen.glb',
+  'vinterpalatset.glb',
+] as const;
+
 interface HouseTemplate {
   scene: THREE.Group;
   sizeX: number;
@@ -28,11 +40,14 @@ interface HouseTemplate {
 }
 
 const loader = new GLTFLoader();
-const templateCache = new Map<number, HouseTemplate>();
-const pendingLoads = new Map<number, Promise<HouseTemplate | null>>();
+const templateCache = new Map<string, HouseTemplate>();
+const pendingLoads = new Map<string, Promise<HouseTemplate | null>>();
 const loadQueue: Array<() => void> = [];
 let activeLoads = 0;
 let preloaded = false;
+let preloadedExtended = false;
+const instTmpMat = new THREE.Matrix4();
+const instCombinedMat = new THREE.Matrix4();
 
 function scheduleLoad<T>(task: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -100,6 +115,12 @@ function normalizeTemplate(raw: THREE.Group): HouseTemplate {
   }
 
   raw.updateMatrixWorld(true);
+  raw.traverse((obj) => {
+    const inst = obj as THREE.InstancedMesh;
+    if (inst.isInstancedMesh) {
+      inst.computeBoundingBox();
+    }
+  });
   const box = new THREE.Box3().setFromObject(raw);
   const size = new THREE.Vector3();
   const center = new THREE.Vector3();
@@ -116,6 +137,35 @@ function normalizeTemplate(raw: THREE.Group): HouseTemplate {
   raw.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh || !mesh.geometry || !mesh.material) return;
+
+    const inst = obj as THREE.InstancedMesh;
+    if (inst.isInstancedMesh) {
+      const mat = Array.isArray(inst.material) ? inst.material[0] : inst.material;
+      if (!mat) return;
+      tuneSharedMaterial(mat);
+      let bucket = buckets.get(mat);
+      if (!bucket) {
+        bucket = [];
+        buckets.set(mat, bucket);
+      }
+      for (let k = 0; k < inst.count; k++) {
+        inst.getMatrixAt(k, instTmpMat);
+        instCombinedMat.multiplyMatrices(inst.matrixWorld, instTmpMat);
+        if (instCombinedMat.determinant() < 0) {
+          const baked = inst.geometry.clone();
+          baked.userData = { ...baked.userData, shared: true };
+          const fallbackInst = new THREE.Mesh(baked, mat);
+          fallbackInst.applyMatrix4(instCombinedMat);
+          fallbackInst.castShadow = false;
+          fallbackInst.receiveShadow = true;
+          optimizedRoot.add(fallbackInst);
+          continue;
+        }
+        const prepared = prepareGeometryForMerge(inst.geometry, instCombinedMat);
+        if (prepared) bucket.push(prepared);
+      }
+      return;
+    }
 
     if (Array.isArray(mesh.material) || mesh.matrixWorld.determinant() < 0) {
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -211,15 +261,13 @@ function normalizeTemplate(raw: THREE.Group): HouseTemplate {
   };
 }
 
-function loadHouseTemplate(index: number): Promise<HouseTemplate | null> {
-  const safeIdx = ((index % HOUSE_GLB_FILES.length) + HOUSE_GLB_FILES.length) % HOUSE_GLB_FILES.length;
-  const cached = templateCache.get(safeIdx);
+function loadHouseTemplateByFile(file: string): Promise<HouseTemplate | null> {
+  const cached = templateCache.get(file);
   if (cached) return Promise.resolve(cached);
 
-  const inflight = pendingLoads.get(safeIdx);
+  const inflight = pendingLoads.get(file);
   if (inflight) return inflight;
 
-  const file = HOUSE_GLB_FILES[safeIdx];
   const url =
     typeof document !== 'undefined'
       ? new URL(`models/houses/${file}`, document.baseURI).href
@@ -231,7 +279,7 @@ function loadHouseTemplate(index: number): Promise<HouseTemplate | null> {
           url,
           (gltf) => {
             const tpl = normalizeTemplate(gltf.scene);
-            templateCache.set(safeIdx, tpl);
+            templateCache.set(file, tpl);
             resolve(tpl);
           },
           undefined,
@@ -242,16 +290,66 @@ function loadHouseTemplate(index: number): Promise<HouseTemplate | null> {
         );
       })
   );
-  pendingLoads.set(safeIdx, promise);
+  pendingLoads.set(file, promise);
   return promise;
 }
 
 export function preloadHouseGlbs(): void {
   if (preloaded) return;
   preloaded = true;
-  for (let i = 0; i < HOUSE_GLB_FILES.length; i++) {
-    void loadHouseTemplate(i);
+  for (const file of HOUSE_GLB_FILES) {
+    void loadHouseTemplateByFile(file);
   }
+}
+
+export function preloadExtendedHouseGlbs(): void {
+  preloadHouseGlbs();
+  if (preloadedExtended) return;
+  preloadedExtended = true;
+  for (const file of IRREGULAR_VILLA_GLB_FILES) {
+    void loadHouseTemplateByFile(file);
+  }
+  for (const file of CIVIC_LANDMARK_GLB_FILES) {
+    void loadHouseTemplateByFile(file);
+  }
+}
+
+export interface MountHouseOptions {
+  minScale?: number;
+  maxScale?: number;
+  onMounted?: (topHeightM: number) => void;
+}
+
+export function mountHouseGlbByFile(
+  file: string,
+  container: THREE.Group,
+  fitWidthM: number,
+  fitDepthM: number,
+  options: MountHouseOptions = {}
+): void {
+  const { minScale = 0.85, maxScale = 2.35, onMounted } = options;
+  const attach = (tpl: HouseTemplate) => {
+    if (!container.parent) return;
+    const fit = THREE.MathUtils.clamp(
+      Math.min((fitWidthM * 0.92) / tpl.sizeX, (fitDepthM * 0.92) / tpl.sizeZ),
+      minScale,
+      maxScale
+    );
+    const instance = tpl.scene.clone(true);
+    instance.scale.setScalar(fit);
+    container.add(instance);
+    onMounted?.(tpl.sizeY * fit);
+  };
+
+  const cached = templateCache.get(file);
+  if (cached) {
+    attach(cached);
+    return;
+  }
+
+  void loadHouseTemplateByFile(file).then((tpl) => {
+    if (tpl) attach(tpl);
+  });
 }
 
 export function mountHouseGlb(
@@ -261,27 +359,6 @@ export function mountHouseGlb(
   fitDepthM: number,
   onMounted?: (topHeightM: number) => void
 ): void {
-  const attach = (tpl: HouseTemplate) => {
-    if (!container.parent) return;
-    const fit = THREE.MathUtils.clamp(
-      Math.min((fitWidthM * 0.92) / tpl.sizeX, (fitDepthM * 0.92) / tpl.sizeZ),
-      0.85,
-      2.35
-    );
-    const instance = tpl.scene.clone(true);
-    instance.scale.setScalar(fit);
-    container.add(instance);
-    onMounted?.(tpl.sizeY * fit);
-  };
-
   const safeIdx = ((index % HOUSE_GLB_FILES.length) + HOUSE_GLB_FILES.length) % HOUSE_GLB_FILES.length;
-  const cached = templateCache.get(safeIdx);
-  if (cached) {
-    attach(cached);
-    return;
-  }
-
-  void loadHouseTemplate(safeIdx).then((tpl) => {
-    if (tpl) attach(tpl);
-  });
+  mountHouseGlbByFile(HOUSE_GLB_FILES[safeIdx], container, fitWidthM, fitDepthM, { onMounted });
 }

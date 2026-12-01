@@ -76,6 +76,8 @@ interface MovingVehicle {
   aoMesh: THREE.Mesh;
   classicVisual: THREE.Object3D;
   glbVisual?: THREE.Group;
+  trailerNode?: THREE.Object3D;
+  trailerAngle: number;
   glbReady: boolean;
   groundGlow: THREE.Mesh;
   tailGlow: THREE.Mesh;
@@ -133,7 +135,10 @@ function makePlayerFrame(playerPos: THREE.Vector3, playerHeading: number): Playe
 }
 
 function vehicleDimensions(role: FleetRole, useGlb = false): { halfLength: number; halfWidth: number } {
-  if (role === 'semi_coca' || role === 'semi_tesla') {
+  if (role === 'semi_coca') {
+    return useGlb ? { halfLength: 7.3, halfWidth: 1.42 } : { halfLength: 7.4, halfWidth: 1.45 };
+  }
+  if (role === 'semi_tesla') {
     return useGlb ? { halfLength: 3.85, halfWidth: 1.38 } : { halfLength: 7.4, halfWidth: 1.45 };
   }
   if (role === 'cyber_tree' || role === 'cyber_plow') {
@@ -669,9 +674,15 @@ export class AmbientTraffic {
     car.halfLength = dims.halfLength;
     car.halfWidth = dims.halfWidth;
     if (car.isSemi) {
-      car.groundGlow.position.z = showGlb ? 4.4 : 8.2;
-      car.tailGlow.position.z = showGlb ? -4.3 : -7.8;
-      car.aoMesh.scale.z = showGlb ? 0.65 : 1.0;
+      if (car.role === 'semi_coca') {
+        car.groundGlow.position.z = showGlb ? 7.6 : 8.2;
+        car.tailGlow.position.z = showGlb ? -7.5 : -7.8;
+        car.aoMesh.scale.z = showGlb ? 1.15 : 1.0;
+      } else {
+        car.groundGlow.position.z = showGlb ? 4.4 : 8.2;
+        car.tailGlow.position.z = showGlb ? -4.3 : -7.8;
+        car.aoMesh.scale.z = showGlb ? 0.65 : 1.0;
+      }
     }
   }
 
@@ -767,7 +778,7 @@ export class AmbientTraffic {
         semiHandle.group.scale.setScalar(0.72);
         semiHandle.group.rotation.y = Math.PI; // -Z forward -> +Z forward
         classicVisual = semiHandle.group;
-        glbId = 'semi';
+        glbId = role === 'semi_coca' ? 'semi_coca' : 'semi';
       } else if (role === 'cyber_tree' || role === 'cyber_plow') {
         cyberHandle = createAccurateCybertruck(role === 'cyber_tree', role === 'cyber_plow');
         cyberHandle.group.scale.setScalar(0.94);
@@ -809,6 +820,7 @@ export class AmbientTraffic {
         aoMesh: ao,
         classicVisual,
         glbVisual: glbSlot,
+        trailerAngle: 0,
         glbReady: false,
         groundGlow,
         tailGlow,
@@ -842,12 +854,16 @@ export class AmbientTraffic {
       this.movingFleet.push(car);
 
       if (glbId && glbSlot) {
-        const mountScale = role === 'cybercab' ? 0.98 : isSemi ? 1.0 : 0.96;
+        const mountScale =
+          role === 'semi_coca' ? 0.86 : role === 'cybercab' ? 0.98 : isSemi ? 1.0 : 0.96;
         mountVehicleGlb(glbId, glbSlot, {
           rotationY: 0,
           scale: mountScale,
-          onMounted: () => {
+          onMounted: (instance) => {
             car.glbReady = true;
+            if (role === 'semi_coca') {
+              car.trailerNode = instance.getObjectByName('Släp');
+            }
             this.applyMovingVisual(car);
           },
         });
@@ -2477,6 +2493,13 @@ export class AmbientTraffic {
       const targetRoll = THREE.MathUtils.clamp(-yawDelta * 2.2, -0.07, 0.07);
       car.smoothPitch = THREE.MathUtils.damp(car.smoothPitch, targetPitch, 5.5, dt);
       car.smoothRoll = THREE.MathUtils.damp(car.smoothRoll, targetRoll, 5.5, dt);
+
+      if (car.trailerNode && car.glbVisual?.visible) {
+        const yawRate = yawDelta / Math.max(dt, 0.016);
+        const targetTrailer = THREE.MathUtils.clamp(-yawRate * 0.28, -0.34, 0.34);
+        car.trailerAngle = THREE.MathUtils.damp(car.trailerAngle, targetTrailer, 5.0, dt);
+        car.trailerNode.rotation.y = car.trailerAngle;
+      }
 
       car.group.position.set(renderX, wy + hover, renderZ);
       car.group.rotation.order = 'YXZ';

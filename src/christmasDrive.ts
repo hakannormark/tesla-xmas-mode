@@ -157,6 +157,8 @@ if (!stage) {
   starmanGlbSlot.visible = false;
   let starmanGlbReady = false;
   starmanWrap.add(roadster, starmanGlbSlot);
+  let semiTrailerNode: THREE.Object3D | undefined;
+  let semiTrailerAngle = 0;
 
   const cybercabFallback = createAccurateStarmanRoadster();
   cybercabFallback.rotation.y = Math.PI / 2;
@@ -227,13 +229,15 @@ if (!stage) {
     }
 
     ambientTraffic.setUseGlbVehicles(useGlbVehicles);
+    festivities.setUseGlbVehicles(useGlbVehicles);
   }
 
-  mountVehicleGlb('semi', semiGlbSlot, {
+  mountVehicleGlb('semi_coca', semiGlbSlot, {
     rotationY: Math.PI,
-    scale: 1.0,
-    onMounted: () => {
+    scale: 0.85,
+    onMounted: (instance) => {
       semiGlbReady = true;
+      semiTrailerNode = instance.getObjectByName('Släp');
       syncPlayerAndSkyVehicles();
     },
   });
@@ -1181,6 +1185,11 @@ if (!stage) {
     shadow.material.opacity = flying ? 0.28 - 0.12 * lift : 0.34;
     wheelPhase += frame.speedKmh * dt;
     if (semiWrap.visible && semi.group.visible) semi.update(dt, wheelPhase, frame.isBraking, beat * 0.65, time);
+    if (semiWrap.visible && semiGlbSlot.visible && semiTrailerNode) {
+      const targetTrailer = THREE.MathUtils.clamp(-frame.turnRate * 0.42, -0.32, 0.32);
+      semiTrailerAngle = THREE.MathUtils.damp(semiTrailerAngle, targetTrailer, 4.5, dt);
+      semiTrailerNode.rotation.y = semiTrailerAngle;
+    }
     if (truckWrap.visible && truck.group.visible) truck.update(wheelPhase, time);
     if (starmanWrap.visible && useGlbVehicles && starmanGlbReady) {
       starmanGlbSlot.position.y = Math.sin(time * 2.1) * 0.12;

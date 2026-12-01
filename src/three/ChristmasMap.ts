@@ -22,10 +22,20 @@ import { buildingWallHeight, cottageModel, cottageStyles, roofProjection } from 
 import { buildCottageBay } from './cottageBay';
 import { createAccurateSuperchargerPlaza, type SuperchargerPlazaHandle } from './teslaModels';
 import { VillageLights } from './VillageLights';
-import { HOUSE_GLB_COUNT, mountHouseGlb, preloadHouseGlbs } from './houseGlbLibrary';
+import {
+  CIVIC_LANDMARK_GLB_FILES,
+  HOUSE_GLB_COUNT,
+  IRREGULAR_VILLA_GLB_FILES,
+  mountHouseGlb,
+  mountHouseGlbByFile,
+  preloadExtendedHouseGlbs,
+  preloadHouseGlbs,
+} from './houseGlbLibrary';
 import {
   MODULAR_STYLES,
   MODULAR_URBAN_STYLES,
+  type ModularModuleName,
+  type ModularStyleId,
   getLoadedModularStyle,
   getModularKitRevision,
   preloadModularKit,
@@ -589,19 +599,39 @@ function simplifyModularFootprint(points: OsmPoint2D[]): OsmPoint2D[] {
   const deduped: OsmPoint2D[] = [];
   for (const pt of points) {
     const prev = deduped[deduped.length - 1];
-    if (!prev || Math.hypot(pt.x - prev.x, pt.z - prev.z) >= 0.25) {
+    if (!prev || Math.hypot(pt.x - prev.x, pt.z - prev.z) >= 0.35) {
       deduped.push({ x: pt.x, z: pt.z });
     }
   }
   while (
     deduped.length > 3 &&
-    Math.hypot(deduped[0].x - deduped[deduped.length - 1].x, deduped[0].z - deduped[deduped.length - 1].z) < 0.25
+    Math.hypot(deduped[0].x - deduped[deduped.length - 1].x, deduped[0].z - deduped[deduped.length - 1].z) < 0.35
   ) {
     deduped.pop();
   }
   if (deduped.length < 3) return [];
 
   let pts = deduped;
+  // Pass 1: collapse tiny noisy OSM micro-jogs (< 0.75 m) while keeping shape >= 4 vertices
+  if (pts.length > 4) {
+    const pruned: OsmPoint2D[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const prev = pruned[pruned.length - 1];
+      if (prev && pruned.length + (pts.length - i) > 4 && Math.hypot(pts[i].x - prev.x, pts[i].z - prev.z) < 0.75) {
+        continue;
+      }
+      pruned.push(pts[i]);
+    }
+    while (
+      pruned.length > 4 &&
+      Math.hypot(pruned[0].x - pruned[pruned.length - 1].x, pruned[0].z - pruned[pruned.length - 1].z) < 0.75
+    ) {
+      pruned.pop();
+    }
+    pts = pruned;
+  }
+
+  // Pass 2: drop nearly collinear vertices (turn < ~10°)
   let changed = true;
   while (changed && pts.length > 3) {
     changed = false;
@@ -625,7 +655,7 @@ function simplifyModularFootprint(points: OsmPoint2D[]): OsmPoint2D[] {
         continue;
       }
       const cos = (uX * vX + uZ * vZ) / (uLen * vLen);
-      if (cos > 0.990 && next.length + (pts.length - 1 - i) >= 3) {
+      if (cos > 0.985 && next.length + (pts.length - 1 - i) >= 3) {
         changed = true;
         continue;
       }
@@ -647,6 +677,147 @@ function simplifyModularFootprint(points: OsmPoint2D[]): OsmPoint2D[] {
     pts = [...pts].reverse();
   }
   return pts;
+}
+
+function pointInPolygonXZ(x: number, z: number, ring: OsmPoint2D[]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i].x;
+    const zi = ring[i].z;
+    const xj = ring[j].x;
+    const zj = ring[j].z;
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi || 1e-9) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function polygonSignedAreaXZ(ring: OsmPoint2D[]): number {
+  let area = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    area += a.x * b.z - b.x * a.z;
+  }
+  return area * 0.5;
+}
+
+function insetPolygonSafe(ring: OsmPoint2D[], targetDist: number): { inset: OsmPoint2D[]; dist: number } | null {
+  const n = ring.length;
+  if (n < 3) return null;
+  const origArea = polygonSignedAreaXZ(ring);
+  const candidates = [targetDist, targetDist * 0.65, targetDist * 0.4, 0.35].filter((d) => d >= 0.3);
+
+  for (const dist of candidates) {
+    const inset: OsmPoint2D[] = [];
+    for (let i = 0; i < n; i++) {
+      const prev = ring[(i - 1 + n) % n];
+      const cur = ring[i];
+      const next = ring[(i + 1) % n];
+      const e1x = cur.x - prev.x, e1z = cur.z - prev.z;
+      const e2x = next.x - cur.x, e2z = next.z - cur.z;
+      const l1 = Math.hypot(e1x, e1z) || 1;
+      const l2 = Math.hypot(e2x, e2z) || 1;
+      // CCW in (x,-z): outward normal is (-ez, ex), so inward normal is (ez, -ex)
+      const in1x = e1z / l1, in1z = -e1x / l1;
+      const in2x = e2z / l2, in2z = -e2x / l2;
+      const mx = in1x + in2x, mz = in1z + in2z;
+      const mLenSq = mx * mx + mz * mz;
+      if (mLenSq < 0.2) {
+        inset.push({ x: cur.x + in1x * dist, z: cur.z + in1z * dist });
+      } else {
+        const invDot = Math.min(2.2, Math.max(0.85, 2 / mLenSq));
+        inset.push({
+          x: cur.x + mx * dist * invDot,
+          z: cur.z + mz * dist * invDot,
+        });
+      }
+    }
+
+    let valid = inset.every((p) => pointInPolygonXZ(p.x, p.z, ring));
+    if (valid) {
+      for (let i = 0; i < n; i++) {
+        const oa = ring[i], ob = ring[(i + 1) % n];
+        const ia = inset[i], ib = inset[(i + 1) % n];
+        if ((ob.x - oa.x) * (ib.x - ia.x) + (ob.z - oa.z) * (ib.z - ia.z) <= 0.05) {
+          valid = false;
+          break;
+        }
+      }
+    }
+    const newArea = polygonSignedAreaXZ(inset);
+    if (valid && Math.sign(newArea) === Math.sign(origArea) && Math.abs(newArea) > Math.abs(origArea) * 0.08) {
+      return { inset, dist };
+    }
+  }
+  return null;
+}
+
+function buildModularHippedRoof(
+  ring: OsmPoint2D[],
+  roofBaseY: number,
+  rise: number,
+  targetInsetDist: number
+): { geometry: THREE.BufferGeometry; usedDist: number; heightAt: (x: number, z: number) => number } | null {
+  const safe = insetPolygonSafe(ring, targetInsetDist);
+  if (!safe) return null;
+  const { inset, dist } = safe;
+  const outer = expandPolygon(ring, 0.44);
+  if (outer.length !== ring.length || inset.length !== ring.length) return null;
+
+  const verts: number[] = [];
+  const n = ring.length;
+  const topY = roofBaseY + rise;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const oA = outer[i], oB = outer[j];
+    const iA = inset[i], iB = inset[j];
+    verts.push(
+      oA.x, roofBaseY, oA.z, oB.x, roofBaseY, oB.z, iB.x, topY, iB.z,
+      oA.x, roofBaseY, oA.z, iB.x, topY, iB.z, iA.x, topY, iA.z
+    );
+  }
+
+  const deckPts = outline(inset).getPoints();
+  const deckTris = THREE.ShapeUtils.triangulateShape(deckPts, []);
+  for (const tri of deckTris) {
+    const pA = deckPts[tri[0]], pB = deckPts[tri[1]], pC = deckPts[tri[2]];
+    verts.push(pA.x, topY, -pA.y, pB.x, topY, -pB.y, pC.x, topY, -pC.y);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  geo.computeVertexNormals();
+
+  const heightAt = (x: number, z: number): number => {
+    let minD = Infinity;
+    for (let i = 0; i < n; i++) {
+      const a = ring[i], b = ring[(i + 1) % n];
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const lenSq = dx * dx + dz * dz || 1;
+      const t = THREE.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / lenSq, 0, 1);
+      const px = a.x + dx * t, pz = a.z + dz * t;
+      const d = Math.hypot(x - px, z - pz);
+      if (d < minD) minD = d;
+    }
+    return roofBaseY + rise * Math.min(1, minD / Math.max(0.35, dist));
+  };
+
+  return { geometry: geo, usedDist: dist, heightAt };
+}
+
+function pointToRingEdgeDistXZ(x: number, z: number, ring: OsmPoint2D[]): number {
+  let minD = Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length];
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const lenSq = dx * dx + dz * dz || 1;
+    const t = THREE.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / lenSq, 0, 1);
+    const d = Math.hypot(x - (a.x + dx * t), z - (a.z + dz * t));
+    if (d < minD) minD = d;
+  }
+  return minD;
 }
 
 interface FootprintShapeInfo {
@@ -1214,11 +1385,11 @@ export class ChristmasMap {
   })();
 
   constructor() {
-    if (this.houseMode !== 'classic') {
-      preloadHouseGlbs();
-    }
     if (this.houseMode === 'all_new') {
+      preloadExtendedHouseGlbs();
       preloadModularKit();
+    } else if (this.houseMode === 'compact_glb') {
+      preloadHouseGlbs();
     }
     this.activeContent.add(this.celebrationGroup);
     this.group.add(this.activeContent, this.villageLights.group);
@@ -1238,11 +1409,11 @@ export class ChristmasMap {
     } catch {
       // Ignore storage errors in restricted browser contexts
     }
-    if (mode !== 'classic') {
-      preloadHouseGlbs();
-    }
     if (mode === 'all_new') {
+      preloadExtendedHouseGlbs();
       preloadModularKit();
+    } else if (mode === 'compact_glb') {
+      preloadHouseGlbs();
     }
   }
 
@@ -1624,19 +1795,11 @@ export class ChristmasMap {
             aspect: Math.max(b.widthM, b.depthM) / Math.max(0.1, Math.min(b.widthM, b.depthM)),
           };
       const heroHash = hashBuildingUnit(b.id);
-      // Use sculpted GLB houses on 100% of compact standalone footprints; odd/elongated/large footprints use modular kit or procedural OSM extrusion
-      if (
-        this.houseMode !== 'classic' &&
-        !church &&
-        !isGiga &&
-        !b.tesla &&
-        job.heroHouseCount < 64 &&
-        (home || (b.kind === 'large_building' && shapeInfo.polyArea < 340)) &&
-        Math.min(shapeInfo.obbW, shapeInfo.obbD) >= 4.5 &&
-        Math.max(shapeInfo.obbW, shapeInfo.obbD) <= 22 &&
-        shapeInfo.aspect <= 1.85 &&
-        shapeInfo.fillRatio >= 0.68
-      ) {
+      const obbMin = Math.min(shapeInfo.obbW, shapeInfo.obbD);
+      const obbMax = Math.max(shapeInfo.obbW, shapeInfo.obbD);
+
+      // Compute primary street-facing direction when placing whole GLB buildings
+      const computeStreetAlignedFit = () => {
         const heroShape = outline(b.footprint);
         const heroWinding = THREE.ShapeUtils.isClockWise(heroShape.getPoints()) ? 1 : -1;
         const heroLengths = b.footprint.map((a, idx) => {
@@ -1661,13 +1824,50 @@ export class ChristmasMap {
         const hnx = (heroWinding * (hc.z - ha.z)) / hLen;
         const hnz = (-heroWinding * (hc.x - ha.x)) / hLen;
         const streetYaw = Math.atan2(hnx, hnz);
-
-        const obbMin = Math.min(shapeInfo.obbW, shapeInfo.obbD);
-        const obbMax = Math.max(shapeInfo.obbW, shapeInfo.obbD);
         const fitWidthM = Math.abs(hLen - obbMax) <= Math.abs(hLen - obbMin) ? obbMax : obbMin;
         const fitDepthM = fitWidthM === obbMax ? obbMin : obbMax;
+        return { streetYaw, fitWidthM, fitDepthM };
+      };
 
-        const modelIdx = Math.floor(heroHash * HOUSE_GLB_COUNT) % HOUSE_GLB_COUNT;
+      const isCompactGlb =
+        this.houseMode !== 'classic' &&
+        !church &&
+        !isGiga &&
+        !b.tesla &&
+        job.heroHouseCount < 64 &&
+        (home || (b.kind === 'large_building' && shapeInfo.polyArea < 340)) &&
+        obbMin >= 4.5 &&
+        obbMax <= 22 &&
+        shapeInfo.aspect <= 1.85 &&
+        shapeInfo.fillRatio >= 0.68;
+
+      const isIrregularVillaGlb =
+        this.houseMode === 'all_new' &&
+        !isCompactGlb &&
+        home &&
+        job.heroHouseCount < 76 &&
+        shapeInfo.fillRatio >= 0.52 &&
+        shapeInfo.fillRatio < 0.68 &&
+        obbMin >= 6.5 &&
+        obbMax <= 20 &&
+        shapeInfo.aspect <= 1.75;
+
+      const isCivicLandmarkGlb =
+        this.houseMode === 'all_new' &&
+        !isCompactGlb &&
+        !isIrregularVillaGlb &&
+        !home &&
+        !church &&
+        !isGiga &&
+        !b.tesla &&
+        job.heroHouseCount < 82 &&
+        shapeInfo.polyArea >= 360 &&
+        shapeInfo.polyArea <= 1150 &&
+        shapeInfo.fillRatio >= 0.55 &&
+        obbMax <= 44;
+
+      if (isCompactGlb || isIrregularVillaGlb || isCivicLandmarkGlb) {
+        const { streetYaw, fitWidthM, fitDepthM } = computeStreetAlignedFit();
         const anchor = new THREE.Group();
         anchor.position.set(b.centerX, base, b.centerZ);
         anchor.rotation.y = streetYaw;
@@ -1681,9 +1881,37 @@ export class ChristmasMap {
           isChurch: false,
         };
         job.buildingTargets.push(target);
-        mountHouseGlb(modelIdx, anchor, fitWidthM, fitDepthM, (topH) => {
-          target.roofY = base + topH;
-        });
+
+        if (isCompactGlb) {
+          const modelIdx = Math.floor(heroHash * HOUSE_GLB_COUNT) % HOUSE_GLB_COUNT;
+          mountHouseGlb(modelIdx, anchor, fitWidthM, fitDepthM, (topH) => {
+            target.roofY = base + topH;
+          });
+        } else if (isIrregularVillaGlb) {
+          const villaFile =
+            IRREGULAR_VILLA_GLB_FILES[Math.floor(heroHash * 997) % IRREGULAR_VILLA_GLB_FILES.length];
+          mountHouseGlbByFile(villaFile, anchor, fitWidthM, fitDepthM, {
+            minScale: 0.65,
+            maxScale: 1.35,
+            onMounted: (topH) => {
+              target.roofY = base + topH;
+            },
+          });
+        } else {
+          const civicFile =
+            shapeInfo.aspect >= 1.75
+              ? CIVIC_LANDMARK_GLB_FILES[1] // polarsaluhallen.glb
+              : shapeInfo.fillRatio < 0.78
+                ? CIVIC_LANDMARK_GLB_FILES[0] // fjallgarden.glb
+                : CIVIC_LANDMARK_GLB_FILES[2]; // vinterpalatset.glb
+          mountHouseGlbByFile(civicFile, anchor, fitWidthM, fitDepthM, {
+            minScale: 0.55,
+            maxScale: 1.25,
+            onMounted: (topH) => {
+              target.roofY = base + topH;
+            },
+          });
+        }
 
         this.jobAddDetail(
           job,
@@ -1726,13 +1954,19 @@ export class ChristmasMap {
         job.modularBuildingCount < 140 &&
         b.footprint.length >= 3
       ) {
-        const stories = THREE.MathUtils.clamp(
+        const rawStories = THREE.MathUtils.clamp(
           Math.round(height / 3.2),
           1,
           shapeInfo.polyArea > 1800 ? 4 : 6
         );
-        const stylePool =
-          stories >= 3 || shapeInfo.polyArea >= 280 ? MODULAR_URBAN_STYLES : MODULAR_STYLES;
+        const isResidential = home || (rawStories <= 2 && shapeInfo.polyArea < 280);
+        const stories = isResidential ? Math.min(2, rawStories) : rawStories;
+        const residentialStyles: readonly ModularStyleId[] = ['nordic_timber', 'alpine_frame', 'snowdrop_jugend'];
+        const stylePool = isResidential
+          ? residentialStyles
+          : stories >= 3 || shapeInfo.polyArea >= 280
+            ? MODULAR_URBAN_STYLES
+            : MODULAR_STYLES;
         const preferredStyle = stylePool[Math.floor(heroHash * 997) % stylePool.length];
         const styleData = getLoadedModularStyle(preferredStyle);
         const modRing = styleData ? simplifyModularFootprint(b.footprint) : [];
@@ -1789,7 +2023,6 @@ export class ChristmasMap {
             }
           }
 
-          // Half-turn miter factors per vertex (positive at outward convex corners in (x, -z) CCW winding)
           const cornerHalfTurns = modRing.map((_, i) => {
             const u = edgeVecs[(i - 1 + n) % n];
             const v = edgeVecs[i];
@@ -1799,7 +2032,7 @@ export class ChristmasMap {
           });
 
           const placeModular = (
-            modName: keyof typeof styleData.modules,
+            modName: ModularModuleName,
             x: number,
             y: number,
             z: number,
@@ -1807,6 +2040,7 @@ export class ChristmasMap {
             scaleX = 1
           ) => {
             const parts = styleData.modules[modName];
+            if (!parts) return;
             for (const part of parts) {
               this.jobBatchModularGeometry(
                 job,
@@ -1816,62 +2050,82 @@ export class ChristmasMap {
             }
           };
 
-          const upperVariants = ['upper_window_4m', 'upper_balcony_4m', 'upper_bay_4m'] as const;
-          const isUrbanStyle =
-            stories >= 2 || styleData.style === 'stone_townhouse' || styleData.style === 'canal_brick';
+          const hasArcade = Boolean(styleData.modules.ground_arcade_4m?.length);
+          const hasHall = Boolean(styleData.modules.upper_hall_4m?.length);
+          const urbanUpperVariants: ModularModuleName[] = hasHall
+            ? ['upper_hall_4m', 'upper_window_4m', 'upper_balcony_4m', 'upper_bay_4m']
+            : ['upper_window_4m', 'upper_balcony_4m', 'upper_bay_4m'];
 
           for (let i = 0; i < n; i++) {
             const p0 = modRing[i];
             const ev = edgeVecs[i];
-            if (ev.len < 0.55) continue;
+            if (ev.len < 0.7) continue;
 
-            const count2m = ev.len < 2.8 ? 1 : Math.max(1, Math.round(ev.len / 2));
-            const widths: number[] = [];
-            for (let k = 0; k < Math.floor(count2m / 2); k++) widths.push(4);
-            if (count2m % 2 === 1) widths.push(2);
-            const rawSum = widths.reduce((acc, w) => acc + w, 0);
-            const scaleX = ev.len / rawSum;
-            const entranceSlot = i === mainEdgeIdx ? Math.floor(widths.length / 2) : -1;
-            const placeCornerPillar = Math.abs(cornerHalfTurns[i]) >= 0.08;
+            // Symmetric equal-width wall division matching villor.py
+            const slotCount = Math.max(1, Math.round(ev.len / 3.65));
+            const slotW = ev.len / slotCount;
+            const use2m = slotW < 2.85;
+            const modBaseW = use2m ? 2 : 4;
+            const scaleX = slotW / modBaseW;
+            const midSlot = Math.floor(slotCount / 2);
+
+            const prevLen = edgeVecs[(i - 1 + n) % n].len;
+            const placeCornerPillar =
+              Math.abs(cornerHalfTurns[i]) >= 0.14 && ev.len >= 1.1 && prevLen >= 1.1;
 
             for (let floor = 0; floor < stories; floor++) {
               const floorY = base + floor * 3.2;
               if (placeCornerPillar) {
                 placeModular(floor === 0 ? 'corner_ground' : 'corner_upper', p0.x, floorY, p0.z, ev.yaw, 1);
               }
-              let posAlong = 0;
-              for (let j = 0; j < widths.length; j++) {
-                const w = widths[j];
-                const dist = (posAlong + w * 0.5) * scaleX;
-                posAlong += w;
+              for (let j = 0; j < slotCount; j++) {
+                const dist = (j + 0.5) * slotW;
                 const cx = p0.x + ev.tx * dist;
                 const cz = p0.z + ev.tz * dist;
 
-                if (w === 2) {
+                if (use2m) {
                   placeModular(floor === 0 ? 'filler_ground_2m' : 'filler_upper_2m', cx, floorY, cz, ev.yaw, scaleX);
                 } else if (floor === 0) {
-                  let modName: 'ground_entrance_4m' | 'ground_shop_4m' | 'ground_window_4m' = 'ground_window_4m';
-                  if (j === entranceSlot) {
-                    modName = 'ground_entrance_4m';
-                  } else if (isUrbanStyle && (i + j) % 2 === 0) {
-                    modName = 'ground_shop_4m';
+                  if (isResidential) {
+                    const modName: ModularModuleName =
+                      i === mainEdgeIdx && j === midSlot ? 'ground_entrance_4m' : 'ground_window_4m';
+                    placeModular(modName, cx, floorY, cz, ev.yaw, scaleX);
+                  } else if (i === mainEdgeIdx && j === midSlot) {
+                    placeModular('ground_entrance_4m', cx, floorY, cz, ev.yaw, scaleX);
+                  } else if (
+                    i === mainEdgeIdx &&
+                    hasArcade &&
+                    slotCount >= 3 &&
+                    pointInPolygonXZ(cx - ev.nx * 1.75, cz - ev.nz * 1.75, modRing)
+                  ) {
+                    placeModular('ground_arcade_4m', cx, floorY, cz, ev.yaw, scaleX);
+                    placeModular('ground_shop_4m', cx - ev.nx * 1.35, floorY, cz - ev.nz * 1.35, ev.yaw, scaleX);
+                  } else {
+                    const modName: ModularModuleName =
+                      (i + j) % 2 === 0 ? 'ground_shop_4m' : 'ground_window_4m';
+                    placeModular(modName, cx, floorY, cz, ev.yaw, scaleX);
                   }
+                } else if (isResidential) {
+                  const modName: ModularModuleName =
+                    i === mainEdgeIdx && floor === 1 && j === midSlot ? 'upper_balcony_4m' : 'upper_window_4m';
                   placeModular(modName, cx, floorY, cz, ev.yaw, scaleX);
                 } else {
-                  const modName = upperVariants[(i + j + floor + Math.floor(heroHash * 7)) % upperVariants.length];
+                  const modName =
+                    urbanUpperVariants[(i + j + floor + Math.floor(heroHash * 7)) % urbanUpperVariants.length];
                   placeModular(modName, cx, floorY, cz, ev.yaw, scaleX);
                 }
 
                 if (floor === stories - 1) {
-                  const eaveName = w === 4 ? 'eave_4m' : 'eave_2m';
+                  const eaveName: ModularModuleName = use2m ? 'eave_2m' : 'eave_4m';
                   const startTurn = j === 0 ? cornerHalfTurns[i] : 0;
-                  const endTurn = j === widths.length - 1 ? cornerHalfTurns[(i + 1) % n] : 0;
-                  for (const part of styleData.modules[eaveName]) {
+                  const endTurn = j === slotCount - 1 ? cornerHalfTurns[(i + 1) % n] : 0;
+                  const eaveParts = styleData.modules[eaveName] ?? [];
+                  for (const part of eaveParts) {
                     this.jobBatchModularGeometry(
                       job,
                       transformMiteredEavePart(
                         part.geometry,
-                        w,
+                        modBaseW,
                         cx,
                         base + modHeight,
                         cz,
@@ -1888,27 +2142,52 @@ export class ChristmasMap {
             }
           }
 
-          // Continuous polygon snow roof atop the modular walls
-          const modRoofPitch = b.widthM < 42 && b.depthM < 42 ? (stories >= 3 ? 0.34 : 0.42) : 0;
-          const modRoofShape = stories >= 3 ? ([[0, 0], [0.22, 0.72], [0.5, 1], [0.78, 0.72], [1, 0]] as const) : cottage ? cottage.roof : ([[0, 0], [0.5, 1], [1, 0]] as const);
-          const modRoofFootprint = expandPolygon(modRing, 0.42);
-          const modRoofShapePoly = outline(modRoofFootprint);
-          const modProfile = roofProjection(modRoofFootprint, modRoofShape, modRoofPitch, 5.8);
-          const modRoof = roofGeometry(modRoofShapePoly, modProfile);
-          const modRoofMat = modRoofPitch > 0 ? roofCap : flatCommercialRoofMat;
+          const modRoofPitch = b.widthM < 44 && b.depthM < 44 ? (stories >= 3 ? 0.32 : 0.40) : 0;
           const roofBaseY = base + modHeight + 0.12;
-          this.jobBatchGeometry(job, modRoof.snowCap.translate(0, roofBaseY, 0), modRoofMat);
-          if (modRoof.gables.attributes.position.count > 0) {
-            if (styleData.gableMaterial) {
-              this.jobBatchModularGeometry(job, modRoof.gables.translate(0, roofBaseY, 0), styleData.gableMaterial);
-            } else {
-              this.jobBatchGeometry(job, modRoof.gables.translate(0, roofBaseY, 0), largeWallPlasterMat);
-            }
+          const useHippedSnowRoof = modRing.length > 4 || shapeInfo.fillRatio < 0.85 || !isResidential;
+          const hipRise = modRoofPitch > 0 ? THREE.MathUtils.clamp(obbMin * modRoofPitch * 0.45, 1.4, 3.2) : 0.25;
+          const targetInset = Math.min(2.2, Math.max(0.75, obbMin * 0.34));
+          const hipped = useHippedSnowRoof
+            ? buildModularHippedRoof(modRing, roofBaseY, hipRise, targetInset)
+            : null;
+
+          let modTopY = roofBaseY + hipRise;
+          let evalRoofY: (x: number, z: number) => number;
+
+          if (hipped) {
+            this.jobBatchGeometry(
+              job,
+              hipped.geometry,
+              modRoofPitch > 0 ? roofCap : flatCommercialRoofMat
+            );
+            evalRoofY = hipped.heightAt;
           } else {
-            modRoof.gables.dispose();
+            const modRoofShape =
+              stories >= 3
+                ? ([[0, 0], [0.22, 0.72], [0.5, 1], [0.78, 0.72], [1, 0]] as const)
+                : cottage
+                  ? cottage.roof
+                  : ([[0, 0], [0.5, 1], [1, 0]] as const);
+            const modRoofFootprint = expandPolygon(modRing, 0.42);
+            const modRoofShapePoly = outline(modRoofFootprint);
+            const modProfile = roofProjection(modRoofFootprint, modRoofShape, modRoofPitch, 5.8);
+            const modRoof = roofGeometry(modRoofShapePoly, modProfile);
+            const modRoofMat = modRoofPitch > 0 ? roofCap : flatCommercialRoofMat;
+            this.jobBatchGeometry(job, modRoof.snowCap.translate(0, roofBaseY, 0), modRoofMat);
+            if (modRoof.gables.attributes.position.count > 0) {
+              if (styleData.gableMaterial) {
+                this.jobBatchModularGeometry(job, modRoof.gables.translate(0, roofBaseY, 0), styleData.gableMaterial);
+              } else {
+                this.jobBatchGeometry(job, modRoof.gables.translate(0, roofBaseY, 0), largeWallPlasterMat);
+              }
+            } else {
+              modRoof.gables.dispose();
+            }
+            modTopY = roofBaseY + modProfile.rise;
+            evalRoofY = (x: number, z: number) =>
+              roofBaseY + modProfile.yAt(modProfile.widthAt({ x, z }));
           }
 
-          let modTopY = roofBaseY + modProfile.rise;
           if (shapeInfo.polyArea <= 2600) {
             const modCorners = modShape.getPoints();
             const tris = THREE.ShapeUtils.triangulateShape(modCorners, []);
@@ -1929,33 +2208,41 @@ export class ChristmasMap {
                 .divideScalar(3);
               const cx = centroid.x;
               const cz = -centroid.y;
-              const chX = cx - mainEv.tx * 0.7;
-              const chZ = cz - mainEv.tz * 0.7;
-              const chRoofY = roofBaseY + modProfile.yAt(modProfile.widthAt({ x: chX, z: chZ })) - 0.25;
-              placeModular('chimney', chX, chRoofY, chZ, mainEv.yaw, 1);
-              if (heroHash < 0.55) {
-                job.vents.push(new THREE.Vector3(chX, chRoofY + 2.35, chZ));
-              }
-              modTopY = Math.max(modTopY, chRoofY + 2.4);
+              if (pointInPolygonXZ(cx, cz, modRing)) {
+                const chRoofY = evalRoofY(cx, cz) - 0.22;
+                placeModular('chimney', cx, chRoofY, cz, mainEv.yaw, 1);
+                if (heroHash < 0.55) {
+                  job.vents.push(new THREE.Vector3(cx, chRoofY + 2.35, cz));
+                }
+                modTopY = Math.max(modTopY, chRoofY + 2.4);
 
-              if (modRoofPitch > 0 && stories >= 2 && shapeInfo.polyArea >= 110 && mainEv.len >= 7) {
-                const cupX = cx + mainEv.tx * 1.1;
-                const cupZ = cz + mainEv.tz * 1.1;
-                const cupY = roofBaseY + modProfile.yAt(modProfile.widthAt({ x: cupX, z: cupZ })) - 0.22;
-                placeModular('roof_cupola', cupX, cupY, cupZ, mainEv.yaw, 1);
-                modTopY = Math.max(modTopY, cupY + 2.7);
+                const inRadius = pointToRingEdgeDistXZ(cx, cz, modRing);
+                const cupX = cx + mainEv.tx * 1.4;
+                const cupZ = cz + mainEv.tz * 1.4;
+                if (
+                  modRoofPitch > 0 &&
+                  stories >= 2 &&
+                  inRadius >= 2.4 &&
+                  pointInPolygonXZ(cupX, cupZ, modRing) &&
+                  pointToRingEdgeDistXZ(cupX, cupZ, modRing) >= 1.8
+                ) {
+                  const cupY = evalRoofY(cupX, cupZ) - 0.20;
+                  placeModular('roof_cupola', cupX, cupY, cupZ, mainEv.yaw, 1);
+                  modTopY = Math.max(modTopY, cupY + 2.7);
+                }
               }
             }
 
-            if (modRoofPitch > 0 && mainEv.len >= 7) {
-              const dormerCount = mainEv.len >= 13 ? 2 : 1;
+            if (modRoofPitch > 0 && mainEv.len >= 8) {
+              const dormerCount = mainEv.len >= 15 ? 2 : 1;
               const ma = modRing[mainEdgeIdx];
               const mc = modRing[(mainEdgeIdx + 1) % n];
               for (let d = 0; d < dormerCount; d++) {
                 const frac = (d + 1) / (dormerCount + 1);
-                const dx = ma.x + (mc.x - ma.x) * frac - mainEv.nx * 1.1;
-                const dz = ma.z + (mc.z - ma.z) * frac - mainEv.nz * 1.1;
-                const dy = roofBaseY + Math.min(0.95, Math.max(0.2, modProfile.yAt(modProfile.widthAt({ x: dx, z: dz })) - 0.28));
+                const dx = ma.x + (mc.x - ma.x) * frac - mainEv.nx * 1.05;
+                const dz = ma.z + (mc.z - ma.z) * frac - mainEv.nz * 1.05;
+                if (!pointInPolygonXZ(dx, dz, modRing)) continue;
+                const dy = Math.min(roofBaseY + 1.05, Math.max(roofBaseY + 0.15, evalRoofY(dx, dz) - 0.26));
                 placeModular('dormer', dx, dy, dz, mainEv.yaw, 1);
               }
             }

@@ -30,6 +30,7 @@ import {
   createAccurateOptimusGen2,
   createAccurateTeslaSemi,
 } from './teslaModels';
+import { mountVehicleGlb, preloadVehicleGlbs, readInitialGlbVehicles } from './vehicleGlbLibrary';
 import { moonDirection } from './winterSurfaces';
 
 function loadCinemaSurface(): SkyCinemaSurface {
@@ -408,9 +409,45 @@ export class DriveFestivities {
   private readonly tunnelContext = this.tunnelCanvas.getContext('2d')!;
   private readonly effects = new THREE.Group();
 
+  private useGlbVehicles = readInitialGlbVehicles();
+
   private readonly convoy = [
-    { handle: createAccurateTeslaSemi('coca_cola'), dir: -1 as const, baseOffset: 98, active: false, worldX: 0, worldZ: 0, heading: 0, aheadMeters: 98, roadWidthM: 6.5 },
-    { handle: createAccurateTeslaSemi('tesla'), dir: -1 as const, baseOffset: 152, active: false, worldX: 0, worldZ: 0, heading: 0, aheadMeters: 152, roadWidthM: 6.5 },
+    {
+      root: new THREE.Group(),
+      glbSlot: new THREE.Group(),
+      glbReady: false,
+      trailerNode: undefined as THREE.Object3D | undefined,
+      trailerAngle: 0,
+      handle: createAccurateTeslaSemi('coca_cola'),
+      glbId: 'semi_coca' as const,
+      glbScale: 0.78,
+      dir: -1 as const,
+      baseOffset: 98,
+      active: false,
+      worldX: 0,
+      worldZ: 0,
+      heading: 0,
+      aheadMeters: 98,
+      roadWidthM: 6.5,
+    },
+    {
+      root: new THREE.Group(),
+      glbSlot: new THREE.Group(),
+      glbReady: false,
+      trailerNode: undefined as THREE.Object3D | undefined,
+      trailerAngle: 0,
+      handle: createAccurateTeslaSemi('tesla'),
+      glbId: 'semi' as const,
+      glbScale: 0.92,
+      dir: -1 as const,
+      baseOffset: 152,
+      active: false,
+      worldX: 0,
+      worldZ: 0,
+      heading: 0,
+      aheadMeters: 152,
+      roadWidthM: 6.5,
+    },
   ];
   readonly convoyPositions: Array<{ x: number; y: number; z: number; heading: number }> = [];
   private readonly convoyPosPool = [
@@ -800,10 +837,26 @@ export class DriveFestivities {
       });
     }
 
-    for (const truck of this.convoy) {
-      truck.handle.group.visible = false;
-      scene.add(truck.handle.group);
+    if (this.useGlbVehicles) {
+      preloadVehicleGlbs();
     }
+    for (const truck of this.convoy) {
+      truck.handle.group.scale.setScalar(0.76);
+      truck.glbSlot.visible = false;
+      truck.root.visible = false;
+      truck.root.add(truck.handle.group, truck.glbSlot);
+      scene.add(truck.root);
+      mountVehicleGlb(truck.glbId, truck.glbSlot, {
+        rotationY: Math.PI,
+        scale: truck.glbScale,
+        onMounted: (instance) => {
+          truck.glbReady = true;
+          truck.trailerNode = instance.getObjectByName('Släp');
+          this.syncConvoyVisualModes();
+        },
+      });
+    }
+    this.syncConvoyVisualModes();
 
     this.redLightOptimus.group.scale.setScalar(1.32);
     this.redLightOptimus.group.visible = false;
@@ -1022,6 +1075,22 @@ export class DriveFestivities {
 
   getStatus(): string {
     return this.statusText;
+  }
+
+  setUseGlbVehicles(enabled: boolean): void {
+    this.useGlbVehicles = enabled;
+    if (enabled) {
+      preloadVehicleGlbs();
+    }
+    this.syncConvoyVisualModes();
+  }
+
+  private syncConvoyVisualModes(): void {
+    for (const truck of this.convoy) {
+      const showGlb = this.useGlbVehicles && truck.glbReady;
+      truck.handle.group.visible = !showGlb;
+      truck.glbSlot.visible = showGlb;
+    }
   }
 
   getLaunchText(): string {
@@ -2442,9 +2511,10 @@ export class DriveFestivities {
     for (let index = 0; index < this.convoy.length; index++) {
       const entry = this.convoy[index];
       let convoyRoadEnded = false;
+      const prevHeading = entry.heading;
       if (!entry.active) {
         if (this.convoyTime <= 0 || !street || street.oneway || street.widthM < 5.8) {
-          entry.handle.group.visible = false;
+          entry.root.visible = false;
           continue;
         }
         entry.aheadMeters -= 15 * dt;
@@ -2457,7 +2527,7 @@ export class DriveFestivities {
           entry.roadWidthM = street.widthM;
           entry.active = true;
         } else {
-          entry.handle.group.visible = false;
+          entry.root.visible = false;
           continue;
         }
       } else {
@@ -2500,16 +2570,22 @@ export class DriveFestivities {
       if (ahead < -40 || dist > 210 || (convoyRoadEnded && (ahead < -12 || dist > 140))) {
         entry.active = false;
         entry.aheadMeters = entry.baseOffset;
-        entry.handle.group.visible = false;
+        entry.root.visible = false;
         continue;
       }
 
       const ty = groundAt(safeConvoy.x, safeConvoy.z) + 0.05;
-      entry.handle.group.visible = true;
-      entry.handle.group.position.set(safeConvoy.x, ty, safeConvoy.z);
-      entry.handle.group.scale.setScalar(0.76);
-      entry.handle.group.rotation.y = -entry.heading;
-      entry.handle.update(dt, time * Math.max(18, frame.speedKmh) * 0.1 + index, false, lightShowBoost, time, hornPulse);
+      entry.root.visible = true;
+      entry.root.position.set(safeConvoy.x, ty, safeConvoy.z);
+      entry.root.rotation.y = -entry.heading;
+      if (entry.handle.group.visible) {
+        entry.handle.update(dt, time * Math.max(18, frame.speedKmh) * 0.1 + index, false, lightShowBoost, time, hornPulse);
+      } else if (entry.trailerNode) {
+        const headingDelta = Math.atan2(Math.sin(entry.heading - prevHeading), Math.cos(entry.heading - prevHeading));
+        const targetTrailer = THREE.MathUtils.clamp((headingDelta / Math.max(dt, 0.016)) * 0.28, -0.32, 0.32);
+        entry.trailerAngle = THREE.MathUtils.damp(entry.trailerAngle, targetTrailer, 5.0, dt);
+        entry.trailerNode.rotation.y = entry.trailerAngle;
+      }
       const pooledPos = this.convoyPosPool[index];
       pooledPos.x = safeConvoy.x;
       pooledPos.y = ty;

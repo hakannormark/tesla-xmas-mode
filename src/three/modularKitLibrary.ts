@@ -28,9 +28,11 @@ export type ModularModuleName =
   | 'ground_entrance_4m'
   | 'ground_window_4m'
   | 'ground_shop_4m'
+  | 'ground_arcade_4m'
   | 'upper_window_4m'
   | 'upper_balcony_4m'
   | 'upper_bay_4m'
+  | 'upper_hall_4m'
   | 'filler_ground_2m'
   | 'filler_upper_2m'
   | 'corner_ground'
@@ -59,6 +61,12 @@ export const MODULAR_MODULE_NAMES: readonly ModularModuleName[] = [
   'roof_cupola',
 ] as const;
 
+const STYLE_EXTRA_MODULES: Partial<Record<ModularStyleId, readonly ModularModuleName[]>> = {
+  alpine_frame: ['ground_arcade_4m', 'upper_hall_4m'],
+  canal_brick: ['ground_arcade_4m', 'upper_hall_4m'],
+  snowdrop_jugend: ['ground_arcade_4m', 'upper_hall_4m'],
+};
+
 export interface ModularPart {
   material: THREE.Material;
   geometry: THREE.BufferGeometry;
@@ -66,7 +74,7 @@ export interface ModularPart {
 
 export interface LoadedModularStyle {
   style: ModularStyleId;
-  modules: Record<ModularModuleName, ModularPart[]>;
+  modules: Partial<Record<ModularModuleName, ModularPart[]>>;
   gableMaterial: THREE.Material | null;
 }
 
@@ -157,7 +165,9 @@ function extractModuleParts(style: ModularStyleId, scene: THREE.Group): ModularP
 }
 
 function loadStyle(style: ModularStyleId): void {
-  const entries = MODULAR_MODULE_NAMES.map((modName) => {
+  const extras = STYLE_EXTRA_MODULES[style] ?? [];
+  const allModules = [...MODULAR_MODULE_NAMES, ...extras];
+  const entries = allModules.map((modName) => {
     const url =
       typeof document !== 'undefined'
         ? new URL(`models/vinterkit/${style}/${modName}.glb`, document.baseURI).href
@@ -183,7 +193,7 @@ function loadStyle(style: ModularStyleId): void {
   void Promise.all(entries).then((results) => {
     completedStyleLoads++;
     if (results.every((r) => r !== null)) {
-      const modules = {} as Record<ModularModuleName, ModularPart[]>;
+      const modules: Partial<Record<ModularModuleName, ModularPart[]>> = {};
       for (const item of results) {
         if (item) modules[item[0]] = item[1];
       }

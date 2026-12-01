@@ -1,13 +1,20 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
-export type VehicleGlbId = 'cybercab' | 'cybertruck' | 'roadster' | 'semi' | 'flying_roadster';
+export type VehicleGlbId =
+  | 'cybercab'
+  | 'cybertruck'
+  | 'roadster'
+  | 'semi'
+  | 'semi_coca'
+  | 'flying_roadster';
 
 export const VEHICLE_GLB_FILES: Record<VehicleGlbId, string> = {
   cybercab: 'tesla-cybercab.glb',
   cybertruck: 'tesla-cybertruck.glb',
   roadster: 'tesla-roadster.glb',
   semi: 'tesla-semi.glb',
+  semi_coca: 'tesla-semi-julkaravan.glb',
   flying_roadster: 'flying-roadster.glb',
 };
 
@@ -72,7 +79,11 @@ function normalizeVehicleTemplate(raw: THREE.Group): VehicleTemplate {
         hasTransparentGlass = true;
       }
       const std = mat as THREE.MeshStandardMaterial;
-      if (std.emissive && (std.emissive.r > 0.04 || std.emissive.g > 0.04 || std.emissive.b > 0.04)) {
+      if (std.emissiveMap || std.map) {
+        if (std.emissiveMap) {
+          std.emissiveIntensity = Math.min(0.85, std.emissiveIntensity ?? 0.5);
+        }
+      } else if (std.emissive && (std.emissive.r > 0.04 || std.emissive.g > 0.04 || std.emissive.b > 0.04)) {
         std.emissiveIntensity = Math.max(std.emissiveIntensity ?? 1, 2.4);
       }
     }
