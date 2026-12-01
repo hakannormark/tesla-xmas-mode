@@ -1,6 +1,18 @@
 # Modulärt vinterbyggnadskit
 
-75 fristående GLB-moduler för kartstyrda byggnader i Christmas Elonverse. Alla fem paketen har samma modulnamn och anslutningsmått. `nordic_timber` har faluröd träpanel, ljusa foder och snidade räcken. `stone_townhouse` har aprikosputs, profilerade stensocklar, välvda fönster och smidesräcken.
+81 fristående GLB-moduler för kartstyrda byggnader i Christmas Elonverse. Alla fem paketen har samma 15 grundmoduler och anslutningsmått. `nordic_timber` har faluröd träpanel, ljusa foder och snidade räcken. `stone_townhouse` har aprikosputs, profilerade stensocklar, välvda fönster och smidesräcken.
+
+## Större byggnader
+
+Tre valbara GLB-byggnader kan användas direkt eller monteras om efter en annan kartpolygon. Grundplanerna nedan anges vid ytterväggen. Slutmodellerna inkluderar tak och utskjutande fasaddetaljer.
+
+| Byggnad | Planform och våningar | Förhandsbild |
+|---|---|---|
+| [Fjällgården · GLB](byggnader/fjallgarden.glb) | 36 × 24 m. Tre våningar korsvirke kring en öppen U-formad gård. Balkongerna vetter in mot gården. | [![Fjällgården](bilder/fjallgarden.jpg)](bilder/fjallgarden.jpg) |
+| [Polarsaluhallen · GLB](byggnader/polarsaluhallen.glb) | 40 × 16 m. Två våningar i kanaltegel med öppna arkader, indragna butiksfronter och en rad takkupor. | [![Polarsaluhallen](bilder/polarsaluhallen.jpg)](bilder/polarsaluhallen.jpg) |
+| [Vinterpalatset · GLB](byggnader/vinterpalatset.glb) | 27 × 19 m. Fyra våningar i nordisk jugend med avskuret gathörn och burspråk mot korsningen. | [![Vinterpalatset](bilder/vinterpalatset.jpg)](bilder/vinterpalatset.jpg) |
+
+En öppen arkad (`ground_arcade_4m`) och ett brett salfönster (`upper_hall_4m`) ingår i korsvirke, kanaltegel och snödroppsjugend. Alla sex delar finns i manifestet och använder 4 × 3,2 m fasadmått. Återkommande delar använder glTF-tillägget `EXT_mesh_gpu_instancing` i de tre byggnadsfilerna. Kör `montering.py -- --public-only` med Blender för att enbart bygga om dessa tre.
 
 ## Snödroppsjugend
 
@@ -34,7 +46,7 @@
 
 ## Återskapa filerna
 
-Kör kommandona från den här katalogen med Blender 4.3.2. Det första skriver GLB-filerna och manifestet. Det andra läser in de exporterade GLB-filerna, monterar de nio exempelbyggnaderna och renderar bilderna.
+Kör kommandona från den här katalogen med Blender 4.3.2. Det första skriver GLB-filerna och manifestet. Det andra läser in de exporterade GLB-filerna, monterar de tolv exempelbyggnaderna och renderar bilderna.
 
 ```sh
 blender -b --factory-startup --python-exit-code 1 -P bygg.py

@@ -151,6 +151,26 @@
       "pivot": "base_center"
     },
     {
+      "file": "modeller/alpine_frame/ground_arcade_4m.glb",
+      "style": "alpine_frame",
+      "role": "ground_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 0.60314,
+      "triangles": 736,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/alpine_frame/upper_hall_4m.glb",
+      "style": "alpine_frame",
+      "role": "upper_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 0.559,
+      "triangles": 1232,
+      "pivot": "wall_base_center"
+    },
+    {
       "file": "modeller/canal_brick/ground_entrance_4m.glb",
       "style": "canal_brick",
       "role": "ground_wall",
@@ -299,6 +319,26 @@
       "depthM": 1.66,
       "triangles": 544,
       "pivot": "base_center"
+    },
+    {
+      "file": "modeller/canal_brick/ground_arcade_4m.glb",
+      "style": "canal_brick",
+      "role": "ground_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 0.60314,
+      "triangles": 736,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/canal_brick/upper_hall_4m.glb",
+      "style": "canal_brick",
+      "role": "upper_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 0.559,
+      "triangles": 2020,
+      "pivot": "wall_base_center"
     },
     {
       "file": "modeller/nordic_timber/ground_entrance_4m.glb",
@@ -599,6 +639,26 @@
       "depthM": 1.7,
       "triangles": 812,
       "pivot": "base_center"
+    },
+    {
+      "file": "modeller/snowdrop_jugend/ground_arcade_4m.glb",
+      "style": "snowdrop_jugend",
+      "role": "ground_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 0.60314,
+      "triangles": 736,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/snowdrop_jugend/upper_hall_4m.glb",
+      "style": "snowdrop_jugend",
+      "role": "upper_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 0.554,
+      "triangles": 1704,
+      "pivot": "wall_base_center"
     },
     {
       "file": "modeller/stone_townhouse/ground_entrance_4m.glb",

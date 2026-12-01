@@ -17,6 +17,13 @@ SCENES=[
     ('snodroppslangan','snowdrop_jugend',[(-10,-4),(10,-4),(10,4),(-10,4)],3,(.66,-1.62,.75)),
     ('kopparhornet','snowdrop_jugend',[(-5,-4),(2,-4),(5,-1),(5,5),(-5,5)],2,(1.02,-1.65,.80)),
 ]
+# Whole-building examples assembled from the same metres and pivots as the OSM modules.
+PUBLIC_SCENES=[
+    ('fjallgarden','alpine_frame',[(-18,-12),(-10,-12),(-10,3),(10,3),(10,-12),(18,-12),(18,12),(-18,12)],3,(.60,-1.62,1.08)),
+    ('polarsaluhallen','canal_brick',[(-20,-8),(20,-8),(20,8),(-20,8)],2,(.66,-1.67,.88)),
+    ('vinterpalatset','snowdrop_jugend',[(-12,-10),(8,-10),(15,-4),(15,9),(-12,9)],4,(1.02,-1.61,.91)),
+]
+
 
 
 def asset(cache,style,name):
@@ -82,7 +89,47 @@ def surface(name,verts,faces,rgb):
     return obj
 
 
-def preview(spec):
+def public_bay(title,edge,bay,count,floor):
+    if floor==0:
+        if title=='polarsaluhallen' and edge in (0,2):
+            return 'ground_arcade_4m'
+        if bay==count//2:return 'ground_entrance_4m'
+        return 'ground_window_4m'
+    if title=='polarsaluhallen' or floor==1 and bay%3==1:
+        return 'upper_hall_4m'
+    if title=='vinterpalatset' and edge==1:return 'upper_bay_4m'
+    if title=='fjallgarden' and edge in (1,2,3) and floor==2:return 'upper_balcony_4m'
+    return 'upper_window_4m'
+
+
+def export_building(title):
+    # Reuse module meshes across placements, including their canonical PBR materials.
+    for mesh in bpy.data.meshes:
+        for i,mat in enumerate(mesh.materials):
+            if mat is not None:
+                mesh.materials[i]=bpy.data.materials.get(mat.name.split('.')[0],mat)
+    graph=bpy.context.evaluated_depsgraph_get()
+    placements=[(instance.object.original.data,instance.matrix_world.copy())
+                for instance in graph.object_instances if instance.object.type=='MESH']
+    bpy.ops.object.select_all(action='DESELECT')
+    parent=bpy.data.objects.new(title,None)
+    bpy.context.collection.objects.link(parent)
+    parent.select_set(True)
+    copies=[]
+    for data,transform in placements:
+        obj=bpy.data.objects.new(data.name,data)
+        bpy.context.collection.objects.link(obj)
+        obj.parent=parent
+        obj.matrix_world=transform
+        obj.select_set(True)
+        copies.append(obj)
+    out=ROOT/'byggnader';out.mkdir(exist_ok=True)
+    bpy.ops.export_scene.gltf(filepath=str(out/(title+'.glb')),export_format='GLB',use_selection=True,
+                              export_gpu_instances=True,export_animations=False)
+    for obj in copies+[parent]:bpy.data.objects.remove(obj,do_unlink=True)
+
+
+def preview(spec,public=False):
     title,style,points,stories,camera=spec
     bpy.ops.wm.read_factory_settings(use_empty=True)
     poly=[Vector(p) for p in points]
@@ -102,9 +149,19 @@ def preview(spec):
                 center=p+edge.normalized()*((pos+w/2)*scale)
                 pos+=w
                 if w==2:name='filler_upper_2m' if floor else 'filler_ground_2m'
+                elif public:name=public_bay(title,i,j,len(widths),floor)
                 elif floor:name=['upper_window_4m','upper_balcony_4m','upper_bay_4m'][(i+j+floor)%3]
                 else:name=['ground_entrance_4m','ground_window_4m','ground_shop_4m'][(i+j)%3]
                 place(cache,style,name,center,floor*3.2,angle,scale)
+                if public and name=='ground_arcade_4m':
+                    # Set the shopfront back behind its open, covered arcade.
+                    inside=Vector((-edge.y,edge.x)).normalized()*1.60
+                    place(cache,style,'ground_shop_4m',center+inside,0,angle,scale)
+                    left=center-edge.normalized()*w*scale/2
+                    right=center+edge.normalized()*w*scale/2
+                    corners=[left,right,right+inside,left+inside]
+                    surface('Arkadgolv',[(*v,.025) for v in corners],[(0,1,2,3)],(.36,.34,.36))
+                    surface('Arkadtak',[(*v,3.18) for v in corners],[(3,2,1,0)],(.72,.65,.55))
                 if floor==stories-1:
                     name='eave_'+str(w)+'m'
                     previous=p-poly[i-1]
@@ -129,6 +186,14 @@ def preview(spec):
         place(cache,style,'dormer',pt,height+.99)
     place(cache,style,'chimney',inner[-1],height+2.42)
     if title!='radhuslangan':place(cache,style,'roof_cupola',inner[1],height+2.60)
+    if public:
+        if title=='polarsaluhallen':
+            # A central row of glazed dormers brings light into the market hall.
+            for x in range(-12,13,4):
+                place(cache,style,'dormer',Vector((x,0)),height+2.55)
+        elif title=='fjallgarden':
+            place(cache,style,'roof_cupola',inner[4],height+2.60)
+        export_building(title)
     surface('Snömark',[(-150,-150,-.04),(150,-150,-.04),(150,150,-.04),(-150,150,-.04)],[(0,1,2,3)],(.48,.58,.73))
     outer=offset(poly,-1.28)
     surface('Skottad gång',[(*p,-.012) for p in outer],[tuple(range(n))],(.28,.29,.34))
@@ -160,4 +225,8 @@ def preview(spec):
     bpy.ops.render.render(write_still=True)
 
 
-for spec in SCENES:preview(spec)
+if __name__=='__main__':
+    import sys
+    if '--public-only' not in sys.argv:
+        for spec in SCENES:preview(spec)
+    for spec in PUBLIC_SCENES:preview(spec,public=True)

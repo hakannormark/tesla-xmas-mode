@@ -10,7 +10,7 @@ Fem Tesla-inspirerade fordon och ett kopplingsbart Coca-Cola-släp för julkarav
 
 ## Modulärt vinterbyggnadskit
 
-75 byggmoduler i fem stilpaket för OSM-baserade kvarter. [Hämta modulerna och se nio monterade exempel](vinterkit/README.md)
+81 byggmoduler i fem stilpaket för OSM-baserade kvarter. [Hämta modulerna och se tolv monterade exempel, inklusive tre större byggnader](vinterkit/README.md)
 
 ## Adventshamn
 

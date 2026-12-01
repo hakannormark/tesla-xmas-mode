@@ -572,19 +572,55 @@ class SnowdropJugend(Module):
             self.loft(M,0,0,[(2.31,.19,.16),(2.33,.19,.16)],12)
 
 
+# Supplement the common kit with public-building frontage in three existing palettes.
+PUBLIC_STYLES = ('alpine_frame','canal_brick','snowdrop_jugend')
+
+
+def public_front(module,name):
+    if name=='ground_arcade_4m':
+        # Two piers and a curved spandrel leave a genuine, unglazed 2.8 m opening.
+        for sign in (-1,1):
+            module.box(S,sign*1.72,0,-.24,.56,2.01,.24)
+            module.box(W,sign*1.72,0,0,.54,.23,.12)
+            module.box(W,sign*1.71,1.88,0,.56,.14,.12)
+        for j in range(16):
+            a=math.pi*j/16
+            b=math.pi*(j+1)/16
+            x0,x1=1.44*cos(a),1.44*cos(b)
+            h0,h1=2.0+.96*sin(a),2.0+.96*sin(b)
+            module.extrusion(P,[(x1,h1),(x0,h0),(x0,3.2),(x1,3.2)],-.24,0)
+            module.extrusion(S if j%2 else W,[(x1,h1),(x0,h0),
+                (1.57*cos(a),2.0+1.09*sin(a)),(1.57*cos(b),2.0+1.09*sin(b))],.002,.097)
+        for sign in (-1,1):
+            module.box(P,sign*1.72,2,-.24,.56,1.2,.24)
+            module.lantern(sign*1.73,1.55,.25)
+        module.box(W,0,3.12,0,4,.08,.105,True)
+    else:
+        module.facade(4,False)
+        module.window(0,.40,3.15,2.36,.084)
+        # Three lights under one arch read as a public hall from across a square.
+        for sign in (-1,1):
+            module.box(W,sign*.71,.48,.21,.076,1.91,.068)
+        module.lights(3.55,2.99,.19)
+
+
 def generate():
     entries=[]
     for style in STYLES:
         bpy.ops.wm.read_factory_settings(use_empty=True)
         mats=materials(style)
-        for name,role in ROLES.items():
+        roles=dict(ROLES)
+        if style in PUBLIC_STYLES:
+            roles.update(ground_arcade_4m='ground_wall',upper_hall_4m='upper_wall')
+        for name,role in roles.items():
             bpy.ops.object.select_all(action='SELECT')
             bpy.ops.object.delete()
             width=2 if '2m' in name else 4
             builder={'alpine_frame':AlpineFrame,'canal_brick':CanalBrick,'snowdrop_jugend':SnowdropJugend}.get(style,Module)
             module=builder(style)
             wall=role.endswith('wall') or role.startswith('filler')
-            if wall:module.wall(name,width)
+            if name in ('ground_arcade_4m','upper_hall_4m'):public_front(module,name)
+            elif wall:module.wall(name,width)
             elif role.startswith('corner'):module.corner(role=='corner_ground')
             elif role=='eave':module.eave(width)
             else:module.roof(name)
