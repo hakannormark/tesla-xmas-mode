@@ -1,4 +1,4 @@
-"""Rebuild the three assembly previews from the shipped GLB files in Blender."""
+"""Rebuild the assembly previews from the shipped GLB files in Blender."""
 import math
 from pathlib import Path
 import bpy
@@ -10,6 +10,9 @@ SCENES=[
     ('vinkelhuset','nordic_timber',[(-8,-5),(0,-5),(0,1),(8,1),(8,7),(-8,7)],2,(1.05,-1.55,1.03)),
     ('radhuslangan','stone_townhouse',[(-14,-4),(14,-4),(14,4),(-14,4)],3,(.65,-1.65,.82)),
     ('stadshornet','stone_townhouse',[(-7,-5),(2,-5),(7,-1),(7,6),(-7,6)],2,(1.12,-1.65,.88)),
+    ('almgarden','alpine_frame',[(-7,-6),(1,-6),(1,-1),(7,-1),(7,5),(-7,5)],2,(.99,-1.62,.92)),
+    ('kanallangan','canal_brick',[(-10,-4),(10,-4),(10,4),(-10,4)],3,(.65,-1.60,.71)),
+    ('kajhornet','canal_brick',[(-6,-4),(2,-4),(5,-1),(5,5),(-6,5)],2,(1.10,-1.60,.86)),
 ]
 
 

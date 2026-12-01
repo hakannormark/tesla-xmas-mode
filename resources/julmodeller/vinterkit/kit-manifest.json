@@ -1,6 +1,306 @@
 {
   "modules": [
     {
+      "file": "modeller/alpine_frame/ground_entrance_4m.glb",
+      "style": "alpine_frame",
+      "role": "ground_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 1.14,
+      "triangles": 1020,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/alpine_frame/ground_window_4m.glb",
+      "style": "alpine_frame",
+      "role": "ground_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 0.518,
+      "triangles": 760,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/alpine_frame/ground_shop_4m.glb",
+      "style": "alpine_frame",
+      "role": "ground_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 1.03,
+      "triangles": 1062,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/alpine_frame/upper_window_4m.glb",
+      "style": "alpine_frame",
+      "role": "upper_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 0.518,
+      "triangles": 1616,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/alpine_frame/upper_balcony_4m.glb",
+      "style": "alpine_frame",
+      "role": "upper_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 1.32,
+      "triangles": 1588,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/alpine_frame/upper_bay_4m.glb",
+      "style": "alpine_frame",
+      "role": "upper_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 1.17605,
+      "triangles": 1088,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/alpine_frame/filler_ground_2m.glb",
+      "style": "alpine_frame",
+      "role": "filler_ground",
+      "widthM": 2.0,
+      "heightM": 3.2,
+      "depthM": 0.52,
+      "triangles": 412,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/alpine_frame/filler_upper_2m.glb",
+      "style": "alpine_frame",
+      "role": "filler_upper",
+      "widthM": 2.0,
+      "heightM": 3.2,
+      "depthM": 0.52,
+      "triangles": 412,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/alpine_frame/corner_ground.glb",
+      "style": "alpine_frame",
+      "role": "corner_ground",
+      "widthM": 0.7,
+      "heightM": 3.2,
+      "depthM": 0.7,
+      "triangles": 280,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/alpine_frame/corner_upper.glb",
+      "style": "alpine_frame",
+      "role": "corner_upper",
+      "widthM": 0.688,
+      "heightM": 3.2,
+      "depthM": 0.688,
+      "triangles": 588,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/alpine_frame/eave_4m.glb",
+      "style": "alpine_frame",
+      "role": "eave",
+      "widthM": 4.0,
+      "heightM": 0.51,
+      "depthM": 0.84307,
+      "triangles": 1888,
+      "pivot": "wall_crest_center"
+    },
+    {
+      "file": "modeller/alpine_frame/eave_2m.glb",
+      "style": "alpine_frame",
+      "role": "eave",
+      "widthM": 2.0,
+      "heightM": 0.51,
+      "depthM": 0.84307,
+      "triangles": 952,
+      "pivot": "wall_crest_center"
+    },
+    {
+      "file": "modeller/alpine_frame/dormer.glb",
+      "style": "alpine_frame",
+      "role": "dormer",
+      "widthM": 2,
+      "heightM": 2.205,
+      "depthM": 1.72,
+      "triangles": 356,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/alpine_frame/chimney.glb",
+      "style": "alpine_frame",
+      "role": "chimney",
+      "widthM": 1.20104,
+      "heightM": 2.18,
+      "depthM": 1.03475,
+      "triangles": 532,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/alpine_frame/roof_cupola.glb",
+      "style": "alpine_frame",
+      "role": "cupola",
+      "widthM": 1.84,
+      "heightM": 2.81,
+      "depthM": 1.84,
+      "triangles": 720,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/canal_brick/ground_entrance_4m.glb",
+      "style": "canal_brick",
+      "role": "ground_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 1.14,
+      "triangles": 1772,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/canal_brick/ground_window_4m.glb",
+      "style": "canal_brick",
+      "role": "ground_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 0.518,
+      "triangles": 1584,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/canal_brick/ground_shop_4m.glb",
+      "style": "canal_brick",
+      "role": "ground_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 1.03,
+      "triangles": 1850,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/canal_brick/upper_window_4m.glb",
+      "style": "canal_brick",
+      "role": "upper_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 0.518,
+      "triangles": 2440,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/canal_brick/upper_balcony_4m.glb",
+      "style": "canal_brick",
+      "role": "upper_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 1.32,
+      "triangles": 2376,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/canal_brick/upper_bay_4m.glb",
+      "style": "canal_brick",
+      "role": "upper_wall",
+      "widthM": 4.0,
+      "heightM": 3.2,
+      "depthM": 1.17605,
+      "triangles": 1948,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/canal_brick/filler_ground_2m.glb",
+      "style": "canal_brick",
+      "role": "filler_ground",
+      "widthM": 2.0,
+      "heightM": 3.2,
+      "depthM": 0.52,
+      "triangles": 816,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/canal_brick/filler_upper_2m.glb",
+      "style": "canal_brick",
+      "role": "filler_upper",
+      "widthM": 2.0,
+      "heightM": 3.2,
+      "depthM": 0.52,
+      "triangles": 816,
+      "pivot": "wall_base_center"
+    },
+    {
+      "file": "modeller/canal_brick/corner_ground.glb",
+      "style": "canal_brick",
+      "role": "corner_ground",
+      "widthM": 0.7,
+      "heightM": 3.2,
+      "depthM": 0.7,
+      "triangles": 980,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/canal_brick/corner_upper.glb",
+      "style": "canal_brick",
+      "role": "corner_upper",
+      "widthM": 0.671,
+      "heightM": 3.2,
+      "depthM": 0.66015,
+      "triangles": 1264,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/canal_brick/eave_4m.glb",
+      "style": "canal_brick",
+      "role": "eave",
+      "widthM": 4.0,
+      "heightM": 0.51,
+      "depthM": 0.81,
+      "triangles": 1560,
+      "pivot": "wall_crest_center"
+    },
+    {
+      "file": "modeller/canal_brick/eave_2m.glb",
+      "style": "canal_brick",
+      "role": "eave",
+      "widthM": 2.0,
+      "heightM": 0.51,
+      "depthM": 0.81,
+      "triangles": 788,
+      "pivot": "wall_crest_center"
+    },
+    {
+      "file": "modeller/canal_brick/dormer.glb",
+      "style": "canal_brick",
+      "role": "dormer",
+      "widthM": 2,
+      "heightM": 2.265,
+      "depthM": 1.72,
+      "triangles": 828,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/canal_brick/chimney.glb",
+      "style": "canal_brick",
+      "role": "chimney",
+      "widthM": 1.12,
+      "heightM": 2.4,
+      "depthM": 0.9,
+      "triangles": 364,
+      "pivot": "base_center"
+    },
+    {
+      "file": "modeller/canal_brick/roof_cupola.glb",
+      "style": "canal_brick",
+      "role": "cupola",
+      "widthM": 1.66,
+      "heightM": 2.42,
+      "depthM": 1.66,
+      "triangles": 544,
+      "pivot": "base_center"
+    },
+    {
       "file": "modeller/nordic_timber/ground_entrance_4m.glb",
       "style": "nordic_timber",
       "role": "ground_wall",

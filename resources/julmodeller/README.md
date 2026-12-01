@@ -6,7 +6,7 @@ Varje GLB innehåller geometri, material och texturer i meterskala med Y uppåt.
 
 ## Modulärt vinterbyggnadskit
 
-30 byggmoduler i två stilpaket för OSM-baserade kvarter. [Hämta modulerna och se tre monterade exempel](vinterkit/README.md)
+60 byggmoduler i fyra stilpaket för OSM-baserade kvarter. [Hämta modulerna och se sex monterade exempel](vinterkit/README.md)
 
 ## Adventshamn
 

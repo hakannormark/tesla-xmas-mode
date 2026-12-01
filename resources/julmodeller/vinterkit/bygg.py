@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parent
 TAU = math.tau
 sin, cos = math.sin, math.cos
 STYLES = {
+    'alpine_frame': ['f6dfb4','ba7750','837579','563a32','faf4ed','505968','38414a','ffbe66','316859','e2ae61'],
+    'canal_brick': ['85858a','4c697e','ba937f','ebcdaa','eef6ff','3d726e','393d4b','ffbe66','853e4c','dda85d'],
     'nordic_timber': ['d19b66','a74740','726d75','edd1a5','f0f5ff','415761','38424a','ffbe66','235749','cd9746'],
     'stone_townhouse': ['e7be99','8a5e55','aa8271','664654','f4f4ff','497276','393c50','ffbe66','305e51','d3a257'],
 }
@@ -49,7 +51,7 @@ def materials(style):
 
 class Module:
     def __init__(self, style):
-        self.timber = style == 'nordic_timber'
+        self.timber = style in ('nordic_timber','alpine_frame')
         self.parts = defaultdict(lambda: ([], []))
 
     def add(self, mat, verts, faces):
@@ -348,6 +350,140 @@ class Module:
                     depthM=round(upper[1]-lower[1],5),triangles=triangles)
 
 
+class AlpineFrame(Module):
+    """Limewash panels, carved oak braces and leaded diamond lights."""
+
+    def facade(self,w,ground):
+        self.box(P,0,0,-.24,w,3.2,.24,True)
+        self.box(S,0,0,0,w,.26,.085,True)
+        for x in (-w/2+.085,w/2-.085):
+            self.box(W,x,.23,0,.14,2.88,.085)
+        for h in (.28,2.60,3.04):
+            self.box(W,0,h,0,w,.14,.08,True)
+        # Diagonal braces sit in the plaster frieze above the window heads.
+        count=round(w/.5)
+        for j in range(count):
+            x=-w/2+j*w/count
+            a,b=(2.72,3.05) if j%2==0 else (3.05,2.72)
+            self.extrusion(W,[(x,a),(x+.5,b),(x+.5,b+.065),(x,a+.065)],.005,.074)
+        for sign in (-1,1):
+            x=sign*(w/2-.17)
+            self.extrusion(W,[(x,.41),(x,1.26),(x-sign*.38,.41+ .08),(x-sign*.40,.41)],0,.065)
+
+    def window(self,x,h,w,height,d=0):
+        super().window(x,h,w,height,d)
+        rise=min(.29,height*.18)
+        center=h+height*.69
+        for sign in (-1,1):
+            outer=(x+sign*min(.32,w*.30),center,d+.124)
+            for y in (center-rise,center+rise):
+                self.rod(B,(x,y,d+.124),outer,.018,4)
+
+    def eave(self,w):
+        super().eave(w)
+        for j in range(round(w/.5)):
+            x=-w/2+.25+j*.5
+            self.box(W,x,0,-.12,.13,.19,.68)
+            self.bead(B,x,.105,.568,.045)
+
+    def corner(self,ground):
+        super().corner(ground)
+        for h in (.70,2.19):
+            self.loft(W,0,0,[(h,.30,.30),(h+.07,.344,.344),
+                              (h+.14,.30,.30)],8)
+
+    def roof(self,name):
+        if name=='roof_cupola':
+            self.loft(W,0,0,[(0,.71,.71),(.18,.77,.77),(.28,.65,.65),
+                              (1.04,.65,.65)],8)
+            for i in range(8):
+                a=(i+.5)*TAU/8
+                self.bead(G,.59*cos(a),.69,.59*sin(a),.135)
+            for h,r,s in [(1.02,.92,.44),(1.58,.65,.25),(2.03,.41,.035)]:
+                self.loft(R,0,0,[(h,r,r),(h+.09,r,r),(h+.60,s,s)],8)
+                self.loft(N,0,0,[(h+.08,r,r),(h+.16,r*.95,r*.95),
+                                  (h+.63,s,s)],8)
+            self.bead(B,0,2.71,0,.10)
+        else:
+            super().roof(name)
+            if name=='dormer':
+                for sign in (-1,1):
+                    self.rod(W,(sign*.76,1.16,.65),(0,1.82,.65),.058,4)
+            else:
+                for h in (.45,1.38):
+                    self.loft(M,0,0,[(h,.52,.47),(h+.085,.52,.47)],8,math.pi/8)
+
+
+class CanalBrick(Module):
+    """Blue glazed brick, wedge-shaped window arches and stepped street gables."""
+
+    def facade(self,w,ground):
+        self.box(P,0,0,-.24,w,3.2,.24,True)
+        self.box(S,0,0,0,w,.31,.095,True)
+        # Shallow brick faces ahead of the mortar, behind the window frames.
+        count=round(w/.50)
+        for row in range(9):
+            h=.32+row*.301
+            edges=[-w/2]+[-w/2+(j+(0.5 if row%2 else 1))*.5
+                             for j in range(count) if (j+(0.5 if row%2 else 1))*.5<w]+[w/2]
+            for a,b in zip(edges,edges[1:]):
+                self.box(T,(a+b)/2,h,0,b-a-.015,.285,.021)
+        self.box(W,0,3.04,0,w,.105,.098,True)
+
+    def window(self,x,h,w,height,d=0):
+        super().window(x,h,w,height,d)
+        r=w*.5
+        rise=min(w*.47,height*.29)
+        for j in range(7):
+            a=(j+.06)*math.pi/7
+            b=(j+.94)*math.pi/7
+            profile=[(x+(r+pad)*cos(t),h+height-rise+(rise+pad)*sin(t))
+                     for pad,t in [(0,a),(.115,a),(.115,b),(0,b)]]
+            self.extrusion(S if j%2 else W,profile,d+.032,d+.12)
+
+    def eave(self,w):
+        super().eave(w)
+        for i in range(round(w/.40)):
+            self.box(S,-w/2+(i+.5)*.4,.02,.15,.19,.21,.37)
+
+    def corner(self,ground):
+        super().corner(ground)
+        for j in range(5):
+            h=.41+j*.51
+            self.loft(T,0,0,[(h,.318,.318),(h+.14,.318,.318)],12)
+
+    def roof(self,name):
+        if name=='dormer':
+            # Solid stepped parapet in front of a pitched, snow-capped roof.
+            super().roof(name)
+            for i in range(-2,3):
+                x=i*.34
+                height=2.19-abs(i)*.27
+                self.box(T,x,1.39,.69,.34,height-1.39,.12)
+                self.snow(x,height,.67,.34,.19,.075)
+        elif name=='chimney':
+            self.box(T,0,0,-.39,.98,1.71,.78)
+            for h in (.28,.84,1.40,1.70):
+                self.box(S,0,h,-.42,1.06,.105,.84)
+            self.snow(0,1.81,-.45,1.12,.90,.12)
+            for x in (-.26,.26):
+                rings=[(1.90,.17,.17),(2.26,.14,.14),(2.33,.19,.19),(2.39,.19,.19)]
+                self.loft(T,x,0,rings,10)
+                self.loft(M,x,0,[(2.38,.13,.13),(2.40,.13,.13)],10)
+        else:
+            # Bell-shaped copper lantern under a narrow gilded finial.
+            self.loft(S,0,0,[(0,.82,.82),(.18,.83,.83),(.25,.68,.68),(.36,.68,.68)],8)
+            self.loft(G,0,0,[(.36,.55,.55),(1.06,.55,.55)],8)
+            for j in range(8):
+                a=j*TAU/8
+                self.rod(M,(.55*cos(a),.35,.55*sin(a)),(.55*cos(a),1.08,.55*sin(a)),.05)
+            self.loft(R,0,0,[(1.06,.80,.80),(1.17,.82,.82),(1.26,.62,.62),
+                              (1.57,.55,.55),(1.84,.32,.32),(1.95,.09,.09)],12)
+            self.loft(N,0,0,[(1.57,.56,.56),(1.68,.51,.51),(1.9,.27,.27),(2.0,.085,.085)],12)
+            self.rod(B,(0,1.98,0),(0,2.42,0),.035)
+            self.bead(B,0,2.28,0,.095)
+
+
 def generate():
     entries=[]
     for style in STYLES:
@@ -357,7 +493,8 @@ def generate():
             bpy.ops.object.select_all(action='SELECT')
             bpy.ops.object.delete()
             width=2 if '2m' in name else 4
-            module=Module(style)
+            builder={'alpine_frame':AlpineFrame,'canal_brick':CanalBrick}.get(style,Module)
+            module=builder(style)
             wall=role.endswith('wall') or role.startswith('filler')
             if wall:module.wall(name,width)
             elif role.startswith('corner'):module.corner(role=='corner_ground')
