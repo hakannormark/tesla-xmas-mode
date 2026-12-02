@@ -158,7 +158,7 @@ export class GigaFacadeCinema {
     daylightFactor: number,
     reveal: number,
     hasVideoFrame: boolean,
-    videoTex: THREE.VideoTexture | null,
+    videoTex: THREE.Texture | null,
     slots: GigaFacadeSlot[]
   ): void {
     if (reveal <= 0.002 || slots.length === 0) {

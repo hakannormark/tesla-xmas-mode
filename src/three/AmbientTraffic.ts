@@ -2164,8 +2164,8 @@ export class AmbientTraffic {
       const relAlign = poseTx * pf.fwdX + poseTz * pf.fwdZ;
       const sameDirAheadInCorridor =
         relAlign > 0.65 &&
-        relAlong > -(car.halfLength + 5) &&
-        relAlong < 74 &&
+        relAlong > -(car.halfLength + 6) &&
+        relAlong < 90 &&
         Math.abs(relLat) < PLAYER_CORRIDOR_HALF_W + car.halfWidth + 0.9;
 
       // On multi-lane roads, shift lane well ahead of an overtaking player if the adjacent lane is clear
@@ -2199,7 +2199,7 @@ export class AmbientTraffic {
       let isBraking = yieldForPlayer || shouldYieldTraffic;
       let targetSpeed = yieldForPlayer || shouldYieldTraffic ? 0 : car.baseSpeed;
       if (sameDirAheadInCorridor && !yieldForPlayer && !shouldYieldTraffic) {
-        targetSpeed = Math.max(targetSpeed, playerSpeedMs + 6.5);
+        targetSpeed = Math.max(targetSpeed, playerSpeedMs + 8.0);
         isBraking = false;
       }
       car.currentSpeed = THREE.MathUtils.damp(
@@ -2467,27 +2467,29 @@ export class AmbientTraffic {
       const finLat = finRx * pf.rightX + finRz * pf.rightZ;
       const finAlign = poseTx * pf.fwdX + poseTz * pf.fwdZ;
       let desiredAvoidLat = 0;
-      if (finFwd > -(car.halfLength + 10) && finFwd < car.halfLength + 48) {
-        const minClearLat = 1.15 + car.halfWidth + 0.45;
+      if (finFwd > -(car.halfLength + 14) && finFwd < car.halfLength + 48) {
+        const minClearLat = 1.15 + car.halfWidth + 0.55;
         if (Math.abs(finLat) < minClearLat) {
           if (finAlign < -0.35) {
             const env = THREE.MathUtils.smoothstep(finFwd, -(car.halfLength + 10), -(car.halfLength + 2)) *
               (1 - THREE.MathUtils.smoothstep(finFwd, car.halfLength + 24, car.halfLength + 48));
             desiredAvoidLat = (-minClearLat - finLat) * env;
-          } else if (finAlign > 0.35 && finFwd > -(car.halfLength + 6) && finFwd < car.halfLength + 22) {
-            const env = THREE.MathUtils.smoothstep(finFwd, -(car.halfLength + 6), -2) *
-              (1 - THREE.MathUtils.smoothstep(finFwd, car.halfLength + 12, car.halfLength + 22));
-            const sideSign = Math.abs(finLat) >= 0.2 ? Math.sign(finLat) : 1;
+          } else if (finAlign > 0.35 && finFwd > -(car.halfLength + 14) && finFwd < car.halfLength + 26) {
+            // Maintain full lateral clearance past the entire front cab (negative finFwd = beside cab!)
+            const env = THREE.MathUtils.smoothstep(finFwd, -(car.halfLength + 14), -(car.halfLength + 5)) *
+              (1 - THREE.MathUtils.smoothstep(finFwd, car.halfLength + 14, car.halfLength + 26));
+            const sideSign = finLat < -0.5 ? -1 : 1;
             desiredAvoidLat = (sideSign * minClearLat - finLat) * env;
           }
         }
       }
-      let maxAvoid = 1.35;
+      let maxAvoid = finAlign > 0.35 ? 1.65 : 1.35;
       if (dr && !car.turnArc) {
         const roadCenter = sampleRoad(dr, car.dist);
         const curLatFromCenter = (poseX - roadCenter.x) * roadCenter.nx + (poseZ - roadCenter.z) * roadCenter.nz;
         const projOnRoadNormal = pf.rightX * roadCenter.nx + pf.rightZ * roadCenter.nz;
-        const maxCenterDist = Math.max(0.4, dr.road.widthM * 0.5 - car.halfWidth * 0.75);
+        const edgeMarginFactor = finAlign > 0.35 ? 0.35 : 0.75;
+        const maxCenterDist = Math.max(0.45, dr.road.widthM * 0.5 - car.halfWidth * edgeMarginFactor);
         if (Math.abs(projOnRoadNormal) > 0.15) {
           const sign = desiredAvoidLat >= 0 ? 1 : -1;
           const room =
@@ -2668,6 +2670,81 @@ export class AmbientTraffic {
       walker.group.rotation.y = walker.smoothYaw;
       walker.animalHandle.update(dt, time, dPlayer < 14 ? Math.max(0.6, sleighAlert) : sleighAlert);
     }
+  }
+
+  /**
+   * Computes a smooth left-lane FSD overtaking offset (and narrow-road hover lift safety net)
+   * when passing a slower or stopped same-direction vehicle such as a Semi truck.
+   */
+  getPlayerOvertakePlan(
+    playerPos: THREE.Vector3,
+    playerHeading: number,
+    roadWidthM = 7.0,
+  ): { lateralShift: number; liftY: number } {
+    if (!this.enabled || !this.drivableRoads.length) {
+      return { lateralShift: 0, liftY: 0 };
+    }
+    const pf = makePlayerFrame(playerPos, playerHeading);
+    let desiredShift = 0;
+    let emergencyLiftY = 0;
+
+    let oncomingBlocksLeftPass = false;
+    for (let m = 0; m < this.movingFleet.length; m++) {
+      const other = this.movingFleet[m];
+      if (!other.hasPose || !other.group.visible) continue;
+      const oAlign = other.poseTx * pf.fwdX + other.poseTz * pf.fwdZ;
+      if (oAlign >= -0.35) continue;
+      const oAlong = (other.renderX - pf.px) * pf.fwdX + (other.renderZ - pf.pz) * pf.fwdZ;
+      const oLat = (other.renderX - pf.px) * pf.rightX + (other.renderZ - pf.pz) * pf.rightZ;
+      if (oAlong > -(other.halfLength + 12) && oAlong < other.halfLength + 40 && oLat < 0.8 && oLat > -4.5) {
+        oncomingBlocksLeftPass = true;
+        break;
+      }
+    }
+
+    const maxLeftShift = Math.max(1.2, Math.min(3.1, roadWidthM * 0.5 - 0.65));
+
+    for (let k = 0; k < this.movingFleet.length; k++) {
+      const car = this.movingFleet[k];
+      if (!car.hasPose || !car.group.visible) continue;
+      const align = car.poseTx * pf.fwdX + car.poseTz * pf.fwdZ;
+      if (align <= 0.55) continue;
+
+      // Signed longitudinal offset of vehicle center along player forward axis (+ = ahead, - = cab/front passing)
+      const relAlong = (car.renderX - pf.px) * pf.fwdX + (car.renderZ - pf.pz) * pf.fwdZ;
+      if (relAlong < -(car.halfLength + 11) || relAlong > car.halfLength + 30) continue;
+
+      const relLat = (car.renderX - pf.px) * pf.rightX + (car.renderZ - pf.pz) * pf.rightZ;
+      const reqClearance = 1.15 + car.halfWidth + 0.55;
+      if (Math.abs(relLat) >= reqClearance + 0.6) continue;
+
+      const env =
+        THREE.MathUtils.smoothstep(relAlong, -(car.halfLength + 11), -(car.halfLength + 4)) *
+        (1 - THREE.MathUtils.smoothstep(relAlong, car.halfLength + 14, car.halfLength + 30));
+      if (env <= 0.001) continue;
+
+      // Target negative (left-lane) lateral offset for the player vehicle so there is clean separation around trailer & cab
+      const neededPlayerLat = relLat - reqClearance;
+      if (neededPlayerLat < 0) {
+        const clampedLeft = oncomingBlocksLeftPass
+          ? Math.max(-1.05, neededPlayerLat * env)
+          : Math.max(-maxLeftShift, neededPlayerLat * env);
+        desiredShift = Math.min(desiredShift, clampedLeft);
+      }
+
+      // Narrow-road or oncoming-blocked safety net: lift sleigh over cab height instead of clipping through it
+      const resultingGap = Math.abs(relLat - desiredShift);
+      const hardMinGap = 1.05 + car.halfWidth;
+      if (resultingGap < hardMinGap && relAlong > -(car.halfLength + 4.5) && relAlong < car.halfLength + 7.5) {
+        const closeEnv =
+          THREE.MathUtils.smoothstep(relAlong, -(car.halfLength + 4.5), -(car.halfLength + 1.5)) *
+          (1 - THREE.MathUtils.smoothstep(relAlong, car.halfLength + 3.5, car.halfLength + 7.5));
+        const targetLift = car.isSemi ? 4.4 : 2.5;
+        emergencyLiftY = Math.max(emergencyLiftY, targetLift * closeEnv);
+      }
+    }
+
+    return { lateralShift: desiredShift, liftY: emergencyLiftY };
   }
 
   dispose(): void {

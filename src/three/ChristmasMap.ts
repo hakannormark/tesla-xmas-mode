@@ -30,9 +30,11 @@ import {
   MID_VILLA_GLB_FILES,
   VINTERSTATION_GLB_FILE,
   VINTERVAXTHUS_GLB_FILE,
+  WINDMILL_GLB_FILES,
   mountFixedScaleGlbByFile,
   mountHouseGlb,
   mountHouseGlbByFile,
+  preloadHouseGlbs,
 } from './houseGlbLibrary';
 import { mountVehicleGlb } from './vehicleGlbLibrary';
 import {
@@ -1390,6 +1392,9 @@ export class ChristmasMap {
   })();
 
   constructor() {
+    if (this.houseMode !== 'classic') {
+      preloadHouseGlbs();
+    }
     if (this.houseMode === 'all_new') {
       preloadModularKit();
     }
@@ -1410,6 +1415,9 @@ export class ChristmasMap {
       }
     } catch {
       // Ignore storage errors in restricted browser contexts
+    }
+    if (mode !== 'classic') {
+      preloadHouseGlbs();
     }
     if (mode === 'all_new') {
       preloadModularKit();
@@ -1755,8 +1763,14 @@ export class ChristmasMap {
     const clearance = job.clearance!;
     const groundY = (x: number, z: number) => elevation?.(x, z) ?? 0;
 
+    const constrained = isConstrainedGpu();
+
     while (job.buildingIndex < snapshot.buildings.length) {
       const b = snapshot.buildings[job.buildingIndex++];
+      if (constrained && b.centerX * b.centerX + b.centerZ * b.centerZ > 225 * 225) {
+        continue;
+      }
+      const heroHash = hashBuildingUnit(b.id);
       const cottage = cottageModel(b);
       const home = !!cottage;
       const church = b.kind === 'church';
@@ -1765,9 +1779,8 @@ export class ChristmasMap {
         (!!b.tesla ||
           b.kind === 'gigafactory' ||
           (b.kind === 'large_building' &&
-            b.areaM2 >= 220 &&
-            job.gigaCount < 4 &&
-            Math.abs(Math.round(b.centerX * 13 + b.centerZ * 7)) % 10 < 5));
+            b.areaM2 >= 260 &&
+            Math.floor(heroHash * 997) % 6 === 0));
       if (isGiga) job.gigaCount++;
       const factory = !church && !isGiga && b.kind === 'large_building';
       const height = church
@@ -1796,7 +1809,6 @@ export class ChristmasMap {
             fillRatio: 1,
             aspect: Math.max(b.widthM, b.depthM) / Math.max(0.1, Math.min(b.widthM, b.depthM)),
           };
-      const heroHash = hashBuildingUnit(b.id);
       const obbMin = Math.min(shapeInfo.obbW, shapeInfo.obbD);
       const obbMax = Math.max(shapeInfo.obbW, shapeInfo.obbD);
 
@@ -1831,20 +1843,17 @@ export class ChristmasMap {
         return { streetYaw, fitWidthM, fitDepthM };
       };
 
-      const constrained = isConstrainedGpu();
-
       const isGreenhouse =
         this.houseMode !== 'classic' &&
         !church &&
         !isGiga &&
         !b.tesla &&
-        job.greenhouseCount < 3 &&
         (b.kind === 'greenhouse' ||
           (home &&
             shapeInfo.polyArea >= 18 &&
             shapeInfo.polyArea <= 52 &&
             shapeInfo.aspect <= 2.2 &&
-            Math.floor(heroHash * 997) % 14 === 0));
+            Math.floor(heroHash * 997) % 28 === 0));
 
       if (isGreenhouse) {
         const { streetYaw, fitWidthM, fitDepthM } = computeStreetAlignedFit();
@@ -1892,7 +1901,6 @@ export class ChristmasMap {
         !church &&
         !isGiga &&
         !b.tesla &&
-        job.heroHouseCount < (constrained ? 20 : 64) &&
         (home || (b.kind === 'large_building' && shapeInfo.polyArea < 340)) &&
         obbMin >= 4.5 &&
         obbMax <= 22 &&
@@ -1903,7 +1911,6 @@ export class ChristmasMap {
         this.houseMode === 'all_new' &&
         !isCompactGlb &&
         home &&
-        job.heroHouseCount < (constrained ? 24 : 76) &&
         shapeInfo.fillRatio >= 0.52 &&
         shapeInfo.fillRatio < 0.68 &&
         obbMin >= 6.5 &&
@@ -1919,7 +1926,6 @@ export class ChristmasMap {
         !church &&
         !isGiga &&
         !b.tesla &&
-        job.heroHouseCount < 82 &&
         shapeInfo.polyArea >= 360 &&
         shapeInfo.polyArea <= 1150 &&
         shapeInfo.fillRatio >= 0.55 &&
@@ -1942,12 +1948,23 @@ export class ChristmasMap {
         job.buildingTargets.push(target);
 
         if (isCompactGlb) {
+          const isRareWindmill = home && Math.floor(heroHash * 997) % 45 === 0;
           const useMidVilla =
+            !isRareWindmill &&
             this.houseMode === 'all_new' &&
             shapeInfo.polyArea >= 105 &&
             shapeInfo.polyArea <= 260 &&
             (Math.floor(heroHash * 100) % 5) < 2;
-          if (useMidVilla) {
+          if (isRareWindmill) {
+            const windmillFile = constrained
+              ? WINDMILL_GLB_FILES[0]
+              : WINDMILL_GLB_FILES[Math.floor(heroHash * 1009) % WINDMILL_GLB_FILES.length];
+            mountHouseGlbByFile(windmillFile, anchor, fitWidthM, fitDepthM, {
+              onMounted: (topH) => {
+                target.roofY = base + topH;
+              },
+            });
+          } else if (useMidVilla) {
             const midPool = constrained
               ? (['paronlunden.glb', 'granbacken.glb'] as const)
               : MID_VILLA_GLB_FILES;
@@ -2032,8 +2049,7 @@ export class ChristmasMap {
         !church &&
         !isGiga &&
         !b.tesla &&
-        (!constrained || b.centerX * b.centerX + b.centerZ * b.centerZ <= 145 * 145) &&
-        job.modularBuildingCount < (constrained ? 16 : 140) &&
+        (!constrained || Math.floor(heroHash * 100) % 2 === 0) &&
         b.footprint.length >= 3
       ) {
         const rawStories = THREE.MathUtils.clamp(

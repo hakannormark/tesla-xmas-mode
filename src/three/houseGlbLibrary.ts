@@ -4,7 +4,6 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { isConstrainedGpu } from '../core/deviceProfile';
 
 export const HOUSE_GLB_FILES = [
-  'saffranskvarnen.glb',
   'skepparstugan.glb',
   'urmakarvillan.glb',
   'lotshuset.glb',
@@ -13,13 +12,17 @@ export const HOUSE_GLB_FILES = [
   'julbokhandeln.glb',
   'midnattsvardshuset.glb',
   'mandelbageriet.glb',
-  'kanelkvarnen.glb',
   'frostorangeriet.glb',
   'mossglantan.glb',
   'stjarnvaktarens-torn.glb',
 ] as const;
 
 export const HOUSE_GLB_COUNT = HOUSE_GLB_FILES.length;
+
+export const WINDMILL_GLB_FILES = [
+  'saffranskvarnen.glb',
+  'kanelkvarnen.glb',
+] as const;
 
 export const IRREGULAR_VILLA_GLB_FILES = [
   'lingonflygeln.glb',
@@ -43,12 +46,12 @@ export const VINTERSTATION_GLB_FILE = 'vinterstation.glb';
 export const VINTERVAXTHUS_GLB_FILE = 'vintervaxthus.glb';
 
 export const TESLA_SAFE_HOUSE_GLB_FILES = [
-  'saffranskvarnen.glb',
   'skepparstugan.glb',
   'urmakarvillan.glb',
   'lotshuset.glb',
   'stjarnkikarstugan.glb',
   'kransvillan.glb',
+  'mandelbageriet.glb',
   'paronlunden.glb',
   'granbacken.glb',
 ] as const;
@@ -339,7 +342,19 @@ function loadHouseTemplateByFile(file: string): Promise<HouseTemplate | null> {
 export function preloadHouseGlbs(): void {
   if (preloaded) return;
   preloaded = true;
+  if (isConstrainedGpu()) {
+    for (const file of TESLA_SAFE_HOUSE_GLB_FILES) {
+      void loadHouseTemplateByFile(file);
+    }
+    for (const file of ['lingonflygeln.glb', 'tallbacken.glb'] as const) {
+      void loadHouseTemplateByFile(file);
+    }
+    return;
+  }
   for (const file of HOUSE_GLB_FILES) {
+    void loadHouseTemplateByFile(file);
+  }
+  for (const file of MID_VILLA_GLB_FILES) {
     void loadHouseTemplateByFile(file);
   }
 }

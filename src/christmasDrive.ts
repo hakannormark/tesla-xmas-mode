@@ -127,6 +127,8 @@ if (!stage) {
   let lastLaneRoadKey = '';
   let laneCandidateIdx = -1;
   let laneCandidateSec = 0;
+  let playerOvertakeLat = 0;
+  let playerOvertakeLiftY = 0;
   let liveState = live.getState();
   let lastFlightStateSec = performance.now() / 1000;
   let activeFlights: LiveFlight[] = [];
@@ -1149,13 +1151,29 @@ if (!stage) {
       }
       lastLaneRoadKey = roadKey;
 
-      const snapX = roadProj.centerX + roadProj.rightX * finalLat;
-      const snapZ = roadProj.centerZ + roadProj.rightZ * finalLat;
+      const overtake = hasActiveWorld && !trial
+        ? ambientTraffic.getPlayerOvertakePlan(avatar.position, heading, roadProj.road.widthM)
+        : { lateralShift: 0, liftY: 0 };
+      playerOvertakeLat = THREE.MathUtils.damp(playerOvertakeLat, overtake.lateralShift, 4.8, dt);
+      playerOvertakeLiftY = THREE.MathUtils.damp(
+        playerOvertakeLiftY,
+        sleigh.group.visible ? overtake.liftY : 0,
+        5.5,
+        dt
+      );
+      const roadSafeLat = Math.max(0.4, roadProj.road.widthM * 0.5 - 0.95);
+      const minPassBound = Math.min(-roadSafeLat, -(roadProj.road.widthM * 0.5 - 0.65));
+      const snapFinalLat = THREE.MathUtils.clamp(finalLat + playerOvertakeLat, minPassBound, roadSafeLat);
+
+      const snapX = roadProj.centerX + roadProj.rightX * snapFinalLat;
+      const snapZ = roadProj.centerZ + roadProj.rightZ * snapFinalLat;
       position = {
         x: THREE.MathUtils.lerp(rawPosition.x, snapX, roadSnapBlend),
         z: THREE.MathUtils.lerp(rawPosition.z, snapZ, roadSnapBlend),
       };
     } else {
+      playerOvertakeLat = THREE.MathUtils.damp(playerOvertakeLat, 0, 4.8, dt);
+      playerOvertakeLiftY = THREE.MathUtils.damp(playerOvertakeLiftY, 0, 5.5, dt);
       roadSnapBlend = THREE.MathUtils.damp(roadSnapBlend, 0, 4.2, dt);
       activeLaneIdx = -1;
       laneCandidateIdx = -1;
@@ -1215,7 +1233,7 @@ if (!stage) {
     if (flying) {
       hoverPhase += dt * (1.25 + 0.65 * lift);
       const cruiseAlt = THREE.MathUtils.smoothstep(flightSpeed, 8, 82);
-      const baseSleighY = 0.85 + 3.0 * cruiseAlt + Math.sin(hoverPhase) * (0.10 - 0.04 * lift);
+      const baseSleighY = 0.85 + 3.0 * cruiseAlt + Math.sin(hoverPhase) * (0.10 - 0.04 * lift) + playerOvertakeLiftY;
       sleigh.group.position.y = baseSleighY;
       const pitch = THREE.MathUtils.clamp((airspeed - flightSpeed) * 0.009, -0.075, 0.075);
       sleigh.group.rotation.x = THREE.MathUtils.damp(sleigh.group.rotation.x, pitch, 3.5, dt);

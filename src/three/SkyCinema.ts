@@ -347,7 +347,9 @@ export class SkyCinema {
   readonly group = new THREE.Group();
 
   private readonly video: HTMLVideoElement;
-  private readonly videoTex: THREE.VideoTexture;
+  private readonly frameCanvas: HTMLCanvasElement;
+  private readonly frameCtx: CanvasRenderingContext2D;
+  private readonly videoTex: THREE.CanvasTexture;
   private readonly screenMat: THREE.ShaderMaterial;
   private readonly veilMat: THREE.ShaderMaterial;
   private readonly veilMesh: THREE.Mesh;
@@ -367,6 +369,9 @@ export class SkyCinema {
   private cinemaHeading = 0;
   private offScreenSec = 0;
   private hasVideoFrame = false;
+  private lastDrawnVideoTime = -1;
+  private lastFrameDrawMs = 0;
+  private rvfcActive = false;
   private playToken = 0;
   private hasRequestedPlayback = false;
   private skyVisible = true;
@@ -433,7 +438,14 @@ export class SkyCinema {
       document.body.appendChild(this.video);
     }
 
-    this.videoTex = new THREE.VideoTexture(this.video);
+    this.frameCanvas = document.createElement('canvas');
+    this.frameCanvas.width = 640;
+    this.frameCanvas.height = 360;
+    this.frameCtx = this.frameCanvas.getContext('2d')!;
+    this.frameCtx.fillStyle = '#081224';
+    this.frameCtx.fillRect(0, 0, 640, 360);
+
+    this.videoTex = new THREE.CanvasTexture(this.frameCanvas);
     this.videoTex.colorSpace = THREE.SRGBColorSpace;
     this.videoTex.minFilter = THREE.LinearFilter;
     this.videoTex.magFilter = THREE.LinearFilter;
@@ -500,29 +512,18 @@ export class SkyCinema {
     this.screenMesh.frustumCulled = false;
 
     const markVideoReady = () => {
-      if (this.hasDecodedVideoFrame()) {
-        this.hasVideoFrame = true;
-        this.videoTex.needsUpdate = true;
-        this.screenMat.uniforms.uHasVideo.value = 1;
-      }
+      this.blitVideoFrame(false);
     };
     this.video.addEventListener('loadedmetadata', markVideoReady);
-    this.video.addEventListener('loadeddata', markVideoReady);
-    this.video.addEventListener('canplay', markVideoReady);
-    this.video.addEventListener('playing', markVideoReady);
+    this.video.addEventListener('loadeddata', () => this.blitVideoFrame(true));
+    this.video.addEventListener('canplay', () => this.blitVideoFrame(true));
+    this.video.addEventListener('playing', () => {
+      this.armVideoFrameCallback();
+      this.blitVideoFrame(true);
+    });
     this.video.addEventListener('timeupdate', markVideoReady);
-    this.video.addEventListener('resize', markVideoReady);
-    if ('requestVideoFrameCallback' in this.video) {
-      const onVideoFrame = () => {
-        markVideoReady();
-        (this.video as HTMLVideoElement & {
-          requestVideoFrameCallback: (cb: () => void) => number;
-        }).requestVideoFrameCallback(onVideoFrame);
-      };
-      (this.video as HTMLVideoElement & {
-        requestVideoFrameCallback: (cb: () => void) => number;
-      }).requestVideoFrameCallback(onVideoFrame);
-    }
+    this.video.addEventListener('resize', () => this.blitVideoFrame(true));
+    this.armVideoFrameCallback();
     this.video.addEventListener('error', () => {
       this.hasVideoFrame = false;
       this.screenMat.uniforms.uHasVideo.value = 0;
@@ -690,6 +691,55 @@ export class SkyCinema {
     return this.video.readyState >= 2 && this.video.videoWidth > 0 && this.video.videoHeight > 0;
   }
 
+  private armVideoFrameCallback(): void {
+    if (this.rvfcActive || !('requestVideoFrameCallback' in this.video)) return;
+    this.rvfcActive = true;
+    (this.video as HTMLVideoElement & {
+      requestVideoFrameCallback: (cb: () => void) => number;
+    }).requestVideoFrameCallback(() => {
+      this.rvfcActive = false;
+      this.blitVideoFrame(true);
+      if (!this.video.paused && !this.video.ended && this.isActive()) {
+        this.armVideoFrameCallback();
+      }
+    });
+  }
+
+  private blitVideoFrame(force = false): boolean {
+    if (!this.hasDecodedVideoFrame()) return false;
+    const now = performance.now();
+    const curTime = this.video.currentTime;
+    if (!force && this.hasVideoFrame) {
+      if (curTime === this.lastDrawnVideoTime && now - this.lastFrameDrawMs < 120) return true;
+      if (now - this.lastFrameDrawMs < 30) return true;
+    }
+
+    const cw = this.frameCanvas.width;
+    const ch = this.frameCanvas.height;
+    const vw = this.video.videoWidth;
+    const vh = this.video.videoHeight;
+    try {
+      if (vw < vh) {
+        this.frameCtx.fillStyle = '#081224';
+        this.frameCtx.fillRect(0, 0, cw, ch);
+        const drawH = ch;
+        const drawW = Math.round((vw / vh) * drawH);
+        this.frameCtx.drawImage(this.video, (cw - drawW) * 0.5, 0, drawW, drawH);
+      } else {
+        this.frameCtx.drawImage(this.video, 0, 0, cw, ch);
+      }
+    } catch {
+      return false;
+    }
+
+    this.lastDrawnVideoTime = curTime;
+    this.lastFrameDrawMs = now;
+    this.hasVideoFrame = true;
+    this.videoTex.needsUpdate = true;
+    this.screenMat.uniforms.uHasVideo.value = 1;
+    return true;
+  }
+
   async playClipObject(
     clip: SkyCinemaClip,
     index: number,
@@ -707,6 +757,8 @@ export class SkyCinema {
     this.state = 'entering';
     this.group.visible = this.skyVisible;
     this.hasVideoFrame = false;
+    this.lastDrawnVideoTime = -1;
+    this.rvfcActive = false;
     this.screenMat.uniforms.uHasVideo.value = 0;
     this.drawCaption(clip, this.activeIndex, this.currentTotal);
 
@@ -723,11 +775,8 @@ export class SkyCinema {
     try {
       await this.video.play();
       if (token !== this.playToken) return;
-      if (this.hasDecodedVideoFrame()) {
-        this.hasVideoFrame = true;
-        this.videoTex.needsUpdate = true;
-        this.screenMat.uniforms.uHasVideo.value = 1;
-      }
+      this.armVideoFrameCallback();
+      this.blitVideoFrame(true);
     } catch {
       if (token !== this.playToken) return;
       if (opts?.allowMutedFallback) {
@@ -735,11 +784,8 @@ export class SkyCinema {
         try {
           await this.video.play();
           if (token !== this.playToken) return;
-          if (this.hasDecodedVideoFrame()) {
-            this.hasVideoFrame = true;
-            this.videoTex.needsUpdate = true;
-            this.screenMat.uniforms.uHasVideo.value = 1;
-          }
+          this.armVideoFrameCallback();
+          this.blitVideoFrame(true);
         } catch {
           // Keep visual frame ready or stay softly visible if blocked
         }
@@ -787,7 +833,7 @@ export class SkyCinema {
     }
   }
 
-  getVideoTexture(): THREE.VideoTexture {
+  getVideoTexture(): THREE.Texture {
     return this.videoTex;
   }
 
@@ -909,7 +955,7 @@ export class SkyCinema {
     const targetSpec = getModeSpec(this.mode);
 
     if (!this.hasPlaced) {
-      this.cinemaHeading = placementHeading;
+      this.cinemaHeading = relocateTarget;
       this.hasPlaced = true;
       this.offScreenSec = 0;
       this.snapToModeSpec(targetSpec);
@@ -928,19 +974,15 @@ export class SkyCinema {
     const themeMode = theme === 'cyber2099' ? 2.0 : theme === 'nordic' ? 1.0 : 0.0;
     const smoothReveal = THREE.MathUtils.smoothstep(this.reveal, 0, 1);
 
-    const frameReady = this.hasDecodedVideoFrame();
-    if (frameReady) {
-      this.hasVideoFrame = true;
-      if (!this.video.paused && !this.video.ended) {
-        this.videoTex.needsUpdate = true;
-      }
+    if (this.hasDecodedVideoFrame() && (!this.video.paused || !this.hasVideoFrame)) {
+      this.blitVideoFrame(false);
     }
 
     this.screenMat.uniforms.uTime.value = time;
     this.screenMat.uniforms.uReveal.value = smoothReveal;
     this.screenMat.uniforms.uDaylight.value = daylightFactor;
     this.screenMat.uniforms.uThemeMode.value = themeMode;
-    this.screenMat.uniforms.uHasVideo.value = frameReady || this.hasVideoFrame ? 1 : 0;
+    this.screenMat.uniforms.uHasVideo.value = this.hasVideoFrame ? 1 : 0;
     this.screenMat.uniforms.uRadius.value = this.curRadius;
     this.screenMat.uniforms.uElevation.value = this.curElevation + driftEl;
     this.screenMat.uniforms.uAzimuth.value = this.curAzimuth;
