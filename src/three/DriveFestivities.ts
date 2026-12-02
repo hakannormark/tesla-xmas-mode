@@ -1759,7 +1759,7 @@ export class DriveFestivities {
   }
 
   getSkyCinemaIntensity(): number {
-    return this.cinemaSurface === 'giga' ? 0 : this.skyCinema.getIntensity();
+    return this.skyCinema.isSkyVisible() ? this.skyCinema.getIntensity() : 0;
   }
 
   getSkyCinemaSurface(): SkyCinemaSurface {
@@ -2195,7 +2195,8 @@ export class DriveFestivities {
       halfLength: number;
       halfWidth: number;
       speed: number;
-    }> = []
+    }> = [],
+    cameraYaw = heading
   ): EnvironmentState {
     this.time = time;
     this.lastHeading = heading;
@@ -2342,8 +2343,7 @@ export class DriveFestivities {
     }
 
     this.skyCinema.setVolume(Math.max(0.75, this.audio.getVolume()));
-    this.skyCinema.setSkyVisible(this.cinemaSurface !== 'giga');
-    this.skyCinema.update(dt, time, center, heading, env.daylightFactor, env.theme, cinemaPlacementHeading);
+    this.skyCinema.update(dt, time, center, heading, env.daylightFactor, env.theme, cinemaPlacementHeading, cameraYaw);
     const cinemaReveal = this.skyCinema.getIntensity();
     if (this.cinemaSurface !== 'sky' && cinemaReveal > 0.001) {
       this.gigaCinema.update(
@@ -2359,6 +2359,11 @@ export class DriveFestivities {
     } else {
       this.gigaCinema.group.visible = false;
     }
+    const wantSkyCinema =
+      this.cinemaSurface !== 'giga' ||
+      !this.gigaCinema.group.visible ||
+      this.gigaCinema.getVisibleCount() === 0;
+    this.skyCinema.setSkyVisible(wantSkyCinema);
     this.audio.setSpeechDucking(this.skyCinema.isActive() && !this.skyCinema.isMuted());
     this.launchText = live.spaceXLive ? `🚀 ${live.nextSpaceXName} · ${live.nextSpaceXCountdown}` : '';
 

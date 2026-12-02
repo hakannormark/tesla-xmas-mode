@@ -1,9 +1,11 @@
+import { isTeslaBrowser } from './deviceProfile';
+
 export type AnalyticsDeviceType = 'tesla' | 'ios' | 'android' | 'desktop';
 
 function detectDeviceType(): AnalyticsDeviceType {
   if (typeof navigator === 'undefined') return 'desktop';
+  if (isTeslaBrowser()) return 'tesla';
   const ua = navigator.userAgent || '';
-  if (/tesla|qtcarbrowser/i.test(ua)) return 'tesla';
   if (/iphone|ipad|ipod/i.test(ua)) return 'ios';
   if (/android/i.test(ua)) return 'android';
   return 'desktop';

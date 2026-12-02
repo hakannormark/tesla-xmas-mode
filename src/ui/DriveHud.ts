@@ -9,7 +9,7 @@ import type {
 } from '../core/environment';
 import type { ElonEventType } from '../core/i18n';
 import { fetchLikeCount, sendLike, trackEvent } from '../core/analytics';
-import { isTeslaBrowser } from '../core/deviceProfile';
+import { isMobilePhone, isTeslaBrowser } from '../core/deviceProfile';
 import { i18n, type Locale } from '../core/i18n';
 import type { TelemetryFrame } from '../core/telemetry';
 import { units, type TempPreference, type UnitPreference } from '../core/units';
@@ -36,6 +36,7 @@ export type CameraMode = 'chase' | 'map' | 'cinematic';
 export type VehicleKind = 'sleigh' | 'semi' | 'cybertruck' | 'cybercab' | 'starman';
 
 const LAUNCH_SEEN_KEY = 'christmas-elonverse-launch-seen';
+const AUTO_GPS_STORAGE_KEY = 'christmas-elonverse-auto-gps';
 const LIKED_STORAGE_KEY = 'christmas-elonverse-liked';
 
 const ICON_ELONVERSE =
@@ -530,6 +531,23 @@ export class DriveHud {
     this.likeCountEl = q('[data-like-count]');
     this.demoModal = new DemoRouteModal(this.root, route => this.callbacks.onStartDemoRoute(route));
     let launchSeen = isTeslaBrowser();
+    if (!launchSeen && typeof window !== 'undefined') {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('gps') === '1' || params.get('demo') === '1') {
+          launchSeen = true;
+        }
+      } catch {
+        // Ignore URL parsing errors
+      }
+    }
+    if (!launchSeen && !isMobilePhone()) {
+      try {
+        launchSeen = localStorage.getItem(AUTO_GPS_STORAGE_KEY) === '1';
+      } catch {
+        launchSeen = false;
+      }
+    }
     if (!launchSeen) {
       try {
         launchSeen = sessionStorage.getItem(LAUNCH_SEEN_KEY) === '1';
@@ -583,17 +601,22 @@ export class DriveHud {
       this.callbacks.onQuickStartDemo();
     };
     q('[data-launch-gps]').onclick = () => {
+      this.rememberAutoGps();
       this.dismissLaunchOverlay();
       this.callbacks.onQuickStartGps();
     };
     this.launchOverlayEl.onclick = (e) => {
       if (e.target === this.launchOverlayEl) {
+        this.rememberAutoGps();
         this.dismissLaunchOverlay();
         this.callbacks.onQuickStartGps();
       }
     };
     this.cinemaBtn.onclick = () => {
       this.festivities.toggleSkyCinema();
+      if (this.festivities.skyCinema.isActive() && this.currentCameraMode === 'map') {
+        this.callbacks.onSelectCamera('chase');
+      }
       this.syncCinemaUi();
     };
     this.cinemaUnmuteBtn.onclick = () => {
@@ -831,6 +854,9 @@ export class DriveHud {
 
     q('[data-cinema-drawer]').onclick = () => {
       this.festivities.toggleSkyCinema();
+      if (this.festivities.skyCinema.isActive() && this.currentCameraMode === 'map') {
+        this.callbacks.onSelectCamera('chase');
+      }
       this.syncCinemaUi();
       this.syncSettings();
       this.setDrawerOpen(false);
@@ -1300,6 +1326,19 @@ export class DriveHud {
       card.classList.toggle('is-affordable', !unlocked && affordable);
       card.classList.toggle('is-locked-cost', !unlocked && !affordable);
       if (badge.textContent !== status.label) badge.textContent = status.label;
+    }
+  }
+
+  isLaunchOverlayVisible(): boolean {
+    return !this.launchOverlayEl.hidden;
+  }
+
+  rememberAutoGps(): void {
+    if (isMobilePhone()) return;
+    try {
+      localStorage.setItem(AUTO_GPS_STORAGE_KEY, '1');
+    } catch {
+      // Ignore storage errors in restricted contexts
     }
   }
 

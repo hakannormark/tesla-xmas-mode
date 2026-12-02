@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { initAnalytics, trackEvent } from './core/analytics';
 import { RouteDemoDrive } from './core/demoRoutes';
-import { isConstrainedGpu } from './core/deviceProfile';
+import { isConstrainedGpu, isMobilePhone } from './core/deviceProfile';
 import { LiveElevationManager } from './core/liveElevation';
 import { LiveWorldDataManager, type LiveFlight } from './core/liveWorldData';
 import { LocalDemoDrive } from './core/localDemo';
@@ -940,6 +940,11 @@ if (!stage) {
         ? stepDemoFrame(gpsFrame, dt)
         : gpsFrame;
 
+    if (gpsFix && !anyDemo && !trial && frame.speedKmh >= 3 && !isMobilePhone() && hud.isLaunchOverlayVisible()) {
+      hud.rememberAutoGps();
+      hud.dismissLaunchOverlay();
+    }
+
     if (trial) {
       units.setGeoLocation(frame.latitude, frame.longitude, 'de');
     } else if (demo) {
@@ -1182,6 +1187,7 @@ if (!stage) {
       avatar.rotation.x = THREE.MathUtils.lerp(avatar.rotation.x, 0, Math.min(1, dt * 6));
     }
 
+    const currentViewHeading = Math.atan2(orbit.target.x - camera.position.x, camera.position.z - orbit.target.z);
     const env = festivities.update(
       dt,
       time,
@@ -1193,7 +1199,8 @@ if (!stage) {
       liveState,
       hasActiveWorld,
       activeElevation,
-      ambientTraffic.getMovingObstacles()
+      ambientTraffic.getMovingObstacles(),
+      currentViewHeading
     );
 
     const beat = festivities.getBeatEnergy();

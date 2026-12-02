@@ -420,14 +420,15 @@ export class SkyCinema {
     this.video.loop = false;
     this.video.muted = false;
     this.video.volume = 0.9;
+    // Keep video element tiny yet unoccluded above the WebGL canvas so Chromium/Tesla never suspends video frame decoding
     this.video.style.position = 'fixed';
-    this.video.style.left = '0';
-    this.video.style.top = '0';
-    this.video.style.width = '1px';
-    this.video.style.height = '1px';
-    this.video.style.opacity = '0.001';
+    this.video.style.right = '0';
+    this.video.style.bottom = '0';
+    this.video.style.width = '16px';
+    this.video.style.height = '9px';
+    this.video.style.opacity = '0.015';
     this.video.style.pointerEvents = 'none';
-    this.video.style.zIndex = '-1';
+    this.video.style.zIndex = '1';
     if (typeof document !== 'undefined' && document.body) {
       document.body.appendChild(this.video);
     }
@@ -505,10 +506,30 @@ export class SkyCinema {
         this.screenMat.uniforms.uHasVideo.value = 1;
       }
     };
+    this.video.addEventListener('loadedmetadata', markVideoReady);
     this.video.addEventListener('loadeddata', markVideoReady);
     this.video.addEventListener('canplay', markVideoReady);
     this.video.addEventListener('playing', markVideoReady);
     this.video.addEventListener('timeupdate', markVideoReady);
+    this.video.addEventListener('resize', markVideoReady);
+    if ('requestVideoFrameCallback' in this.video) {
+      const onVideoFrame = () => {
+        markVideoReady();
+        (this.video as HTMLVideoElement & {
+          requestVideoFrameCallback: (cb: () => void) => number;
+        }).requestVideoFrameCallback(onVideoFrame);
+      };
+      (this.video as HTMLVideoElement & {
+        requestVideoFrameCallback: (cb: () => void) => number;
+      }).requestVideoFrameCallback(onVideoFrame);
+    }
+    this.video.addEventListener('error', () => {
+      this.hasVideoFrame = false;
+      this.screenMat.uniforms.uHasVideo.value = 0;
+      if (this.state === 'entering' || this.state === 'playing' || this.state === 'relocating') {
+        this.state = 'exiting';
+      }
+    });
     this.video.addEventListener('ended', () => {
       if (this.state === 'entering' || this.state === 'playing' || this.state === 'relocating') {
         this.state = 'exiting';
@@ -696,7 +717,6 @@ export class SkyCinema {
     const url = resolveSkyCinemaUrl(clip.file);
     this.video.pause();
     this.video.src = url;
-    this.video.currentTime = 0;
     this.video.muted = Boolean(opts?.forceMuted);
     this.video.load();
 
@@ -752,6 +772,10 @@ export class SkyCinema {
 
   getIntensity(): number {
     return this.reveal;
+  }
+
+  isSkyVisible(): boolean {
+    return this.skyVisible;
   }
 
   setSkyVisible(visible: boolean): void {
@@ -810,8 +834,15 @@ export class SkyCinema {
     heading: number,
     daylightFactor: number,
     theme: HolidayThemeId,
-    placementHeading = heading
+    placementHeading = heading,
+    cameraYaw = heading
   ): void {
+    const camTrackDelta = Math.atan2(
+      Math.sin(placementHeading - cameraYaw),
+      Math.cos(placementHeading - cameraYaw)
+    );
+    const relocateTarget = Math.abs(camTrackDelta) <= 0.55 ? placementHeading : cameraYaw;
+
     if (this.state === 'entering') {
       this.reveal = Math.min(1, this.reveal + dt / 1.15);
       if (this.reveal >= 1) this.state = 'playing';
@@ -819,27 +850,35 @@ export class SkyCinema {
       this.reveal = 1;
       if (this.skyVisible && this.hasPlaced) {
         const viewDelta = Math.atan2(
-          Math.sin(heading - (this.cinemaHeading + this.curAzimuth)),
-          Math.cos(heading - (this.cinemaHeading + this.curAzimuth))
+          Math.sin(cameraYaw - (this.cinemaHeading + this.curAzimuth)),
+          Math.cos(cameraYaw - (this.cinemaHeading + this.curAzimuth))
         );
-        if (Math.abs(viewDelta) > 1.28) {
+        if (Math.abs(viewDelta) > 0.62) {
           this.offScreenSec += dt;
           const remaining =
             Number.isFinite(this.video.duration) && this.video.duration > 0
               ? this.video.duration - this.video.currentTime
               : 10;
-          if (this.offScreenSec >= 1.4 && remaining > 3.0 && !this.video.ended) {
+          if (this.offScreenSec >= 0.85 && remaining > 1.5 && !this.video.ended) {
             this.state = 'relocating';
           }
         } else {
           this.offScreenSec = Math.max(0, this.offScreenSec - dt * 2.0);
+          // Gently track gradual road curves when aligned with the viewer so the screen stays centered ahead
+          if (Math.abs(camTrackDelta) <= 0.45) {
+            const trackDelta = Math.atan2(
+              Math.sin(placementHeading - this.cinemaHeading),
+              Math.cos(placementHeading - this.cinemaHeading)
+            );
+            this.cinemaHeading += trackDelta * (1 - Math.exp(-0.75 * dt));
+          }
         }
       }
     } else if (this.state === 'relocating') {
       this.reveal = Math.max(0, this.reveal - dt / 0.55);
       if (this.reveal <= 0.001) {
         this.reveal = 0;
-        this.cinemaHeading = placementHeading;
+        this.cinemaHeading = relocateTarget;
         this.offScreenSec = 0;
         this.state = 'entering';
       }
