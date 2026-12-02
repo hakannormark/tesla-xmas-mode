@@ -84,8 +84,8 @@ def box(name,loc,dimensions,mat,r=.035):
     return ob
 
 
-def oval(name,loc,scale,mat):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=28,ring_count=14,location=loc)
+def oval(name,loc,scale,mat,segments=28,rings=14):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=segments,ring_count=rings,location=loc)
     ob=bpy.context.object;ob.name=name;ob.scale=scale;ob.data.materials.append(mat)
     for f in ob.data.polygons:f.use_smooth=True
     return ob
@@ -246,13 +246,16 @@ def cybertruck():
     wheels([-1.77,1.72],.465,.28,.966,graphite,'truck')
 
 
-def roadster_white():
+def roadster_white(refined=False):
     # The shoulders crest above the centre of the bonnet and flare again over the rear axle.
     # Stations run nose to tail: longitudinal position, half-width, shoulder and deck height.
     stations=[(-2.32,.68,.49,.48),(-2.21,.86,.54,.52),(-1.92,.94,.65,.56),
               (-1.47,1.008,.78,.62),(-1.12,.98,.79,.68),(-.74,.94,.73,.72),
               (.05,.92,.72,.72),(.67,.96,.78,.73),(1.32,1.04,.89,.76),
               (1.76,1.01,.86,.78),(2.07,.945,.81,.76),(2.24,.86,.775,.74)]
+    if refined:
+        stations.extend([(-1.69,.99,.788,.584),(1.54,1.04,.91,.765)])
+        stations.sort()
     verts=[]
     for y,w,shoulder,deck in stations:
         half=[(0,.18),(.84*w,.18),(.96*w,.28),(w,shoulder-.105),
@@ -281,7 +284,7 @@ def roadster_white():
         cut('Vit taksarg',[(side*.74,-.92,.743),(side*.65,-.66,.91),
             (side*.62,-.36,1.04),(side*.59,-.09,1.117),(side*.57,.36,1.128),
             (side*.59,.73,1.07),(side*.615,1.15,.924),(side*.64,1.49,.807)],.027,pearl)
-        oval('Kameraspegel',(side*.93,-.50,.833),(.105,.077,.034),graphite)
+        oval('Kameraspegel',(side*.93,-.50,.833),(.105,.077,.034),graphite,18 if refined else 28,9 if refined else 14)
     box('Diffusor',(0,2.218,.286),(1.43,.074,.18),graphite,.055)
     belt('Bakre ljusbåge',2.245,.77,.687,tail)
     wheels([-1.42,1.40],.354,.228,.93,graphite,'turbine')

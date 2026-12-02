@@ -49,12 +49,26 @@ def face(name,vertices,faces,mat):
     data.materials.append(bpy.data.materials[mat])
 
 
-def roof_skin(label,ring,zfun):
+def roof_skin(label,ring,zfun,drifts=False):
     outline=[(*p,zfun(p)) for p in ring]
     n=len(ring)
     verts=outline+[(x,y,h+.15) for x,y,h in outline]
     face(label,verts,[tuple(reversed(range(n)))]+[(i,(i+1)%n,n+(i+1)%n,n+i) for i in range(n)],'WoodTrim')
-    face('Snötäcke',verts[n:],[tuple(range(n))],'Snow')
+    if drifts:
+        lip=[]
+        for i,p in enumerate(ring):
+            edge=ring[(i+1)%n]-p
+            out=Vector((edge.y,-edge.x)).normalized()
+            for fraction,overhang,drop in [(0,.028,.02),(.34,.064,.067),(.69,.038,.034)]:
+                q=p+edge*fraction
+                lip.append((*(q+out*overhang),zfun(q)+.15-drop))
+        faces=[]
+        for i in range(n):
+            j=(i+1)%n
+            faces.append((i,n+3*i,n+3*i+1,n+3*i+2,n+3*j,j))
+        face('Snötäcke',verts[n:]+lip,[tuple(range(n))]+faces,'Snow')
+    else:
+        face('Snötäcke',verts[n:],[tuple(range(n))],'Snow')
 
 
 def residential_wall(cache,style,a,b,h,door=False,balcony=False):
@@ -71,7 +85,7 @@ def residential_wall(cache,style,a,b,h,door=False,balcony=False):
         place(cache,style,name,p,h,angle,width/(2 if name.endswith('2m') else 4))
 
 
-def build(spec):
+def build(spec,refined=False,exporter=export_building):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     name,style=spec['name'],spec['style']
     x0,x1,y0,y1=spec['main']
@@ -94,7 +108,12 @@ def build(spec):
     wing_eaves=offset(wing,-.28)
     for p in wing_eaves:p.y=min(p.y,y0+.018)
     depth=y0-min(p.y for p in wing)
-    roof_skin('Flygeltak',wing_eaves,lambda p:3.25+.39*(p.y-y0+depth)/depth)
+    def wing_height(p):return 3.25+.39*(p.y-y0+depth)/depth
+    if refined:
+        # Keep the timber fascia straight. Use saved attic-window triangles for the snow lip.
+        roof_skin('Flygeltak',wing_eaves,wing_height,drifts=True)
+    else:
+        roof_skin('Flygeltak',wing_eaves,wing_height)
     axis=0 if spec['ridge']=='y' else 1
     other=1-axis
     lo,hi=(x0,x1) if axis==0 else (y0,y1)
@@ -117,11 +136,12 @@ def build(spec):
         # Timber mouldings express the roof pitch on both solid gables.
         outer=end+(-.032 if i==0 else .032)
         # Attic oculus and a deep timber reveal facing the street and garden.
+        segments=12 if refined else 32
         for radius,depth,mat in [(.51,.065,'WoodTrim'),(.395,.075,'WindowGlow')]:
-            ring=[(*coord(center+radius*math.cos(j*math.tau/32),
+            ring=[(*coord(center+radius*math.cos(j*math.tau/segments),
                           end+(-depth if i==0 else depth)),
-                   6.40+rise*.42+radius*math.sin(j*math.tau/32)) for j in range(32)]
-            face('Gavelöga',ring,[tuple(range(32))],mat)
+                   6.40+rise*.42+radius*math.sin(j*math.tau/segments)) for j in range(segments)]
+            face('Gavelöga',ring,[tuple(range(segments))],mat)
         mullion=end+(-.084 if i==0 else .084)
         z=6.40+rise*.42
         for w,h in [(.038,.389),(.389,.034)]:
@@ -135,7 +155,8 @@ def build(spec):
     place(cache,style,'chimney',p,height(p)-.36)
     p=coord(center-(hi-lo)*.27,(ends[0]+ends[1])*.5)
     place(cache,style,'dormer',p,height(p)-.45,-math.pi/2 if axis==0 else 0)
-    export_building(name)
+    exporter(name)
+    if refined:return
     render_preview(name,base,6.40,spec['camera'])
 
 

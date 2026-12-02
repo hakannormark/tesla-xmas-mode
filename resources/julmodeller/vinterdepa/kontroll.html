@@ -1,0 +1,90 @@
+<!doctype html><meta charset="utf-8"><title>Vinterdepån – modellkontroll</title>
+<style>body{margin:0;background:#c1cbd9;font:16px sans-serif}canvas{display:block}button,pre{margin:8px}pre{white-space:pre-wrap}</style>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+<button id="run">Jämför modellerna</button><pre id="status"></pre>
+<script type="module">
+import * as T from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+
+const renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+renderer.setSize(640,360);
+renderer.toneMapping=T.ACESFilmicToneMapping;
+document.body.prepend(renderer.domElement);
+const scene=new T.Scene(),camera=new T.PerspectiveCamera(33,640/360,.1,180);
+scene.background=new T.Color(0xc0cedc);
+const room=new RoomEnvironment();
+const pmrem=new T.PMREMGenerator(renderer);
+scene.environment=pmrem.fromScene(room,.04).texture;room.dispose();pmrem.dispose();
+const sun=new T.DirectionalLight(0xffefd9,2.4);sun.position.set(4,8,7);scene.add(sun);
+scene.add(new T.HemisphereLight(0xe4efff,0x646b76,1));
+const floor=new T.Mesh(new T.PlaneGeometry(200,200),new T.MeshStandardMaterial({color:0x9dabbd,roughness:.86}));
+floor.rotation.x=-Math.PI/2;floor.position.y=-.018;scene.add(floor);
+const assets=[
+ ['paronlunden','../vinterkit/byggnader/paronlunden'],['paronlunden-skuggad','modeller/paronlunden-skuggad'],
+ ['roadster','../omloppsbanan/modeller/tesla-roadster-vit'],['roadster-vit-skuggad','modeller/roadster-vit-skuggad'],
+ ['cybertruck','../omloppsbanan/modeller/tesla-cybertruck'],['cybertruck-satinstal','modeller/cybertruck-satinstal'],
+ ...['vinterstation','vintervaxthus','model-x-service'].map(n=>[n,'modeller/'+n])
+];
+const models=new Map();
+const loader=new GLTFLoader();
+const gl=renderer.getContext();
+const pixel=new Uint8Array(4);
+const diagnostic=gl.getExtension('WEBGL_debug_renderer_info');
+const results={renderer:diagnostic?gl.getParameter(diagnostic.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER),
+               three:T.REVISION,viewport:[640,360],assets:{}};
+const frames={};
+async function run(){
+ const bounds=new Map();
+ for(const [name,path] of assets){
+  const model=models.get(name) ?? (await loader.loadAsync(path+'.glb')).scene;
+  models.set(name,model);
+  const box=new T.Box3().setFromObject(model);bounds.set(name,box);
+  results.assets[name]={samples:[],metres:box.getSize(new T.Vector3()).toArray().map(n=>+n.toFixed(2))};
+ }
+ function select(index){
+  const name=assets[index][0];
+  for(const m of models.values())m.removeFromParent();
+  scene.add(models.get(name));
+  const box=bounds.get(assets[index<6?index-index%2:index][0]);
+  const size=box.getSize(new T.Vector3()),center=box.getCenter(new T.Vector3());
+  const span=Math.max(size.x,size.z,size.y);
+  const direction=new T.Vector3(.70,0,1.05).normalize();
+  const dist=Math.max(size.y*2.15,span*1.52);
+  camera.position.copy(center).addScaledVector(direction,dist);camera.position.y=1.65;
+  camera.lookAt(center);camera.updateMatrixWorld();
+  return name;
+ }
+ function draw(){
+  renderer.render(scene,camera);
+  // Synchronous readback waits for the rendered frame in this isolated test.
+  gl.readPixels(320,180,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+ }
+ for(let i=0;i<assets.length;i++){
+  const name=select(i);floor.visible=true;draw();
+  frames[name]=renderer.domElement.toDataURL('image/jpeg',.92);
+  floor.visible=false;draw();
+  Object.assign(results.assets[name],{drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles});
+ }
+ for(const [a,b] of [[0,1],[2,3],[4,5]]){
+  for(const i of [a,b,b,a,a,b,b,a]){
+   const name=select(i);
+   for(let j=0;j<3;j++)draw();
+   for(let j=0;j<8;j++){
+    const start=performance.now();draw();
+    results.assets[name].samples.push(+(performance.now()-start).toFixed(2));
+   }
+   await new Promise(resolve=>setTimeout(resolve,0));
+  }
+ }
+ for(const item of Object.values(results.assets)){
+  const s=item.samples.slice().sort((a,b)=>a-b);
+  if(s.length){item.medianMs=(s[15]+s[16])/2;item.p90Ms=s[28]}
+ }
+ select(1);floor.visible=true;draw();return {results,frames};
+}
+window.measure=run;
+document.querySelector('#run').onclick=async()=>{document.querySelector('#run').disabled=true;try{
+ document.querySelector('#status').textContent=JSON.stringify((await run()).results,null,2);
+}finally{document.querySelector('#run').disabled=false}};
+</script>
