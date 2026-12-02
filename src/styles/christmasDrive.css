@@ -87,14 +87,12 @@ button:focus-visible, select:focus-visible, a:focus-visible, input:focus-visible
   box-shadow: 0 0 18px rgba(84, 242, 198, 0.38);
 }
 .cinema-bar {
-  position: fixed;
-  left: 1rem;
-  bottom: 5.85rem;
-  z-index: 3;
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 0.44rem;
-  width: min(26.5rem, calc(100vw - 2rem));
+  width: clamp(18.5rem, 34vw, 25.5rem);
+  max-width: calc(100vw - 2rem);
   padding: 0.5rem 0.68rem;
   border-radius: 15px;
   border: 1px solid rgba(108, 244, 204, 0.42);
@@ -270,6 +268,16 @@ button:focus-visible, select:focus-visible, a:focus-visible, input:focus-visible
   align-items: flex-end;
   justify-content: space-between;
   gap: 0.75rem;
+  pointer-events: none;
+}
+.drive-left-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.52rem;
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
   pointer-events: none;
 }
 .drive-instruments {
@@ -1234,14 +1242,7 @@ button:focus-visible, select:focus-visible, a:focus-visible, input:focus-visible
 .launch-creator a:hover {
   text-decoration: underline;
 }
-.drawer-share-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.45rem;
-  margin-top: 0.45rem;
-}
-.drawer-share-row .classic-link,
-.drawer-share-row .share-x-btn {
+.drawer-row-2 .share-x-btn {
   margin: 0;
 }
 .share-x-btn {
@@ -1310,12 +1311,10 @@ button:focus-visible, select:focus-visible, a:focus-visible, input:focus-visible
   .demo-preset-grid { grid-template-columns: 1fr; }
   .drive-header { inset: 0.55rem 0.55rem auto; }
   .drive-actions { flex-wrap: wrap; justify-content: flex-end; gap: 0.3rem; }
+  .drive-left-stack { gap: 0.42rem; }
   .cinema-bar {
-    top: auto;
-    left: 0.55rem;
-    right: 0.55rem;
-    bottom: 9.8rem;
-    width: auto;
+    width: calc(100vw - 1.1rem);
+    max-width: calc(100vw - 1.1rem);
   }
   .glass-pill { padding: 0.36rem 0.56rem; font-size: 0.8rem; min-height: 38px; }
   .street-board { left: 0.55rem; top: 3.45rem; max-width: calc(100vw - 1.1rem); padding: 0.5rem 0.72rem; }
@@ -1331,6 +1330,14 @@ button:focus-visible, select:focus-visible, a:focus-visible, input:focus-visible
   .terrain-trial, .demo-pill { top: auto; right: 0.55rem; bottom: 9.0rem; width: min(14.5rem, 64vw); padding: 0.48rem 0.65rem; }
   #app:has(.terrain-trial:not([hidden])) .drive-timeline,
   #app:has(.demo-pill:not([hidden])) .drive-timeline { bottom: 16.2rem; }
+  #app:has(.cinema-bar:not([hidden])) .terrain-trial,
+  #app:has(.cinema-bar:not([hidden])) .demo-pill { bottom: 13.6rem; }
+  #app:has(.cinema-bar:not([hidden])) .drive-timeline { bottom: 14.2rem; }
+  #app:has(.cinema-bar:not([hidden])):has(.terrain-trial:not([hidden])) .drive-timeline,
+  #app:has(.cinema-bar:not([hidden])):has(.demo-pill:not([hidden])) .drive-timeline { bottom: 19.6rem; }
+  #app:has(.cinema-bar:not([hidden])[data-expanded="true"]) .terrain-trial,
+  #app:has(.cinema-bar:not([hidden])[data-expanded="true"]) .demo-pill { bottom: 18.6rem; }
+  #app:has(.cinema-bar:not([hidden])[data-expanded="true"]) .drive-timeline { display: none !important; }
 }
 @media (max-width: 480px) {
   .street-board { top: 5.8rem; }

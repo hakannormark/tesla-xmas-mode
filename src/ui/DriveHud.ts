@@ -146,35 +146,10 @@ export class DriveHud {
           <button type="button" class="glass-pill cinema-pill" data-cinema-toggle aria-pressed="false" title="Rymdbio i himlen (V)">🎬 Rymdbio</button>
           <button type="button" class="glass-pill" data-camera-btn title="Växla kamera (C)">${ICON_SPARKLE}<span>FSD Vy</span></button>
           <button type="button" class="glass-pill follow-recenter-pill" data-follow hidden>🎯 Följ släden</button>
-          <button type="button" class="glass-pill" data-sound-quick aria-pressed="false" title="Ljud på/av">🔇</button>
+          <button type="button" class="glass-pill" data-sound-quick aria-pressed="true" title="Ljud på/av">🔊</button>
           <button type="button" class="glass-pill" data-drawer-toggle aria-expanded="false" aria-label="Inställningar">${ICON_GEAR}</button>
         </div>
       </header>
-
-      <aside class="cinema-bar" data-cinema-bar hidden aria-live="polite">
-        <div class="cinema-bar-top">
-          <span class="cinema-bar-title" data-cinema-title></span>
-          <div class="cinema-bar-actions">
-            <span class="cinema-bar-count" data-cinema-count></span>
-            <button type="button" class="cinema-bar-btn cinema-bar-unmute" data-cinema-unmute hidden>🔊 Ljud</button>
-            <button type="button" class="cinema-bar-btn" data-cinema-next title="Nästa klipp">${ICON_NEXT}<span data-lbl="cinema-next-txt">Nästa</span></button>
-            <button type="button" class="cinema-bar-btn" data-cinema-expand aria-expanded="false" title="Visa fler val">${ICON_CHEVRON_DOWN}</button>
-            <button type="button" class="cinema-bar-btn" data-cinema-stop aria-label="Stäng Rymdbio">${ICON_CLOSE}</button>
-          </div>
-        </div>
-        <div class="cinema-bar-options" data-cinema-options hidden>
-          <div class="cinema-surface-row" role="group" aria-label="Visningsyta">
-            ${SKY_CINEMA_SURFACES.map(
-              s => `<button type="button" class="cinema-mode-btn cinema-surface-btn" data-cinema-surface="${s.id}">${s.shortLabel}</button>`
-            ).join('')}
-          </div>
-          <div class="cinema-mode-row" data-cinema-mode-row role="group" aria-label="Rymdbio-läge">
-            ${SKY_CINEMA_MODES.map(
-              m => `<button type="button" class="cinema-mode-btn" data-cinema-mode="${m.id}" title="${m.description}">${m.shortLabel}</button>`
-            ).join('')}
-          </div>
-        </div>
-      </aside>
 
       <aside class="street-board" aria-live="polite">
         <span class="street-meta" data-place></span>
@@ -218,21 +193,48 @@ export class DriveHud {
       </aside>
 
       <footer class="drive-footer">
-        <div class="drive-instruments">
-          <div class="speed-row">
-            <span class="fsd-wheel-badge" data-fsd-badge aria-hidden="true" title="FSD Reality View">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                <circle cx="12" cy="12" r="9"/>
-                <path d="M4.2 10.2h15.6M12 12v8.8M9 12l-3.8 6.4M15 12l3.8 6.4"/>
-              </svg>
-            </span>
-            <strong data-speed>0</strong>
-            <span class="speed-unit">km/h</span>
-            <span class="speed-limit-sign" data-maxspeed hidden>50</span>
-          </div>
-          <div class="meta-row">
-            <span class="pole-distance" data-north hidden><b data-north-arrow aria-hidden="true">↑</b> <span data-north-label>Nordpolen</span> <span data-distance></span></span>
-            <span class="gift-pill" data-gift-pill hidden></span>
+        <div class="drive-left-stack">
+          <aside class="cinema-bar" data-cinema-bar hidden aria-live="polite">
+            <div class="cinema-bar-top">
+              <span class="cinema-bar-title" data-cinema-title></span>
+              <div class="cinema-bar-actions">
+                <span class="cinema-bar-count" data-cinema-count></span>
+                <button type="button" class="cinema-bar-btn cinema-bar-unmute" data-cinema-unmute hidden>🔊 Ljud</button>
+                <button type="button" class="cinema-bar-btn" data-cinema-next title="Nästa klipp">${ICON_NEXT}<span data-lbl="cinema-next-txt">Nästa</span></button>
+                <button type="button" class="cinema-bar-btn" data-cinema-expand aria-expanded="false" title="Visa fler val">${ICON_CHEVRON_UP}</button>
+                <button type="button" class="cinema-bar-btn" data-cinema-stop aria-label="Stäng Rymdbio">${ICON_CLOSE}</button>
+              </div>
+            </div>
+            <div class="cinema-bar-options" data-cinema-options hidden>
+              <div class="cinema-surface-row" role="group" aria-label="Visningsyta">
+                ${SKY_CINEMA_SURFACES.map(
+                  s => `<button type="button" class="cinema-mode-btn cinema-surface-btn" data-cinema-surface="${s.id}">${s.shortLabel}</button>`
+                ).join('')}
+              </div>
+              <div class="cinema-mode-row" data-cinema-mode-row role="group" aria-label="Rymdbio-läge">
+                ${SKY_CINEMA_MODES.map(
+                  m => `<button type="button" class="cinema-mode-btn" data-cinema-mode="${m.id}" title="${m.description}">${m.shortLabel}</button>`
+                ).join('')}
+              </div>
+            </div>
+          </aside>
+
+          <div class="drive-instruments">
+            <div class="speed-row">
+              <span class="fsd-wheel-badge" data-fsd-badge aria-hidden="true" title="FSD Reality View">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <circle cx="12" cy="12" r="9"/>
+                  <path d="M4.2 10.2h15.6M12 12v8.8M9 12l-3.8 6.4M15 12l3.8 6.4"/>
+                </svg>
+              </span>
+              <strong data-speed>0</strong>
+              <span class="speed-unit">km/h</span>
+              <span class="speed-limit-sign" data-maxspeed hidden>50</span>
+            </div>
+            <div class="meta-row">
+              <span class="pole-distance" data-north hidden><b data-north-arrow aria-hidden="true">↑</b> <span data-north-label>Nordpolen</span> <span data-distance></span></span>
+              <span class="gift-pill" data-gift-pill hidden></span>
+            </div>
           </div>
         </div>
 
@@ -451,10 +453,6 @@ export class DriveHud {
             <div class="drawer-label" data-lbl="test-more">Test & Övrigt</div>
             <div class="drawer-row-2">
               <button type="button" class="toggle-chip" data-demo-toggle aria-pressed="false">🧪 Testa demorutt</button>
-              <button type="button" class="toggle-chip" data-terrain>⛰ Test höjdterräng</button>
-            </div>
-            <div class="drawer-share-row">
-              <a class="classic-link" href="./klassisk.html">Klassiska lägen →</a>
               <button type="button" class="share-x-btn" data-share-x>𝕏 Dela på X</button>
             </div>
             <p class="drawer-disclaimer" data-drawer-disclaimer></p>
@@ -807,7 +805,7 @@ export class DriveHud {
 
     q('[data-sound-test]').onclick = () => {
       this.festivities.audio.unlock();
-      if (this.festivities.audio.getMixMode() === 'muted') this.festivities.audio.setMixMode('full');
+      if (this.festivities.audio.getMixMode() === 'muted') this.festivities.audio.setMixMode(this.lastNonMutedMix);
       this.festivities.audio.testDirect();
       this.syncSettings();
     };
@@ -921,10 +919,6 @@ export class DriveHud {
       this.callbacks.onDemoSpeedChange(kmh);
     };
 
-    q('[data-terrain]').onclick = () => {
-      this.callbacks.onStartTrial();
-      this.setDrawerOpen(false);
-    };
     this.trialPauseBtn.onclick = () => this.callbacks.onToggleTrialPause();
     q('[data-trial-exit]').onclick = () => this.callbacks.onExitTrial();
 
@@ -1231,8 +1225,6 @@ export class DriveHud {
 
     setText('[data-lbl="test-more"]', d.testMoreLabel);
     setText('[data-demo-toggle]', d.testDemoBtn);
-    setText('[data-terrain]', d.testTerrainBtn);
-    setText('.classic-link', d.classicModesLink);
 
     if (this.festivities) {
       this.syncSettings();
@@ -1428,9 +1420,10 @@ export class DriveHud {
     }
     this.wasCinemaBarActive = showBar;
     this.cinemaBarEl.hidden = !showBar;
+    this.cinemaBarEl.dataset.expanded = String(this.cinemaOptionsOpen);
     this.cinemaOptionsEl.hidden = !this.cinemaOptionsOpen;
     this.cinemaExpandBtn.setAttribute('aria-expanded', String(this.cinemaOptionsOpen));
-    const desiredChevron = this.cinemaOptionsOpen ? ICON_CHEVRON_UP : ICON_CHEVRON_DOWN;
+    const desiredChevron = this.cinemaOptionsOpen ? ICON_CHEVRON_DOWN : ICON_CHEVRON_UP;
     if (this.cinemaExpandBtn.innerHTML !== desiredChevron) {
       this.cinemaExpandBtn.innerHTML = desiredChevron;
     }
