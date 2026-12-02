@@ -7,7 +7,8 @@ export type OsmBuildingKind =
   | 'medium_house'
   | 'large_building'
   | 'gigafactory'
-  | 'church';
+  | 'church'
+  | 'greenhouse';
 
 export interface OsmPoint2D {
   x: number; // +East meters relative to snapshot origin
@@ -289,6 +290,9 @@ function classifyBuilding(tags: Record<string, string>, area: number): {
   ) {
     kind = 'church';
     if (!heightM) heightM = 16;
+  } else if (bTag === 'greenhouse' || bTag === 'conservatory') {
+    kind = 'greenhouse';
+    if (!heightM) heightM = 4.4;
   } else if (/^(house|detached|semidetached_house|bungalow|cabin|hut|cottage|farm|terrace)$/.test(bTag)) {
     kind = 'small_cottage';
     if (!heightM) heightM = 5;

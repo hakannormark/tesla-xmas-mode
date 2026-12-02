@@ -27,9 +27,14 @@ import {
   CIVIC_LANDMARK_GLB_FILES,
   HOUSE_GLB_COUNT,
   IRREGULAR_VILLA_GLB_FILES,
+  MID_VILLA_GLB_FILES,
+  VINTERSTATION_GLB_FILE,
+  VINTERVAXTHUS_GLB_FILE,
+  mountFixedScaleGlbByFile,
   mountHouseGlb,
   mountHouseGlbByFile,
 } from './houseGlbLibrary';
+import { mountVehicleGlb } from './vehicleGlbLibrary';
 import {
   MODULAR_STYLES,
   MODULAR_URBAN_STYLES,
@@ -1331,6 +1336,7 @@ interface MapBuildJob {
   gigaCount: number;
   heroHouseCount: number;
   modularBuildingCount: number;
+  greenhouseCount: number;
   roadPropsDone: boolean;
   batchKeys?: THREE.Material[];
   batchMergeIdx: number;
@@ -1827,6 +1833,60 @@ export class ChristmasMap {
 
       const constrained = isConstrainedGpu();
 
+      const isGreenhouse =
+        this.houseMode !== 'classic' &&
+        !church &&
+        !isGiga &&
+        !b.tesla &&
+        job.greenhouseCount < 3 &&
+        (b.kind === 'greenhouse' ||
+          (home &&
+            shapeInfo.polyArea >= 18 &&
+            shapeInfo.polyArea <= 52 &&
+            shapeInfo.aspect <= 2.2 &&
+            Math.floor(heroHash * 997) % 14 === 0));
+
+      if (isGreenhouse) {
+        const { streetYaw, fitWidthM, fitDepthM } = computeStreetAlignedFit();
+        const anchor = new THREE.Group();
+        anchor.position.set(b.centerX, base, b.centerZ);
+        anchor.rotation.y = streetYaw;
+        job.group.add(anchor);
+        const target: ChristmasBuildingTarget = {
+          id: b.id,
+          x: b.centerX,
+          roofY: base + 4.4,
+          z: b.centerZ,
+          isChurch: false,
+        };
+        job.buildingTargets.push(target);
+        mountHouseGlbByFile(VINTERVAXTHUS_GLB_FILE, anchor, fitWidthM, fitDepthM, {
+          minScale: 0.72,
+          maxScale: 1.35,
+          onMounted: (topH) => {
+            target.roofY = base + topH;
+          },
+        });
+        this.jobAddDetail(
+          job,
+          aoShadowMat,
+          b.centerX,
+          0.022,
+          b.centerZ,
+          streetYaw,
+          Math.max(4, fitWidthM * 1.24),
+          Math.max(4, fitDepthM * 1.24),
+          1,
+          0,
+          base
+        );
+        job.greenhouseCount++;
+        if (job.buildingIndex % 6 === 0 && performance.now() - tStart >= budgetMs) {
+          return false;
+        }
+        continue;
+      }
+
       const isCompactGlb =
         this.houseMode !== 'classic' &&
         !church &&
@@ -1882,14 +1942,33 @@ export class ChristmasMap {
         job.buildingTargets.push(target);
 
         if (isCompactGlb) {
-          const modelIdx = Math.floor(heroHash * HOUSE_GLB_COUNT) % HOUSE_GLB_COUNT;
-          mountHouseGlb(modelIdx, anchor, fitWidthM, fitDepthM, (topH) => {
-            target.roofY = base + topH;
-          });
+          const useMidVilla =
+            this.houseMode === 'all_new' &&
+            shapeInfo.polyArea >= 105 &&
+            shapeInfo.polyArea <= 260 &&
+            (Math.floor(heroHash * 100) % 5) < 2;
+          if (useMidVilla) {
+            const midPool = constrained
+              ? (['paronlunden.glb', 'granbacken.glb'] as const)
+              : MID_VILLA_GLB_FILES;
+            const midFile = midPool[Math.floor(heroHash * 997) % midPool.length];
+            mountHouseGlbByFile(midFile, anchor, fitWidthM, fitDepthM, {
+              minScale: 0.72,
+              maxScale: 1.45,
+              onMounted: (topH) => {
+                target.roofY = base + topH;
+              },
+            });
+          } else {
+            const modelIdx = Math.floor(heroHash * HOUSE_GLB_COUNT) % HOUSE_GLB_COUNT;
+            mountHouseGlb(modelIdx, anchor, fitWidthM, fitDepthM, (topH) => {
+              target.roofY = base + topH;
+            });
+          }
         } else if (isIrregularVillaGlb) {
           const villaPool = constrained
-            ? (['lingonflygeln.glb', 'tallbacken.glb'] as const)
-            : IRREGULAR_VILLA_GLB_FILES;
+            ? (['lingonflygeln.glb', 'tallbacken.glb', 'paronlunden.glb'] as const)
+            : ([...IRREGULAR_VILLA_GLB_FILES, ...MID_VILLA_GLB_FILES] as const);
           const villaFile =
             villaPool[Math.floor(heroHash * 997) % villaPool.length];
           mountHouseGlbByFile(villaFile, anchor, fitWidthM, fitDepthM, {
@@ -3200,8 +3279,9 @@ export class ChristmasMap {
       [11.0, 0],
     ];
 
+    let stationIdx = 0;
     for (const poi of chargerPois) {
-      if (job.superchargers.length >= 5) break;
+      if (job.superchargerSpots.length >= 5) break;
       if (Math.hypot(poi.x, poi.z) > 340) continue;
       const minSpacing = poi.chargerSource === 'parking' ? 240 : 120;
       if (job.superchargerSpots.some(s => Math.hypot(s.x - poi.x, s.z - poi.z) < minSpacing)) continue;
@@ -3246,14 +3326,42 @@ export class ChristmasMap {
       }
 
       if (!placed) continue;
-      const plaza = createAccurateSuperchargerPlaza();
       const gy = groundY(placed.x, placed.z);
-      plaza.group.position.set(placed.x, gy, placed.z);
-      plaza.group.rotation.y = placed.yaw;
-      job.group.add(plaza.group);
-      job.superchargers.push(plaza);
-      job.resources.superchargers.push(plaza);
-      job.superchargerSpots.push({ x: placed.x, z: placed.z, radius: 9.4 });
+      const useWinterDepot =
+        this.houseMode !== 'classic' &&
+        (poi.chargerSource === 'charging_station' || (poi.tesla === true && stationIdx % 2 === 0));
+      stationIdx++;
+
+      if (useWinterDepot) {
+        const stationAnchor = new THREE.Group();
+        stationAnchor.position.set(placed.x, gy, placed.z);
+        stationAnchor.rotation.y = placed.yaw;
+        job.group.add(stationAnchor);
+        mountFixedScaleGlbByFile(VINTERSTATION_GLB_FILE, stationAnchor, 1.0);
+
+        // Optional parked Model X Service with raised Falcon Wing door beside the station
+        const cosYaw = Math.cos(placed.yaw);
+        const sinYaw = Math.sin(placed.yaw);
+        const svcLocalX = 6.8;
+        const svcLocalZ = 1.4;
+        const svcWorldX = placed.x + svcLocalX * cosYaw + svcLocalZ * sinYaw;
+        const svcWorldZ = placed.z - svcLocalX * sinYaw + svcLocalZ * cosYaw;
+        if (clearance.clear({ x: svcWorldX, z: svcWorldZ }, 2.6)) {
+          const svcSlot = new THREE.Group();
+          svcSlot.position.set(svcLocalX, 0, svcLocalZ);
+          stationAnchor.add(svcSlot);
+          mountVehicleGlb('model_x_service', svcSlot, { rotationY: 0.16, scale: 1.0 });
+        }
+        job.superchargerSpots.push({ x: placed.x, z: placed.z, radius: 9.6 });
+      } else {
+        const plaza = createAccurateSuperchargerPlaza();
+        plaza.group.position.set(placed.x, gy, placed.z);
+        plaza.group.rotation.y = placed.yaw;
+        job.group.add(plaza.group);
+        job.superchargers.push(plaza);
+        job.resources.superchargers.push(plaza);
+        job.superchargerSpots.push({ x: placed.x, z: placed.z, radius: 9.4 });
+      }
     }
 
     const nearSupercharger = (p: OsmPoint2D, extra = 0) =>
@@ -3698,6 +3806,7 @@ export class ChristmasMap {
         gigaCount: 0,
         heroHouseCount: 0,
         modularBuildingCount: 0,
+        greenhouseCount: 0,
         roadPropsDone: false,
         batchMergeIdx: 0,
         detailIdx: 0,

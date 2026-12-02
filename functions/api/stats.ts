@@ -61,6 +61,7 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
     pageViews: 0,
     uniqueSessions: 0,
     totalEvents: 0,
+    likes: 0,
     byCountry: {} as Record<string, number>,
     byCity: {} as Record<string, number>,
     byDevice: {} as Record<string, number>,
@@ -98,6 +99,8 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
     daily.push({ ...rest, uniqueSessions: sids.length });
   }
 
+  const rawLikes = await env.ANALYTICS_KV.get('likes:total');
+  totals.likes = Math.max(0, Number.parseInt(rawLikes ?? '0', 10) || 0);
   totals.uniqueSessions = uniqueSids.size;
 
   return Response.json(

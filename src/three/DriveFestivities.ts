@@ -928,7 +928,7 @@ export class DriveFestivities {
     }
   }
 
-  private announce(message: string, seconds = 4.2): void {
+  announce(message: string, seconds = 4.2): void {
     this.statusText = message;
     this.statusUntil = this.time + seconds;
   }
@@ -2186,7 +2186,16 @@ export class DriveFestivities {
     heading: number,
     live: LiveWorldState,
     hasActiveWorld: boolean,
-    groundAt = (_x: number, _z: number) => 0
+    groundAt = (_x: number, _z: number) => 0,
+    trafficObstacles: ReadonlyArray<{
+      x: number;
+      z: number;
+      tx: number;
+      tz: number;
+      halfLength: number;
+      halfWidth: number;
+      speed: number;
+    }> = []
   ): EnvironmentState {
     this.time = time;
     this.lastHeading = heading;
@@ -2512,8 +2521,9 @@ export class DriveFestivities {
       const entry = this.convoy[index];
       let convoyRoadEnded = false;
       const prevHeading = entry.heading;
+      const convoyHalfLen = entry.glbId === 'semi_coca' ? 7.55 : 5.45;
       if (!entry.active) {
-        if (this.convoyTime <= 0 || !street || street.oneway || street.widthM < 5.8) {
+        if (this.convoyTime <= 0 || !street || street.oneway || street.widthM < 6.4) {
           entry.root.visible = false;
           continue;
         }
@@ -2521,8 +2531,17 @@ export class DriveFestivities {
         const spawnSlot = entry.aheadMeters > 20 && pointAlongStreet(street, center, heading, entry.aheadMeters);
         const laneOffset = this.oncomingLaneOffset(street.widthM, 0.35);
         if (spawnSlot) {
-          entry.worldX = spawnSlot.x + Math.cos(spawnSlot.heading) * laneOffset;
-          entry.worldZ = spawnSlot.z + Math.sin(spawnSlot.heading) * laneOffset;
+          const sx = spawnSlot.x + Math.cos(spawnSlot.heading) * laneOffset;
+          const sz = spawnSlot.z + Math.sin(spawnSlot.heading) * laneOffset;
+          const spawnCrowded = trafficObstacles.some(
+            ob => Math.hypot(ob.x - sx, ob.z - sz) < 24
+          );
+          if (spawnCrowded) {
+            entry.root.visible = false;
+            continue;
+          }
+          entry.worldX = sx;
+          entry.worldZ = sz;
           entry.heading = spawnSlot.heading + Math.PI;
           entry.roadWidthM = street.widthM;
           entry.active = true;
@@ -2531,13 +2550,33 @@ export class DriveFestivities {
           continue;
         }
       } else {
-        // Maintain >= 24m separation behind preceding active convoy Semi so Semi #2 never clips Semi #1
+        // Maintain >= 28m separation behind preceding convoy Semi AND yield smoothly to ambient traffic
         let stepMeters = 15 * dt;
         if (index > 0 && this.convoy[index - 1].active) {
           const lead = this.convoy[index - 1];
           const sep = Math.hypot(lead.worldX - entry.worldX, lead.worldZ - entry.worldZ);
-          if (sep < 24) stepMeters = 0;
-          else if (sep < 30) stepMeters *= (sep - 24) / 6;
+          if (sep < 28) stepMeters = 0;
+          else if (sep < 38) stepMeters *= (sep - 28) / 10;
+        }
+        const cvTx = Math.sin(entry.heading);
+        const cvTz = -Math.cos(entry.heading);
+        for (let tIdx = 0; tIdx < trafficObstacles.length && stepMeters > 0; tIdx++) {
+          const ob = trafficObstacles[tIdx];
+          const dx = ob.x - entry.worldX;
+          const dz = ob.z - entry.worldZ;
+          const fwd = dx * cvTx + dz * cvTz;
+          if (fwd <= 0) continue;
+          const lat = Math.abs(dx * -cvTz + dz * cvTx);
+          const dirDot = cvTx * ob.tx + cvTz * ob.tz;
+          if (dirDot > 0.45 && lat < ob.halfWidth + 1.9 && fwd < convoyHalfLen + ob.halfLength + 18) {
+            if (fwd < convoyHalfLen + ob.halfLength + 5.5) {
+              stepMeters = 0;
+            } else {
+              stepMeters = Math.min(stepMeters, Math.max(0, ob.speed * 0.92 * dt));
+            }
+          } else if (Math.abs(dirDot) <= 0.45 && fwd < convoyHalfLen + ob.halfLength + 10 && lat < ob.halfLength + 3.5) {
+            stepMeters = 0;
+          }
         }
         if (stepMeters > 0.001) {
           const step = this.advanceOnMappedRoads(mapSnapshot, entry.worldX, entry.worldZ, entry.heading, stepMeters, true);

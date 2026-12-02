@@ -8,7 +8,8 @@ export type VehicleGlbId =
   | 'roadster'
   | 'semi'
   | 'semi_coca'
-  | 'flying_roadster';
+  | 'flying_roadster'
+  | 'model_x_service';
 
 export const VEHICLE_GLB_FILES: Record<VehicleGlbId, string> = {
   cybercab: 'tesla-cybercab.glb',
@@ -17,6 +18,7 @@ export const VEHICLE_GLB_FILES: Record<VehicleGlbId, string> = {
   semi: 'tesla-semi.glb',
   semi_coca: 'tesla-semi-julkaravan.glb',
   flying_roadster: 'flying-roadster.glb',
+  model_x_service: 'model-x-service.glb',
 };
 
 export const VEHICLE_GLB_STORAGE_KEY = 'tesla-xmas-glb-vehicles';
@@ -163,6 +165,7 @@ export function preloadVehicleGlbs(): void {
   if (preloaded) return;
   preloaded = true;
   for (const id of Object.keys(VEHICLE_GLB_FILES) as VehicleGlbId[]) {
+    if (id === 'model_x_service') continue;
     void loadVehicleTemplate(id);
   }
 }

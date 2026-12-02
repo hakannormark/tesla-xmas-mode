@@ -98,3 +98,40 @@ export function initAnalytics(locale: string): void {
 
   trackEvent('page_view', { locale });
 }
+
+function isAnalyticsHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname;
+  return Boolean(host && host !== 'localhost' && host !== '127.0.0.1' && window.location.protocol !== 'file:');
+}
+
+export async function fetchLikeCount(): Promise<number | null> {
+  if (!isAnalyticsHost()) return null;
+  try {
+    const res = await fetch('./api/like', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { count?: unknown };
+    return typeof data.count === 'number' && Number.isFinite(data.count) ? data.count : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function sendLike(): Promise<number | null> {
+  if (!isAnalyticsHost()) return null;
+  try {
+    const res = await fetch('./api/like', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sid: getSessionId(),
+        device: detectDeviceType(),
+      }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { count?: unknown };
+    return typeof data.count === 'number' && Number.isFinite(data.count) ? data.count : null;
+  } catch {
+    return null;
+  }
+}

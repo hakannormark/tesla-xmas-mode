@@ -8,6 +8,8 @@ import type {
   SkyMood,
 } from '../core/environment';
 import type { ElonEventType } from '../core/i18n';
+import { fetchLikeCount, sendLike, trackEvent } from '../core/analytics';
+import { isTeslaBrowser } from '../core/deviceProfile';
 import { i18n, type Locale } from '../core/i18n';
 import type { TelemetryFrame } from '../core/telemetry';
 import { units, type TempPreference, type UnitPreference } from '../core/units';
@@ -32,6 +34,9 @@ import { DemoRouteModal, type SelectedDemoRoute } from './DemoRouteModal';
 
 export type CameraMode = 'chase' | 'map' | 'cinematic';
 export type VehicleKind = 'sleigh' | 'semi' | 'cybertruck' | 'cybercab' | 'starman';
+
+const LAUNCH_SEEN_KEY = 'christmas-elonverse-launch-seen';
+const LIKED_STORAGE_KEY = 'christmas-elonverse-liked';
 
 const ICON_ELONVERSE =
   '<svg viewBox="0 0 64 64" width="22" height="22" aria-hidden="true"><defs><linearGradient id="evBg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#0b1738"/><stop offset="55%" stop-color="#19244d"/><stop offset="100%" stop-color="#7a1228"/></linearGradient><linearGradient id="evGold" x1="16" y1="12" x2="48" y2="52" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#fff4c4"/><stop offset="45%" stop-color="#ffd166"/><stop offset="100%" stop-color="#e8942c"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="15" fill="url(#evBg)" stroke="rgba(255,224,148,0.38)" stroke-width="2"/><ellipse cx="32" cy="34" rx="22" ry="8.5" transform="rotate(-22 32 34)" fill="none" stroke="#ffd166" stroke-width="2.6" stroke-linecap="round" opacity="0.9"/><path d="M32 10 L35.8 26.2 L51 30 L35.8 33.8 L32 51 L28.2 33.8 L13 30 L28.2 26.2 Z" fill="url(#evGold)"/><circle cx="32" cy="30" r="3.2" fill="#ffffff"/></svg>';
@@ -119,6 +124,8 @@ export class DriveHud {
   private festivities!: DriveFestivities;
   private telemetry!: { setForceTunnel(v: boolean): void; getForceTunnel(): boolean };
   private callbacks!: DriveHudCallbacks;
+  private readonly likeBtn: HTMLButtonElement;
+  private readonly likeCountEl: HTMLElement;
   private readonly demoModal: DemoRouteModal;
   private drawerOpen = false;
   private magicOpen = false;
@@ -446,7 +453,10 @@ export class DriveHud {
               <button type="button" class="toggle-chip" data-demo-toggle aria-pressed="false">🧪 Testa demorutt</button>
               <button type="button" class="toggle-chip" data-terrain>⛰ Test höjdterräng</button>
             </div>
-            <a class="classic-link" href="./klassisk.html">Klassiska lägen →</a>
+            <div class="drawer-share-row">
+              <a class="classic-link" href="./klassisk.html">Klassiska lägen →</a>
+              <button type="button" class="share-x-btn" data-share-x>𝕏 Dela på X</button>
+            </div>
             <p class="drawer-disclaimer" data-drawer-disclaimer></p>
           </section>
         </div>
@@ -460,10 +470,18 @@ export class DriveHud {
             <button type="button" class="launch-btn-primary" data-launch-demo>✨ Provkör Default Demo</button>
             <button type="button" class="launch-btn-secondary" data-launch-gps>🚗 Kör live med GPS</button>
           </div>
+          <p class="launch-creator"><a href="https://x.com/hakannormark" target="_blank" rel="noopener" data-launch-creator>✨ Skapad av @hakannormark på 𝕏</a></p>
           <p class="launch-disclaimer" data-launch-disclaimer></p>
         </div>
       </div>
 
+      <div class="creator-bar">
+        <a class="creator-link" href="https://x.com/hakannormark" target="_blank" rel="noopener">✨ @hakannormark</a>
+        <button type="button" class="like-pill" data-like-btn aria-pressed="false" title="Gilla Christmas Elonverse">
+          <span class="like-heart" aria-hidden="true">❤️</span>
+          <span class="like-count" data-like-count></span>
+        </button>
+      </div>
       <a class="osm-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
     `;
 
@@ -510,7 +528,20 @@ export class DriveHud {
     this.demoPanelEl = q('[data-demo-panel]');
     this.demoSpeedSlider = q('[data-demo-speed]');
     this.demoSpeedValEl = q('[data-demo-speed-val]');
+    this.likeBtn = q('[data-like-btn]');
+    this.likeCountEl = q('[data-like-count]');
     this.demoModal = new DemoRouteModal(this.root, route => this.callbacks.onStartDemoRoute(route));
+    let launchSeen = isTeslaBrowser();
+    if (!launchSeen) {
+      try {
+        launchSeen = sessionStorage.getItem(LAUNCH_SEEN_KEY) === '1';
+      } catch {
+        launchSeen = false;
+      }
+    }
+    if (launchSeen) {
+      this.launchOverlayEl.hidden = true;
+    }
     this.applyLocaleAndUnits();
   }
 
@@ -896,6 +927,60 @@ export class DriveHud {
     };
     this.trialPauseBtn.onclick = () => this.callbacks.onToggleTrialPause();
     q('[data-trial-exit]').onclick = () => this.callbacks.onExitTrial();
+
+    let alreadyLiked = false;
+    try {
+      alreadyLiked = localStorage.getItem(LIKED_STORAGE_KEY) === '1';
+    } catch {
+      alreadyLiked = false;
+    }
+    if (alreadyLiked) {
+      this.likeBtn.classList.add('is-liked');
+      this.likeBtn.setAttribute('aria-pressed', 'true');
+    }
+    void fetchLikeCount().then((c) => {
+      if (typeof c === 'number' && c > 0) {
+        this.likeCountEl.textContent = String(c);
+      }
+    });
+
+    this.likeBtn.onclick = () => {
+      this.likeBtn.classList.remove('is-pop');
+      void this.likeBtn.offsetWidth;
+      this.likeBtn.classList.add('is-pop');
+      this.festivities.announce(i18n.t().drive.likeToast, 2.8);
+
+      let isLiked = false;
+      try {
+        isLiked = localStorage.getItem(LIKED_STORAGE_KEY) === '1';
+      } catch {
+        isLiked = this.likeBtn.classList.contains('is-liked');
+      }
+      if (!isLiked) {
+        try {
+          localStorage.setItem(LIKED_STORAGE_KEY, '1');
+        } catch {
+          // Ignore storage errors
+        }
+        this.likeBtn.classList.add('is-liked');
+        this.likeBtn.setAttribute('aria-pressed', 'true');
+        const prev = Number.parseInt(this.likeCountEl.textContent || '0', 10) || 0;
+        this.likeCountEl.textContent = String(prev + 1);
+        void sendLike().then((c) => {
+          if (typeof c === 'number' && c > 0) {
+            this.likeCountEl.textContent = String(c);
+          }
+        });
+      }
+    };
+
+    q('[data-share-x]').onclick = () => {
+      const shareText = i18n.t().drive.shareXText;
+      const shareUrl = 'https://christmas-elonverse.pages.dev/';
+      const intent = `https://x.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(shareUrl)}`;
+      window.open(intent, '_blank', 'noopener,noreferrer');
+      trackEvent('share_x');
+    };
   }
 
   isDrawerOpen(): boolean {
@@ -993,8 +1078,11 @@ export class DriveHud {
     setText('[data-launch-subtitle]', d.launchSubtitle);
     setText('[data-launch-demo]', d.launchDemoBtn);
     setText('[data-launch-gps]', d.launchGpsBtn);
+    setText('[data-launch-creator]', d.creatorBy);
     setText('[data-launch-disclaimer]', d.launchDisclaimer);
+    setText('[data-share-x]', d.shareXBtn);
     setText('[data-drawer-disclaimer]', d.drawerDisclaimer);
+    this.likeBtn.title = d.likeTitle;
     setText('[data-lbl="timeline-kicker"]', d.timelineKicker);
     setText('[data-lbl="timeline-next-txt"]', d.timelineNext);
     setText('[data-trial-panel] strong', d.trialTitle);
@@ -1225,6 +1313,11 @@ export class DriveHud {
 
   dismissLaunchOverlay(): void {
     this.launchOverlayEl.hidden = true;
+    try {
+      sessionStorage.setItem(LAUNCH_SEEN_KEY, '1');
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
   }
 
   setFollowActive(active: boolean): void {

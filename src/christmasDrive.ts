@@ -48,7 +48,7 @@ const { stage, fallbackEl } = createPixarStageOrFallback(stageHost, {
   bloomStrength: 0.44,
   bloomRadius: 0.55,
   bloomThreshold: 0.78,
-  initialQuality: isConstrainedGpu() ? 'eco' : 'ultra',
+  initialQuality: 'ultra',
   exposure: 1.04,
   fsdContrast: true,
 });
@@ -1192,7 +1192,8 @@ if (!stage) {
       heading,
       liveState,
       hasActiveWorld,
-      activeElevation
+      activeElevation,
+      ambientTraffic.getMovingObstacles()
     );
 
     const beat = festivities.getBeatEnergy();

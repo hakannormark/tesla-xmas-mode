@@ -99,6 +99,8 @@ interface MovingVehicle {
   phase: number;
   worldX: number;
   worldZ: number;
+  renderX: number;
+  renderZ: number;
   poseTx: number;
   poseTz: number;
   hasPose: boolean;
@@ -108,6 +110,16 @@ interface MovingVehicle {
   blockedSec: number;
   avoidLat: number;
   turnArc?: TurnArc;
+}
+
+export interface TrafficObstacle {
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+  halfLength: number;
+  halfWidth: number;
+  speed: number;
 }
 
 const PLAYER_CORRIDOR_HALF_W = 2.05;
@@ -136,10 +148,10 @@ function makePlayerFrame(playerPos: THREE.Vector3, playerHeading: number): Playe
 
 function vehicleDimensions(role: FleetRole, useGlb = false): { halfLength: number; halfWidth: number } {
   if (role === 'semi_coca') {
-    return useGlb ? { halfLength: 7.3, halfWidth: 1.42 } : { halfLength: 7.4, halfWidth: 1.45 };
+    return { halfLength: 7.55, halfWidth: 1.52 };
   }
   if (role === 'semi_tesla') {
-    return useGlb ? { halfLength: 3.85, halfWidth: 1.38 } : { halfLength: 7.4, halfWidth: 1.45 };
+    return useGlb ? { halfLength: 5.45, halfWidth: 1.42 } : { halfLength: 7.55, halfWidth: 1.52 };
   }
   if (role === 'cyber_tree' || role === 'cyber_plow') {
     return { halfLength: 3.1, halfWidth: 1.15 };
@@ -380,7 +392,7 @@ const MOVING_ROSTER: Array<{ role: FleetRole; flow: TrafficFlow }> = [
   { role: 'semi_coca', flow: 'oncoming' },
   { role: 'cybercab', flow: 'same_dir' },
   { role: 'cyber_tree', flow: 'same_dir' },
-  { role: 'semi_tesla', flow: 'oncoming' },
+  { role: 'semi_tesla', flow: 'same_dir' },
   { role: 'roadster', flow: 'oncoming' },
   { role: 'cybercab', flow: 'oncoming' },
   { role: 'roadster', flow: 'same_dir' },
@@ -842,6 +854,8 @@ export class AmbientTraffic {
         phase: k * 1.4,
         worldX: 0,
         worldZ: 0,
+        renderX: 0,
+        renderZ: 0,
         poseTx: 0,
         poseTz: -1,
         hasPose: false,
@@ -1015,6 +1029,24 @@ export class AmbientTraffic {
     return out;
   }
 
+  getMovingObstacles(): TrafficObstacle[] {
+    const out: TrafficObstacle[] = [];
+    if (!this.enabled) return out;
+    for (const car of this.movingFleet) {
+      if (!car.group.visible || !car.hasPose) continue;
+      out.push({
+        x: car.renderX,
+        z: car.renderZ,
+        tx: car.poseTx,
+        tz: car.poseTz,
+        halfLength: car.halfLength,
+        halfWidth: car.halfWidth,
+        speed: car.currentSpeed,
+      });
+    }
+    return out;
+  }
+
   private placeTrafficAhead(
     car: MovingVehicle,
     k: number,
@@ -1037,6 +1069,7 @@ export class AmbientTraffic {
 
     for (let rIdx = 0; rIdx < this.drivableRoads.length; rIdx++) {
       const dr = this.drivableRoads[rIdx];
+      if (car.isSemi && dr.road.widthM < 6.4) continue;
       const isOneway = dr.road.oneway === 1 || dr.road.oneway === -1;
       const step = Math.max(18, Math.min(34, dr.totalLen * 0.25));
       for (let d = 10; d <= dr.totalLen - 10; d += step) {
@@ -1122,13 +1155,15 @@ export class AmbientTraffic {
         }
 
         let nearMoving = false;
+        const minRoadGap = car.isSemi ? 50 : 36;
         for (let m = 0; m < this.movingFleet.length; m++) {
           const other = this.movingFleet[m];
           if (other === car) continue;
           if (
-            (other.roadIdx === rIdx &&
+            (other.hasPose &&
+              other.roadIdx === rIdx &&
               other.dir === candDir &&
-              Math.abs(other.dist - d) < 42 &&
+              Math.abs(other.dist - d) < minRoadGap &&
               (!isOneway || getEffectiveLanes(dr.road) <= 1 || other.laneSlot % getEffectiveLanes(dr.road) === car.laneSlot % getEffectiveLanes(dr.road))) ||
             (other.hasPose &&
               obbOverlap(
@@ -1138,20 +1173,22 @@ export class AmbientTraffic {
                 travelTz,
                 car.halfLength,
                 car.halfWidth,
-                other.worldX,
-                other.worldZ,
+                other.renderX,
+                other.renderZ,
                 other.poseTx,
                 other.poseTz,
                 other.halfLength,
                 other.halfWidth,
-                10,
-                0.6,
+                12,
+                0.9,
               ))
           ) {
             nearMoving = true;
             break;
           }
         }
+        if (nearMoving) continue;
+
         let nearConvoy = false;
         for (let c = 0; c < convoyPositions.length; c++) {
           const cv = convoyPositions[c] as { x: number; z: number; heading?: number };
@@ -1170,15 +1207,17 @@ export class AmbientTraffic {
               cvTx,
               cvTz,
               7.6,
-              1.48,
-              10,
-              0.6,
+              1.52,
+              12,
+              0.9,
             )
           ) {
             nearConvoy = true;
             break;
           }
         }
+        if (nearConvoy) continue;
+
         let nearParked = false;
         for (let p = 0; p < this.parkedSlots.length; p++) {
           const ps = this.parkedSlots[p];
@@ -1187,19 +1226,17 @@ export class AmbientTraffic {
             break;
           }
         }
-        const narrowSemiPenalty = car.isSemi && dr.road.widthM < 6.4 ? 220 : 0;
         const candLatToPlayer = Math.abs(dx * pf.rightX + dz * pf.rightZ);
         const sameLanePenalty =
           travelDotFwd > 0.5 && ahead < 120 && getTravelLaneCenters(dr.road).length >= 2 && candLatToPlayer < 2.2
             ? 160
             : 0;
-        const crowdPenalty = nearMoving || nearConvoy ? 400 : nearParked ? 90 : 0;
+        const crowdPenalty = nearParked ? 90 : 0;
         const score =
           Math.abs(ahead - desiredAhead) +
           lateral * 0.55 +
           alignmentPenalty +
           flowPenalty +
-          narrowSemiPenalty +
           sameLanePenalty +
           crowdPenalty;
         if (score < bestScore) {
@@ -1212,14 +1249,12 @@ export class AmbientTraffic {
     }
 
     if (bestScore === Infinity) {
-      const fallbackIdx = k % this.drivableRoads.length;
-      const dr = this.drivableRoads[fallbackIdx];
-      bestRoadIdx = fallbackIdx;
-      const sMid = sampleRoad(dr, dr.totalLen * 0.5);
-      const dotMid = sMid.tx * fwdX + sMid.tz * fwdZ;
-      const preferredDir: 1 | -1 = isSameDir ? (dotMid >= 0 ? 1 : -1) : dotMid > 0 ? -1 : 1;
-      bestDir = legalRoadDir(dr.road, preferredDir);
-      bestDist = bestDir > 0 ? Math.min(dr.totalLen - 8, 12) : Math.max(8, dr.totalLen - 12);
+      car.hasPose = false;
+      car.group.visible = false;
+      car.turnArc = undefined;
+      car.blockedSec = 0;
+      car.avoidLat = 0;
+      return;
     }
 
     car.roadIdx = bestRoadIdx;
@@ -1778,6 +1813,8 @@ export class AmbientTraffic {
       if (!isInitialBuild && car.hasPose && car.group.visible) {
         car.worldX += shiftX;
         car.worldZ += shiftZ;
+        car.renderX += shiftX;
+        car.renderZ += shiftZ;
         if (car.turnArc) {
           car.turnArc.p0x += shiftX;
           car.turnArc.p0z += shiftZ;
@@ -1904,8 +1941,27 @@ export class AmbientTraffic {
 
     for (let k = 0; k < this.movingFleet.length; k++) {
       const car = this.movingFleet[k];
+      if (!car.hasPose && !car.group.visible) {
+        car.blockedSec += dt;
+        if (car.blockedSec < 0.7) continue;
+        car.blockedSec = 0;
+        this.placeTrafficAhead(
+          car,
+          k,
+          playerPos,
+          playerHeading,
+          car.flow === 'same_dir' ? 92 : 115,
+          car.flow === 'same_dir' ? 195 : 225,
+          convoyPositions,
+        );
+        if (!car.hasPose) continue;
+      }
       let dr = this.drivableRoads[car.roadIdx];
-      if (!dr) continue;
+      if (!dr) {
+        car.hasPose = false;
+        car.group.visible = false;
+        continue;
+      }
 
       let poseX = car.worldX;
       let poseZ = car.worldZ;
@@ -1922,6 +1978,8 @@ export class AmbientTraffic {
         poseTz = initSample.tz * car.dir;
         car.worldX = poseX;
         car.worldZ = poseZ;
+        car.renderX = poseX;
+        car.renderZ = poseZ;
         car.poseTx = poseTx;
         car.poseTz = poseTz;
         car.smoothYaw = Math.atan2(poseTx, poseTz);
@@ -1945,12 +2003,16 @@ export class AmbientTraffic {
       const dPlayer = Math.hypot(poseX - playerPos.x, poseZ - playerPos.z);
       const aheadPlayer = (poseX - playerPos.x) * fwdPlayerX + (poseZ - playerPos.z) * fwdPlayerZ;
 
-      // ONLY recycle a vehicle once it is cleanly behind the camera or deep out in the fog (or deadlocked out of close view)
-      const outOfView = aheadPlayer < -32 || dPlayer > 205 || (car.blockedSec > 6.0 && (aheadPlayer < -12 || dPlayer > 95));
+      // ONLY recycle a vehicle once it is cleanly behind the camera or deep out in the fog (or deadlocked)
+      const outOfView =
+        aheadPlayer < -32 ||
+        dPlayer > 205 ||
+        (car.blockedSec > 3.5 && (aheadPlayer < -10 || dPlayer > 32));
       if (outOfView) {
         const minSpawn = car.flow === 'same_dir' ? 115 : 138;
         const maxSpawn = car.flow === 'same_dir' ? 205 : 225;
         this.placeTrafficAhead(car, k, playerPos, playerHeading, minSpawn, maxSpawn, convoyPositions);
+        if (!car.hasPose) continue;
         dr = this.drivableRoads[car.roadIdx];
         const s = sampleRoad(dr, car.dist);
         const off = getTravelRightOffset(dr, car);
@@ -1960,6 +2022,8 @@ export class AmbientTraffic {
         poseTz = s.tz * car.dir;
         car.worldX = poseX;
         car.worldZ = poseZ;
+        car.renderX = poseX;
+        car.renderZ = poseZ;
         car.poseTx = poseTx;
         car.poseTz = poseTz;
         car.smoothYaw = Math.atan2(poseTx, poseTz);
@@ -1968,7 +2032,7 @@ export class AmbientTraffic {
 
       // Full-OBB direction-aware pairwise spacing + convoy separation + full-footprint player corridor yield
       let shouldYieldTraffic = false;
-      const stopDist = (car.isSemi ? 11 : 7) + car.currentSpeed * 1.15;
+      const stopDist = (car.isSemi ? 15 : 8) + car.currentSpeed * 1.35;
       const checkObstacle = (
         bx: number,
         bz: number,
@@ -1986,9 +2050,9 @@ export class AmbientTraffic {
         const latSep = Math.abs(dx * -poseTz + dz * poseTx);
         const fwdDot = sep > 0.01 ? (dx * poseTx + dz * poseTz) / sep : 1;
 
-        if (dirDot > 0.55) {
-          if (latSep > car.halfWidth + bHalfWid + 0.65) return false;
-          if (fwdDot > 0.35 && sep < car.halfLength + bHalfLen + stopDist) {
+        if (dirDot > 0.45) {
+          if (latSep > car.halfWidth + bHalfWid + 0.9) return false;
+          if (fwdDot > 0.15 && sep < car.halfLength + bHalfLen + stopDist) {
             return obbOverlap(
               poseX + poseTx * stopDist * 0.5,
               poseZ + poseTz * stopDist * 0.5,
@@ -2002,14 +2066,14 @@ export class AmbientTraffic {
               btz,
               bHalfLen,
               bHalfWid,
-              stopDist * 0.5 + 1.5,
-              0.35,
+              stopDist * 0.5 + 1.8,
+              0.45,
             );
           }
           return false;
         }
 
-        if (Math.abs(dirDot) <= 0.55) {
+        if (Math.abs(dirDot) <= 0.45) {
           for (const frac of [0, 0.35, 0.7, 1.0]) {
             const pDist = stopDist * frac;
             const oDist = bSpeed * 0.6 * frac;
@@ -2027,8 +2091,8 @@ export class AmbientTraffic {
                 btz,
                 bHalfLen,
                 bHalfWid,
-                1.2,
-                0.45,
+                1.4,
+                0.5,
               )
             ) {
               return true;
@@ -2037,11 +2101,12 @@ export class AmbientTraffic {
           return false;
         }
 
-        // Opposite traffic only yields if directly head-on in same lateral path
-        if (latSep <= car.halfWidth + bHalfWid + 0.2 && fwdDot > 0.5) {
+        // Opposite traffic yields if head-on in same lateral path
+        const oppLook = car.isSemi ? 12 : 7;
+        if (latSep <= car.halfWidth + bHalfWid + 0.45 && fwdDot > 0.35) {
           return obbOverlap(
-            poseX + poseTx * 6,
-            poseZ + poseTz * 6,
+            poseX + poseTx * (oppLook * 0.5),
+            poseZ + poseTz * (oppLook * 0.5),
             poseTx,
             poseTz,
             car.halfLength,
@@ -2052,8 +2117,8 @@ export class AmbientTraffic {
             btz,
             bHalfLen,
             bHalfWid,
-            4.0,
-            0.2,
+            oppLook * 0.5,
+            0.3,
           );
         }
         return false;
@@ -2065,8 +2130,8 @@ export class AmbientTraffic {
         if (!other.hasPose) continue;
         if (
           checkObstacle(
-            other.worldX,
-            other.worldZ,
+            other.renderX,
+            other.renderZ,
             other.poseTx,
             other.poseTz,
             other.halfLength,
@@ -2083,7 +2148,7 @@ export class AmbientTraffic {
           const cv = convoyPositions[c];
           const cvTx = Math.sin(cv.heading);
           const cvTz = -Math.cos(cv.heading);
-          if (checkObstacle(cv.x, cv.z, cvTx, cvTz, 7.6, 1.48, 15)) {
+          if (checkObstacle(cv.x, cv.z, cvTx, cvTz, 7.6, 1.52, 15)) {
             shouldYieldTraffic = true;
             break;
           }
@@ -2119,7 +2184,7 @@ export class AmbientTraffic {
             for (let m = 0; m < this.movingFleet.length; m++) {
               if (m === k) continue;
               const other = this.movingFleet[m];
-              if (other.hasPose && Math.hypot(other.worldX - testX, other.worldZ - testZ) < 28) {
+              if (other.hasPose && Math.hypot(other.renderX - testX, other.renderZ - testZ) < 28) {
                 laneFree = false;
                 break;
               }
@@ -2163,55 +2228,6 @@ export class AmbientTraffic {
         38,
         0.35,
       );
-      let prevObbHit = false;
-      for (let m = 0; m < this.movingFleet.length && !prevObbHit; m++) {
-        if (m === k) continue;
-        const other = this.movingFleet[m];
-        if (!other.hasPose) continue;
-        if (
-          obbOverlap(
-            prevX,
-            prevZ,
-            prevTx,
-            prevTz,
-            car.halfLength,
-            car.halfWidth,
-            other.worldX,
-            other.worldZ,
-            other.poseTx,
-            other.poseTz,
-            other.halfLength,
-            other.halfWidth,
-            0.9,
-            0.25,
-          )
-        ) {
-          prevObbHit = true;
-        }
-      }
-      for (let c = 0; c < convoyPositions.length && !prevObbHit; c++) {
-        const cv = convoyPositions[c];
-        if (
-          obbOverlap(
-            prevX,
-            prevZ,
-            prevTx,
-            prevTz,
-            car.halfLength,
-            car.halfWidth,
-            cv.x,
-            cv.z,
-            Math.sin(cv.heading),
-            -Math.cos(cv.heading),
-            7.6,
-            1.48,
-            0.9,
-            0.25,
-          )
-        ) {
-          prevObbHit = true;
-        }
-      }
 
       if (car.turnArc) {
         car.turnArc.t += (car.currentSpeed * dt) / Math.max(4, car.turnArc.durationDist);
@@ -2349,7 +2365,7 @@ export class AmbientTraffic {
           yieldForPlayer = true;
         }
       }
-      if (!rollback && !prevObbHit) {
+      if (!rollback) {
         for (let m = 0; m < this.movingFleet.length && !rollback; m++) {
           if (m === k) continue;
           const other = this.movingFleet[m];
@@ -2362,21 +2378,27 @@ export class AmbientTraffic {
               poseTz,
               car.halfLength,
               car.halfWidth,
-              other.worldX,
-              other.worldZ,
+              other.renderX,
+              other.renderZ,
               other.poseTx,
               other.poseTz,
               other.halfLength,
               other.halfWidth,
-              0.9,
-              0.25,
+              1.1,
+              0.35,
             )
           ) {
-            rollback = true;
+            const dirDot = poseTx * other.poseTx + poseTz * other.poseTz;
+            const fwd = (other.renderX - poseX) * poseTx + (other.renderZ - poseZ) * poseTz;
+            if (fwd > -1.0 || (dirDot <= 0.45 && k > m)) {
+              rollback = true;
+            }
           }
         }
         for (let c = 0; c < convoyPositions.length && !rollback; c++) {
           const cv = convoyPositions[c];
+          const cvTx = Math.sin(cv.heading);
+          const cvTz = -Math.cos(cv.heading);
           if (
             obbOverlap(
               poseX,
@@ -2387,15 +2409,19 @@ export class AmbientTraffic {
               car.halfWidth,
               cv.x,
               cv.z,
-              Math.sin(cv.heading),
-              -Math.cos(cv.heading),
+              cvTx,
+              cvTz,
               7.6,
-              1.48,
-              0.9,
-              0.25,
+              1.52,
+              1.1,
+              0.35,
             )
           ) {
-            rollback = true;
+            const dirDot = poseTx * cvTx + poseTz * cvTz;
+            const fwd = (cv.x - poseX) * poseTx + (cv.z - poseZ) * poseTz;
+            if (fwd > -1.0 || dirDot <= 0.45) {
+              rollback = true;
+            }
           }
         }
       }
@@ -2472,9 +2498,67 @@ export class AmbientTraffic {
         }
       }
       desiredAvoidLat = THREE.MathUtils.clamp(desiredAvoidLat, -maxAvoid, maxAvoid);
+      if (Math.abs(desiredAvoidLat) > 0.01) {
+        const candRenderX = poseX + pf.rightX * desiredAvoidLat;
+        const candRenderZ = poseZ + pf.rightZ * desiredAvoidLat;
+        for (let m = 0; m < this.movingFleet.length; m++) {
+          if (m === k) continue;
+          const other = this.movingFleet[m];
+          if (!other.hasPose) continue;
+          if (
+            obbOverlap(
+              candRenderX,
+              candRenderZ,
+              poseTx,
+              poseTz,
+              car.halfLength,
+              car.halfWidth,
+              other.renderX,
+              other.renderZ,
+              other.poseTx,
+              other.poseTz,
+              other.halfLength,
+              other.halfWidth,
+              0.8,
+              0.3,
+            )
+          ) {
+            desiredAvoidLat = 0;
+            break;
+          }
+        }
+        if (Math.abs(desiredAvoidLat) > 0.01) {
+          for (let c = 0; c < convoyPositions.length; c++) {
+            const cv = convoyPositions[c];
+            if (
+              obbOverlap(
+                candRenderX,
+                candRenderZ,
+                poseTx,
+                poseTz,
+                car.halfLength,
+                car.halfWidth,
+                cv.x,
+                cv.z,
+                Math.sin(cv.heading),
+                -Math.cos(cv.heading),
+                7.6,
+                1.52,
+                0.8,
+                0.3,
+              )
+            ) {
+              desiredAvoidLat = 0;
+              break;
+            }
+          }
+        }
+      }
       car.avoidLat = THREE.MathUtils.damp(car.avoidLat, desiredAvoidLat, 7.5, dt);
       const renderX = poseX + pf.rightX * car.avoidLat;
       const renderZ = poseZ + pf.rightZ * car.avoidLat;
+      car.renderX = renderX;
+      car.renderZ = renderZ;
 
       const wy = groundAt?.(renderX, renderZ) ?? 0;
       const hover = car.role === 'gift_sleigh' ? 0.08 * Math.sin(time * 3.1 + car.phase) : 0;

@@ -162,6 +162,11 @@ export interface TranslationDict {
     launchGpsBtn: string;
     launchDisclaimer: string;
     drawerDisclaimer: string;
+    creatorBy: string;
+    likeTitle: string;
+    likeToast: string;
+    shareXBtn: string;
+    shareXText: string;
     timelineKicker: string;
     timelineNext: string;
     trialTitle: string;
@@ -532,6 +537,11 @@ const SV: TranslationDict = {
     launchGpsBtn: '🚗 Kör live med GPS',
     launchDisclaimer: 'Inofficiellt fan-projekt utan koppling till Tesla, SpaceX eller Coca-Cola. Endast för passagerare eller stillastående bil — håll blicken på vägen.',
     drawerDisclaimer: 'Inofficiellt fan-projekt. Använd endast stillastående eller som passagerare.',
+    creatorBy: '✨ Skapad av @hakannormark på 𝕏',
+    likeTitle: 'Gilla Christmas Elonverse',
+    likeToast: '❤️ Tack för din reaktion!',
+    shareXBtn: '𝕏 Dela på X',
+    shareXText: 'Kör Tomtens släde i 3D-snö på mina egna gator i Christmas Elonverse av @hakannormark 🎄🛷',
     timelineKicker: 'Elon-tidslinje',
     timelineNext: 'Nästa',
     trialTitle: 'Höjdtest · Badhausstraße',
@@ -902,6 +912,11 @@ const EN: TranslationDict = {
     launchGpsBtn: '🚗 Drive Live with GPS',
     launchDisclaimer: 'Unofficial fan-made holiday project — not affiliated with Tesla, SpaceX, or Coca-Cola. Passenger or parked use only; keep your eyes on the road.',
     drawerDisclaimer: 'Unofficial fan project. Use only when parked or as a passenger.',
+    creatorBy: '✨ Created by @hakannormark on 𝕏',
+    likeTitle: 'Like Christmas Elonverse',
+    likeToast: '❤️ Thanks for the love!',
+    shareXBtn: '𝕏 Share on X',
+    shareXText: 'Driving Santa’s Sleigh in 3D snow through real streets in Christmas Elonverse by @hakannormark 🎄🛷',
     timelineKicker: 'Elon Timeline',
     timelineNext: 'Next',
     trialTitle: 'Elevation Trial · Badhausstraße',

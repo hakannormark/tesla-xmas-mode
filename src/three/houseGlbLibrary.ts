@@ -33,6 +33,15 @@ export const CIVIC_LANDMARK_GLB_FILES = [
   'vinterpalatset.glb',
 ] as const;
 
+export const MID_VILLA_GLB_FILES = [
+  'paronlunden.glb',
+  'granbacken.glb',
+  'vinterkajen.glb',
+] as const;
+
+export const VINTERSTATION_GLB_FILE = 'vinterstation.glb';
+export const VINTERVAXTHUS_GLB_FILE = 'vintervaxthus.glb';
+
 export const TESLA_SAFE_HOUSE_GLB_FILES = [
   'saffranskvarnen.glb',
   'skepparstugan.glb',
@@ -40,6 +49,8 @@ export const TESLA_SAFE_HOUSE_GLB_FILES = [
   'lotshuset.glb',
   'stjarnkikarstugan.glb',
   'kransvillan.glb',
+  'paronlunden.glb',
+  'granbacken.glb',
 ] as const;
 
 interface HouseTemplate {
@@ -105,7 +116,7 @@ function prepareGeometryForMerge(
     g.computeVertexNormals();
   }
   for (const attrName of Object.keys(g.attributes)) {
-    if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv') {
+    if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv' && attrName !== 'color') {
       g.deleteAttribute(attrName);
     }
   }
@@ -159,7 +170,7 @@ function normalizeTemplate(raw: THREE.Group): HouseTemplate {
         cleanGeo.computeVertexNormals();
       }
       for (const attrName of Object.keys(cleanGeo.attributes)) {
-        if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv') {
+        if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv' && attrName !== 'color') {
           cleanGeo.deleteAttribute(attrName);
         }
       }
@@ -221,6 +232,13 @@ function normalizeTemplate(raw: THREE.Group): HouseTemplate {
     if (!allHaveUv) {
       for (const g of geoms) {
         if (g.attributes.uv) g.deleteAttribute('uv');
+      }
+    }
+
+    const allHaveColor = geoms.every((g) => Boolean(g.attributes.color));
+    if (!allHaveColor) {
+      for (const g of geoms) {
+        if (g.attributes.color) g.deleteAttribute('color');
       }
     }
 
@@ -386,4 +404,29 @@ export function mountHouseGlb(
   const pool = isConstrainedGpu() ? TESLA_SAFE_HOUSE_GLB_FILES : HOUSE_GLB_FILES;
   const safeIdx = ((index % pool.length) + pool.length) % pool.length;
   mountHouseGlbByFile(pool[safeIdx], container, fitWidthM, fitDepthM, { onMounted });
+}
+
+export function mountFixedScaleGlbByFile(
+  file: string,
+  container: THREE.Group,
+  scale = 1,
+  onMounted?: (topHeightM: number) => void
+): void {
+  const attach = (tpl: HouseTemplate) => {
+    if (!container.parent || container.userData?.disposed === true) return;
+    const instance = tpl.scene.clone(true);
+    instance.scale.setScalar(scale);
+    container.add(instance);
+    onMounted?.(tpl.sizeY * scale);
+  };
+
+  const cached = templateCache.get(file);
+  if (cached) {
+    attach(cached);
+    return;
+  }
+
+  void loadHouseTemplateByFile(file).then((tpl) => {
+    if (tpl) attach(tpl);
+  });
 }
