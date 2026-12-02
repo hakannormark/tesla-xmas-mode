@@ -1,13 +1,14 @@
 # Omloppsbanan
 
-Fem valbara fordon och ett kopplingsbart julsläp för Christmas Elonverse. Serien använder rena silhuetter, metallack, rökblått glas och smala ljussignaturer. Modellerna är egna stiliserade tolkningar av Teslas fordonsdesign. Flying Roadster är en fiktiv flygvariant.
+Sex valbara fordon och ett kopplingsbart julsläp för Christmas Elonverse. Serien använder rena silhuetter, metallack, rökblått glas och smala ljussignaturer. Modellerna är egna stiliserade tolkningar av Teslas fordonsdesign. Flying Roadster är en fiktiv flygvariant.
 
 | Modell | Utformning | Förhandsbild |
 |---|---|---|
 | [Cybercab](modeller/tesla-cybercab.glb) | Champagnefärgad tvådörrars fastback med släta aerokåpor, obrutet ljusband och mörkt panoramatak. | [![Cybercab](bilder/tesla-cybercab.jpg)](bilder/tesla-cybercab.jpg) |
 | [Cybertruck](modeller/tesla-cybertruck.glb) | Rostfri kil med rak takknäck, kantiga skärmar, sidosteg och jalusi över flaket. | [![Cybertruck](bilder/tesla-cybertruck.jpg)](bilder/tesla-cybertruck.jpg) |
-| [Semi](modeller/tesla-semi.glb) | Pärlvit treaxlad dragbil med hög framåtlutad vindruta, stående ljussignaturer och synlig vändskiva. | [![Semi](bilder/tesla-semi.jpg)](bilder/tesla-semi.jpg) |
+| [Semi](modeller/tesla-semi.glb) | Pärlvit treaxlad dragbil med hög framåtlutad vindruta, ett sammanhängande horisontellt frontljus och synlig vändskiva. | [![Semi](bilder/tesla-semi.jpg)](bilder/tesla-semi.jpg) |
 | [Roadster](modeller/tesla-roadster.glb) | Låg rubinröd sportcoupé med mörkt glastak, breda bakskärmar och turbinfälgar. | [![Roadster](bilder/tesla-roadster.jpg)](bilder/tesla-roadster.jpg) |
+| [Roadster · vit prototyp](modeller/tesla-roadster-vit.glb) | Egen tolkning av nästa generations Tesla Roadster med vit kilformad kaross, låg nos, höga bakskärmar och panoramaglas. | [![Vit Roadster](bilder/tesla-roadster-vit.jpg)](bilder/tesla-roadster-vit.jpg) |
 | [Flying Roadster](modeller/flying-roadster.glb) | Öppen sittbrunn, vitklädd rymdpilot med guldvisir och två utvändiga motorer med isblå jonmunstycken. | [![Flying Roadster](bilder/flying-roadster.jpg)](bilder/flying-roadster.jpg) |
 
 ## Coca-Cola Holiday Express

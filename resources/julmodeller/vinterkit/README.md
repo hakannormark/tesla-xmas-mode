@@ -2,6 +2,14 @@
 
 81 fristående GLB-moduler för kartstyrda byggnader i Christmas Elonverse. Alla fem paketen har samma 15 grundmoduler och anslutningsmått. `nordic_timber` har faluröd träpanel, ljusa foder och snidade räcken. `stone_townhouse` har aprikosputs, profilerade stensocklar, välvda fönster och smidesräcken.
 
+## Mellanstora villor
+
+| Villa | Grundplan | Förhandsbild |
+|---|---|---|
+| [Päronlunden · GLB](byggnader/paronlunden.glb) | 10 × 10 m. Varm puts och en flygel med vinklad entréfasad och sned gavel. | [![Päronlunden](bilder/paronlunden.jpg)](bilder/paronlunden.jpg) |
+| [Vinterkajen · GLB](byggnader/vinterkajen.glb) | 10 × 10 m. Blågrått tegel och en asymmetrisk sidoflygel med indragen entré. | [![Vinterkajen](bilder/vinterkajen.jpg)](bilder/vinterkajen.jpg) |
+| [Granbacken · GLB](byggnader/granbacken.glb) | 10 × 11 m. Faluröd träpanel och en framskjutande entré med fasat hörn. | [![Granbacken](bilder/granbacken.jpg)](bilder/granbacken.jpg) |
+
 ## Större villor
 
 Tre friliggande villor med en huvudkropp i två våningar och en lägre flygel. Sadeltakets gavlar har runda vindsfönster. Grundplanerna nedan är ytterväggarnas största mått, exklusive taksprång och balkonger.

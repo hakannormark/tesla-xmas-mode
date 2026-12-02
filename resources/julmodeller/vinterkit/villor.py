@@ -19,6 +19,15 @@ VILLAS=[
     dict(name='tallbacken',style='alpine_frame',main=(-6,6,-1,6),
          wing=[(-3,-1),(-3,-4),(.5,-4),(.5,-7),(6,-7),(6,-1)],door=2,
          ridge='y',rise=2.95,camera=(-.95,-1.65,.91)),
+    dict(name='paronlunden',style='stone_townhouse',main=(-5,5,-1,5),
+         wing=[(-5,-1),(-5,-4),(0,-5),(2,-3),(2,-1)],door=1,
+         ridge='x',rise=2.1,camera=(.84,-1.62,.82)),
+    dict(name='vinterkajen',style='canal_brick',main=(-5,5,-2,4),
+         wing=[(-1,-2),(-1,-5),(3,-6),(5,-4),(5,-2)],door=0,
+         ridge='y',rise=2.45,camera=(-.92,-1.62,.86)),
+    dict(name='granbacken',style='nordic_timber',main=(-5,5,-1,5),
+         wing=[(-4,-1),(-4,-4),(-2,-6),(1,-6),(1,-1)],door=2,
+         ridge='x',rise=2.7,camera=(-.96,-1.65,.84)),
 ]
 
 

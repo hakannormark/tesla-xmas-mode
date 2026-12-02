@@ -246,6 +246,47 @@ def cybertruck():
     wheels([-1.77,1.72],.465,.28,.966,graphite,'truck')
 
 
+def roadster_white():
+    # The shoulders crest above the centre of the bonnet and flare again over the rear axle.
+    # Stations run nose to tail: longitudinal position, half-width, shoulder and deck height.
+    stations=[(-2.32,.68,.49,.48),(-2.21,.86,.54,.52),(-1.92,.94,.65,.56),
+              (-1.47,1.008,.78,.62),(-1.12,.98,.79,.68),(-.74,.94,.73,.72),
+              (.05,.92,.72,.72),(.67,.96,.78,.73),(1.32,1.04,.89,.76),
+              (1.76,1.01,.86,.78),(2.07,.945,.81,.76),(2.24,.86,.775,.74)]
+    verts=[]
+    for y,w,shoulder,deck in stations:
+        half=[(0,.18),(.84*w,.18),(.96*w,.28),(w,shoulder-.105),
+              (.965*w,shoulder),(.79*w,shoulder+.018),(.53*w,deck+.022),(0,deck)]
+        ring=half+[(-x,h) for x,h in reversed(half[1:-1])]
+        verts.extend((x,y,h) for x,h in ring)
+    body=skin('Vit skulpterad kaross',verts,len(ring),pearl,True)
+    wheelhouses(body,[-1.42,1.40],.354,1.15)
+    loft('Mörk splitter',[(-2.345,.68,.177,.212),(-2.23,.86,.167,.223),(-1.85,.89,.166,.231)],graphite)
+    mesh('Frontens trapetsintag',[(-.64,-2.323,.25),(.64,-2.323,.25),
+                                 (.49,-2.324,.37),(-.49,-2.324,.37)],[(0,1,2,3)],graphite)
+    for side in (-1,1):
+        # Blade lamps lie on the fender ridge and narrow towards the windscreen.
+        blade=[(side*.57,-2.222,.545),(side*.73,-2.15,.577),
+               (side*.84,-1.92,.667),(side*.88,-1.70,.721)]
+        cut('Infattning',blade,.037,graphite)
+        cut('Ljusblad',[(x,y-.012,z+.024) for x,y,z in blade],.017,led)
+        mesh('Sidointag',[(side*.954,.39,.30),(side*.973,.77,.62),
+                          (side*.979,.89,.66),(side*.982,.76,.32)],[(0,1,2,3)],graphite)
+        cut('Karossveck',[(side*.94,-.95,.32),(side*.94,-.59,.257),
+                          (side*.94,.34,.25),(side*.972,.78,.57)],.028,graphite)
+    loft('Panoramaglas',[(-.99,.74,.675,.715),(-.76,.75,.70,.87),(-.37,.755,.71,1.075),
+        (-.08,.72,.72,1.157),(.36,.70,.72,1.17),(.73,.68,.73,1.11),
+        (1.08,.69,.74,.98),(1.56,.64,.76,.81)],glass)
+    for side in (-1,1):
+        cut('Vit taksarg',[(side*.74,-.92,.743),(side*.65,-.66,.91),
+            (side*.62,-.36,1.04),(side*.59,-.09,1.117),(side*.57,.36,1.128),
+            (side*.59,.73,1.07),(side*.615,1.15,.924),(side*.64,1.49,.807)],.027,pearl)
+        oval('Kameraspegel',(side*.93,-.50,.833),(.105,.077,.034),graphite)
+    box('Diffusor',(0,2.218,.286),(1.43,.074,.18),graphite,.055)
+    belt('Bakre ljusbåge',2.245,.77,.687,tail)
+    wheels([-1.42,1.40],.354,.228,.93,graphite,'turbine')
+
+
 def semi():
     box('Batterichassi',(0,.17,.63),(2.09,6.64,.65),graphite,.15)
     body=loft('Strömlinjeformad dragbil',[(-3.59,.96,.50,1.60),(-3.45,1.15,.46,1.90),
@@ -258,10 +299,11 @@ def semi():
         (-1.76,1.14,2.12,3.56),(-1.26,1.13,2.16,3.76),(-.56,1.12,2.22,3.81)],glass)
     loft('Vindavvisare',[(-1.86,.90,3.47,3.52),(-1.29,1.06,3.61,3.84),
         (-.58,1.13,3.61,3.94),(-.19,1.18,2.15,3.99),(.05,1.18,2.12,3.90)],pearl)
+    bar=[(-.91,-3.558,1.405),(-.80,-3.595,1.418),(0,-3.605,1.42),
+         (.80,-3.595,1.418),(.91,-3.558,1.405)]
+    cut('Ljusbandets infattning',bar,.052,graphite)
+    cut('Horisontellt frontljus',[(x,y-.040,z) for x,y,z in bar],.025,led)
     for side in (-1,1):
-        lamp=[(side*.70,-3.601,1.48),(side*.81,-3.608,1.38),(side*.87,-3.609,1.01)]
-        cut('Mörkt strålkastarhus',lamp,.072,graphite)
-        cut('Vertikal ljussignatur',[(x,y-.051,z) for x,y,z in lamp],.035,led)
         cut('Vindrutestolpe',[(side*1.03,-2.94,2.18),(side*1.03,-2.56,2.70),
                               (side*.98,-1.69,3.54)],.044,pearl)
         box('Lucka bakre hyttsteg',(side*1.202,-.81,1.39),(.035,.76,.60),pearl,.016)
@@ -292,7 +334,7 @@ def export(name):
 
 
 if __name__ == '__main__':
-    for name,build in [('tesla-semi',semi),('tesla-roadster',sports),('flying-roadster',lambda:sports(True)),
+    for name,build in [('tesla-semi',semi),('tesla-roadster',sports),('tesla-roadster-vit',roadster_white),('flying-roadster',lambda:sports(True)),
                        ('tesla-cybertruck',cybertruck),('tesla-cybercab',cybercab)]:
         build()
         export(name)
