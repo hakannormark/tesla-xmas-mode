@@ -180,6 +180,7 @@ function normalizeTemplate(raw: THREE.Group): HouseTemplate {
       cleanGeo.userData = { ...cleanGeo.userData, shared: true };
       const cleanInst = new THREE.InstancedMesh(cleanGeo, mat, inst.count);
       inst.matrixWorld.decompose(cleanInst.position, cleanInst.quaternion, cleanInst.scale);
+      cleanInst.updateMatrix();
       for (let k = 0; k < inst.count; k++) {
         inst.getMatrixAt(k, instTmpMat);
         cleanInst.setMatrixAt(k, instTmpMat);
@@ -409,6 +410,12 @@ export function mountHouseGlbByFile(
   });
 }
 
+export function resolveHouseGlbFile(index: number): string {
+  const pool = isConstrainedGpu() ? TESLA_SAFE_HOUSE_GLB_FILES : HOUSE_GLB_FILES;
+  const safeIdx = ((index % pool.length) + pool.length) % pool.length;
+  return pool[safeIdx];
+}
+
 export function mountHouseGlb(
   index: number,
   container: THREE.Group,
@@ -416,9 +423,122 @@ export function mountHouseGlb(
   fitDepthM: number,
   onMounted?: (topHeightM: number) => void
 ): void {
-  const pool = isConstrainedGpu() ? TESLA_SAFE_HOUSE_GLB_FILES : HOUSE_GLB_FILES;
-  const safeIdx = ((index % pool.length) + pool.length) % pool.length;
-  mountHouseGlbByFile(pool[safeIdx], container, fitWidthM, fitDepthM, { onMounted });
+  mountHouseGlbByFile(resolveHouseGlbFile(index), container, fitWidthM, fitDepthM, { onMounted });
+}
+
+export interface GlbHousePlacement {
+  file: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  fitWidthM: number;
+  fitDepthM: number;
+  minScale?: number;
+  maxScale?: number;
+  onMounted?: (topHeightM: number) => void;
+}
+
+const batchPlaceObj = new THREE.Object3D();
+const batchChildMat = new THREE.Matrix4();
+const batchSubMat = new THREE.Matrix4();
+const batchFinalMat = new THREE.Matrix4();
+
+/**
+ * Combines all placements of the same house GLB template inside a map chunk into
+ * shared THREE.InstancedMesh draw calls (collapsing 80+ house Groups into ~20 draws).
+ */
+export function mountInstancedHouseGroup(
+  file: string,
+  placements: readonly GlbHousePlacement[],
+  parent: THREE.Group,
+  instanceBag: THREE.InstancedMesh[]
+): void {
+  if (placements.length === 0) return;
+
+  const buildFromTemplate = (tpl: HouseTemplate) => {
+    if (parent.userData?.disposed === true) return;
+
+    const placementMats: THREE.Matrix4[] = new Array(placements.length);
+    for (let i = 0; i < placements.length; i++) {
+      const p = placements[i];
+      const fit = THREE.MathUtils.clamp(
+        Math.min((p.fitWidthM * 0.92) / tpl.sizeX, (p.fitDepthM * 0.92) / tpl.sizeZ),
+        p.minScale ?? 0.85,
+        p.maxScale ?? 2.35
+      );
+      batchPlaceObj.position.set(p.x, p.y, p.z);
+      batchPlaceObj.rotation.set(0, p.yaw, 0);
+      batchPlaceObj.scale.setScalar(fit);
+      batchPlaceObj.updateMatrix();
+      placementMats[i] = batchPlaceObj.matrix.clone();
+      p.onMounted?.(tpl.sizeY * fit);
+    }
+
+    for (const child of tpl.scene.children) {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.geometry || !mesh.material) continue;
+      child.updateMatrix();
+
+      const inst = child as THREE.InstancedMesh;
+      if (inst.isInstancedMesh && !Array.isArray(inst.material)) {
+        const total = placements.length * inst.count;
+        if (total <= 0) continue;
+        const flat = new THREE.InstancedMesh(inst.geometry, inst.material, total);
+        let cursor = 0;
+        for (let i = 0; i < placements.length; i++) {
+          batchChildMat.multiplyMatrices(placementMats[i], child.matrix);
+          for (let j = 0; j < inst.count; j++) {
+            inst.getMatrixAt(j, batchSubMat);
+            batchFinalMat.multiplyMatrices(batchChildMat, batchSubMat);
+            flat.setMatrixAt(cursor++, batchFinalMat);
+          }
+        }
+        flat.instanceMatrix.needsUpdate = true;
+        flat.computeBoundingBox();
+        flat.computeBoundingSphere();
+        flat.castShadow = false;
+        flat.receiveShadow = true;
+        parent.add(flat);
+        instanceBag.push(flat);
+        continue;
+      }
+
+      if (!Array.isArray(mesh.material)) {
+        const mergedInst = new THREE.InstancedMesh(mesh.geometry, mesh.material, placements.length);
+        for (let i = 0; i < placements.length; i++) {
+          batchFinalMat.multiplyMatrices(placementMats[i], child.matrix);
+          mergedInst.setMatrixAt(i, batchFinalMat);
+        }
+        mergedInst.instanceMatrix.needsUpdate = true;
+        mergedInst.computeBoundingBox();
+        mergedInst.computeBoundingSphere();
+        mergedInst.castShadow = false;
+        mergedInst.receiveShadow = true;
+        parent.add(mergedInst);
+        instanceBag.push(mergedInst);
+        continue;
+      }
+
+      for (let i = 0; i < placements.length; i++) {
+        const clone = mesh.clone();
+        clone.applyMatrix4(placementMats[i]);
+        clone.castShadow = false;
+        clone.receiveShadow = true;
+        parent.add(clone);
+      }
+    }
+  };
+
+  const cached = templateCache.get(file);
+  if (cached) {
+    buildFromTemplate(cached);
+    return;
+  }
+
+  void loadHouseTemplateByFile(file).then((tpl) => {
+    if (tpl) buildFromTemplate(tpl);
+  });
 }
 
 export function mountFixedScaleGlbByFile(

@@ -905,8 +905,8 @@ export class OsmWorldDirector {
       if (
         !this.inflightAbort &&
         (this.lastFetchMs === 0 ||
-          (now - this.lastFetchMs >= 5000 &&
-            (forwardPastOrigin >= 45 || distFromOrigin >= 175 || movedM >= 180)) ||
+          (now - this.lastFetchMs >= 7000 &&
+            (forwardPastOrigin >= 75 || distFromOrigin >= 185 || movedM >= 200)) ||
           (now - this.lastFetchMs >= 14000 && (!this.isLiveOsm || this.retryMap)))
       ) {
         this.lastFetchMs = now;
@@ -1418,7 +1418,7 @@ export class OsmWorldDirector {
           biome: nextBiome,
           originLat,
           originLon,
-          buildings: buildings.slice(0, isConstrainedGpu() ? 160 : 220),
+          buildings: buildings.slice(0, isConstrainedGpu() ? 135 : 220),
           trees,
           woodland,
           streetLamps: streetLamps.slice(0, 120),

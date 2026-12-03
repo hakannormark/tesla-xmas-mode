@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { GraphicsQuality } from '../core/environment';
-import type { OsmPoint2D, OsmRoadRibbon, OsmWorldState } from '../core/osmWorld';
+import { geoDeltaMeters, type OsmPoint2D, type OsmRoadRibbon, type OsmWorldState } from '../core/osmWorld';
 import type { TelemetryFrame } from '../core/telemetry';
 import type { ChristmasMapData } from './ChristmasMap';
 import { pointAlongStreet } from './mappedRoads';
@@ -96,6 +96,8 @@ export class MapLivingWorld {
   private mooseX = 0;
   private mooseZ = 0;
   private builtVersion?: number;
+  private builtOriginLat?: number;
+  private builtOriginLon?: number;
 
   // 3. Swooping White Snowy Owl (sculpted feathered wings, enabled on all quality tiers)
   private readonly owlGroup = new THREE.Group();
@@ -110,6 +112,8 @@ export class MapLivingWorld {
   private townTreePlaced = false;
   private townTreeLit = false;
   private townTreeLitLevel = 0.14;
+  private townTreeCooldownM = 0;
+  private lastTreeTrackPos = new THREE.Vector3();
   private readonly townTreeBulbInst: THREE.InstancedMesh;
   private readonly townTreeGroundGlow: THREE.Mesh;
   private readonly townTreeStar: THREE.Mesh;
@@ -608,6 +612,22 @@ export class MapLivingWorld {
     const snap = mapData.snapshot;
     if (!snap || this.builtVersion === snap.version) return;
     this.builtVersion = snap.version;
+
+    const groundY = (x: number, z: number) => mapData.elevation?.(x, z) ?? 0;
+    const clearance = mapData.clearance;
+
+    // Preserve world-pinned roadside landmarks (giant Christmas tree, snowmen, magical sign) across OSM chunk refreshes
+    let shiftX = 0;
+    let shiftZ = 0;
+    const isInitialBuild = this.builtOriginLat === undefined || this.builtOriginLon === undefined;
+    if (!isInitialBuild && (this.builtOriginLat !== snap.originLat || this.builtOriginLon !== snap.originLon)) {
+      const delta = geoDeltaMeters(snap.originLat, snap.originLon, this.builtOriginLat!, this.builtOriginLon!);
+      shiftX = delta.x;
+      shiftZ = delta.z;
+    }
+    this.builtOriginLat = snap.originLat;
+    this.builtOriginLon = snap.originLon;
+
     this.ensureWildlifePooled();
     for (const h of this.holidayPool) h.group.visible = false;
     for (const w of this.wildPool) w.group.visible = false;
@@ -615,18 +635,60 @@ export class MapLivingWorld {
     this.placedWild = [];
     this.moosePlaced = false;
     this.mooseGroup.visible = false;
-    this.townTreePlaced = false;
-    this.townTreeGroup.visible = false;
-    this.magicalSignPlaced = false;
-    this.magicalSign.group.visible = false;
-    this.signCooldownM = 18;
-    for (const sm of this.snowmen) {
-      sm.placed = false;
-      sm.group.visible = false;
+
+    if (!isInitialBuild && (shiftX !== 0 || shiftZ !== 0)) {
+      if (this.lastTreeTrackPos.lengthSq() > 0.01) {
+        this.lastTreeTrackPos.x += shiftX;
+        this.lastTreeTrackPos.z += shiftZ;
+      }
+      if (this.lastSignPos.lengthSq() > 0.01) {
+        this.lastSignPos.x += shiftX;
+        this.lastSignPos.z += shiftZ;
+      }
     }
 
-    const groundY = (x: number, z: number) => mapData.elevation?.(x, z) ?? 0;
-    const clearance = mapData.clearance;
+    if (!isInitialBuild && this.townTreePlaced) {
+      this.townTreeGroup.position.x += shiftX;
+      this.townTreeGroup.position.z += shiftZ;
+      this.townTreeGroup.position.y = groundY(this.townTreeGroup.position.x, this.townTreeGroup.position.z);
+      if (this.townTreeGroup.position.distanceTo(center) > 200) {
+        this.townTreePlaced = false;
+        this.townTreeGroup.visible = false;
+      }
+    } else if (isInitialBuild) {
+      this.townTreePlaced = false;
+      this.townTreeGroup.visible = false;
+      this.townTreeCooldownM = 0;
+    }
+
+    if (isInitialBuild) {
+      this.magicalSignPlaced = false;
+      this.magicalSign.group.visible = false;
+      this.signCooldownM = 18;
+    } else if (this.magicalSignPlaced) {
+      this.magicalSign.group.position.x += shiftX;
+      this.magicalSign.group.position.z += shiftZ;
+      this.magicalSign.group.position.y = groundY(this.magicalSign.group.position.x, this.magicalSign.group.position.z);
+      if (this.magicalSign.group.position.distanceTo(center) > 180) {
+        this.magicalSignPlaced = false;
+        this.magicalSign.group.visible = false;
+      }
+    }
+
+    for (const sm of this.snowmen) {
+      if (isInitialBuild) {
+        sm.placed = false;
+        sm.group.visible = false;
+      } else if (sm.placed) {
+        sm.group.position.x += shiftX;
+        sm.group.position.z += shiftZ;
+        sm.group.position.y = groundY(sm.group.position.x, sm.group.position.z);
+        if (sm.group.position.distanceTo(center) > 180) {
+          sm.placed = false;
+          sm.group.visible = false;
+        }
+      }
+    }
 
     // 2A. Roaming Pixar Reindeer (incl. glowing-nose Rudolfs!) & Santa's Holiday Elves across yards, parks & verges
     const holidaySpots: OsmPoint2D[] = [];
@@ -991,12 +1053,19 @@ export class MapLivingWorld {
       this.owlGroup.visible = false;
     }
 
-    // 4. Giant 15m Town Tree (anchors ahead on clear village/town spot, recycles once behind)
-    if (this.townTreePlaced && (aheadDist(this.townTreeGroup.position) < -24 || this.townTreeGroup.position.distanceTo(center) > 170)) {
-      this.townTreePlaced = false;
+    // 4. Giant 15m Town Tree (anchors permanently in the world ahead in fog and recycles cleanly with cooldown after passing)
+    const treeStep = Math.hypot(center.x - this.lastTreeTrackPos.x, center.z - this.lastTreeTrackPos.z);
+    if (treeStep < 50 && this.lastTreeTrackPos.lengthSq() > 0.01) {
+      this.townTreeCooldownM = Math.max(0, this.townTreeCooldownM - treeStep);
     }
-    if (!this.townTreePlaced && road) {
-      const spot = this.tryPlaceAlongStreet(road, center, heading, 64, -1, 6.2, 4.4, mapData);
+    this.lastTreeTrackPos.copy(center);
+
+    if (this.townTreePlaced && (aheadDist(this.townTreeGroup.position) < -26 || this.townTreeGroup.position.distanceTo(center) > 195)) {
+      this.townTreePlaced = false;
+      this.townTreeCooldownM = 210;
+    }
+    if (!this.townTreePlaced && this.townTreeCooldownM <= 0 && road) {
+      const spot = this.tryPlaceAlongStreet(road, center, heading, 115, -1, 6.4, 4.4, mapData);
       if (spot) {
         this.townTreeGroup.position.set(spot.x, spot.y, spot.z);
         this.townTreePlaced = true;

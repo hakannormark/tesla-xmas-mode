@@ -374,7 +374,11 @@ export class PixarStage {
   }
 
   private getTargetDpr(): number {
-    if (isConstrainedGpu()) return 1.0;
+    if (isConstrainedGpu()) {
+      const pixels = Math.max(1, this.curWidth * this.curHeight);
+      const maxPixels = 1280 * 720;
+      return pixels > maxPixels ? Math.max(0.72, Math.sqrt(maxPixels / pixels)) : 1.0;
+    }
     const cap = this.quality === 'eco' ? 1.1 : 1.5;
     return Math.min(window.devicePixelRatio || 1, cap);
   }

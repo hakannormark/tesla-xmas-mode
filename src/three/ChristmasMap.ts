@@ -31,10 +31,11 @@ import {
   VINTERSTATION_GLB_FILE,
   VINTERVAXTHUS_GLB_FILE,
   WINDMILL_GLB_FILES,
+  type GlbHousePlacement,
   mountFixedScaleGlbByFile,
-  mountHouseGlb,
-  mountHouseGlbByFile,
+  mountInstancedHouseGroup,
   preloadHouseGlbs,
+  resolveHouseGlbFile,
 } from './houseGlbLibrary';
 import { mountVehicleGlb } from './vehicleGlbLibrary';
 import {
@@ -1334,6 +1335,7 @@ interface MapBuildJob {
   signalLenses?: THREE.InstancedMesh;
   details: Map<THREE.Material, DetailBucket>;
   batches: Map<THREE.Material, THREE.BufferGeometry[]>;
+  glbPlacements: Map<string, GlbHousePlacement[]>;
   buildingIndex: number;
   gigaCount: number;
   heroHouseCount: number;
@@ -1573,6 +1575,15 @@ export class ChristmasMap {
     this.celebrationGroup.clear();
     this.activeContent.clear();
     this.group.clear();
+  }
+
+  private jobAddGlbHouse(job: MapBuildJob, placement: GlbHousePlacement): void {
+    let list = job.glbPlacements.get(placement.file);
+    if (!list) {
+      list = [];
+      job.glbPlacements.set(placement.file, list);
+    }
+    list.push(placement);
   }
 
   private jobAddDetail(
@@ -1854,10 +1865,6 @@ export class ChristmasMap {
 
       if (isGreenhouse) {
         const { streetYaw, fitWidthM, fitDepthM } = computeStreetAlignedFit();
-        const anchor = new THREE.Group();
-        anchor.position.set(b.centerX, base, b.centerZ);
-        anchor.rotation.y = streetYaw;
-        job.group.add(anchor);
         const target: ChristmasBuildingTarget = {
           id: b.id,
           x: b.centerX,
@@ -1866,7 +1873,14 @@ export class ChristmasMap {
           isChurch: false,
         };
         job.buildingTargets.push(target);
-        mountHouseGlbByFile(VINTERVAXTHUS_GLB_FILE, anchor, fitWidthM, fitDepthM, {
+        this.jobAddGlbHouse(job, {
+          file: VINTERVAXTHUS_GLB_FILE,
+          x: b.centerX,
+          y: base,
+          z: b.centerZ,
+          yaw: streetYaw,
+          fitWidthM,
+          fitDepthM,
           minScale: 0.72,
           maxScale: 1.35,
           onMounted: (topH) => {
@@ -1930,11 +1944,6 @@ export class ChristmasMap {
 
       if (isCompactGlb || isIrregularVillaGlb || isCivicLandmarkGlb) {
         const { streetYaw, fitWidthM, fitDepthM } = computeStreetAlignedFit();
-        const anchor = new THREE.Group();
-        anchor.position.set(b.centerX, base, b.centerZ);
-        anchor.rotation.y = streetYaw;
-        job.group.add(anchor);
-
         const target: ChristmasBuildingTarget = {
           id: b.id,
           x: b.centerX,
@@ -1956,7 +1965,14 @@ export class ChristmasMap {
             const windmillFile = constrained
               ? WINDMILL_GLB_FILES[0]
               : WINDMILL_GLB_FILES[Math.floor(heroHash * 1009) % WINDMILL_GLB_FILES.length];
-            mountHouseGlbByFile(windmillFile, anchor, fitWidthM, fitDepthM, {
+            this.jobAddGlbHouse(job, {
+              file: windmillFile,
+              x: b.centerX,
+              y: base,
+              z: b.centerZ,
+              yaw: streetYaw,
+              fitWidthM,
+              fitDepthM,
               onMounted: (topH) => {
                 target.roofY = base + topH;
               },
@@ -1966,7 +1982,14 @@ export class ChristmasMap {
               ? (['paronlunden.glb', 'granbacken.glb'] as const)
               : MID_VILLA_GLB_FILES;
             const midFile = midPool[Math.floor(heroHash * 997) % midPool.length];
-            mountHouseGlbByFile(midFile, anchor, fitWidthM, fitDepthM, {
+            this.jobAddGlbHouse(job, {
+              file: midFile,
+              x: b.centerX,
+              y: base,
+              z: b.centerZ,
+              yaw: streetYaw,
+              fitWidthM,
+              fitDepthM,
               minScale: 0.72,
               maxScale: 1.45,
               onMounted: (topH) => {
@@ -1975,8 +1998,17 @@ export class ChristmasMap {
             });
           } else {
             const modelIdx = Math.floor(heroHash * HOUSE_GLB_COUNT) % HOUSE_GLB_COUNT;
-            mountHouseGlb(modelIdx, anchor, fitWidthM, fitDepthM, (topH) => {
-              target.roofY = base + topH;
+            this.jobAddGlbHouse(job, {
+              file: resolveHouseGlbFile(modelIdx),
+              x: b.centerX,
+              y: base,
+              z: b.centerZ,
+              yaw: streetYaw,
+              fitWidthM,
+              fitDepthM,
+              onMounted: (topH) => {
+                target.roofY = base + topH;
+              },
             });
           }
         } else if (isIrregularVillaGlb) {
@@ -1985,7 +2017,14 @@ export class ChristmasMap {
             : ([...IRREGULAR_VILLA_GLB_FILES, ...MID_VILLA_GLB_FILES] as const);
           const villaFile =
             villaPool[Math.floor(heroHash * 997) % villaPool.length];
-          mountHouseGlbByFile(villaFile, anchor, fitWidthM, fitDepthM, {
+          this.jobAddGlbHouse(job, {
+            file: villaFile,
+            x: b.centerX,
+            y: base,
+            z: b.centerZ,
+            yaw: streetYaw,
+            fitWidthM,
+            fitDepthM,
             minScale: 0.65,
             maxScale: 1.35,
             onMounted: (topH) => {
@@ -1999,7 +2038,14 @@ export class ChristmasMap {
               : shapeInfo.fillRatio < 0.78
                 ? CIVIC_LANDMARK_GLB_FILES[0] // fjallgarden.glb
                 : CIVIC_LANDMARK_GLB_FILES[2]; // vinterpalatset.glb
-          mountHouseGlbByFile(civicFile, anchor, fitWidthM, fitDepthM, {
+          this.jobAddGlbHouse(job, {
+            file: civicFile,
+            x: b.centerX,
+            y: base,
+            z: b.centerZ,
+            yaw: streetYaw,
+            fitWidthM,
+            fitDepthM,
             minScale: 0.55,
             maxScale: 1.25,
             onMounted: (topH) => {
@@ -3622,8 +3668,9 @@ export class ChristmasMap {
         caps.setMatrixAt(index, detailTransform.matrix);
       });
     });
-    trunks.castShadow = true;
-    foliage.castShadow = true;
+    const castTreeShadow = !isConstrainedGpu();
+    trunks.castShadow = castTreeShadow;
+    foliage.castShadow = castTreeShadow;
     caps.castShadow = false;
     for (const mesh of [trunks, foliage, caps]) {
       mesh.receiveShadow = true;
@@ -3646,7 +3693,7 @@ export class ChristmasMap {
         birchTrunks.setMatrixAt(i, detailTransform.matrix);
         birchCrowns.setMatrixAt(i, detailTransform.matrix);
       });
-      birchTrunks.castShadow = true;
+      birchTrunks.castShadow = castTreeShadow;
       birchTrunks.receiveShadow = true;
       birchCrowns.castShadow = false;
       birchCrowns.receiveShadow = true;
@@ -3713,6 +3760,11 @@ export class ChristmasMap {
       job.group.add(smoke);
       job.smoke = smoke;
     }
+
+    for (const [file, placements] of job.glbPlacements) {
+      mountInstancedHouseGroup(file, placements, job.group, job.resources.instances);
+    }
+    job.glbPlacements.clear();
 
     // Atomic double-buffered swap into the scene (or immediate disposal on constrained GPUs)
     this.flushRetiringResources();
@@ -3815,6 +3867,7 @@ export class ChristmasMap {
         signalLensEntries: [],
         details: new Map(),
         batches: new Map(),
+        glbPlacements: new Map(),
         buildingIndex: 0,
         gigaCount: 0,
         heroHouseCount: 0,
@@ -3830,8 +3883,8 @@ export class ChristmasMap {
     }
 
     if (this.pendingJob) {
-      // Allow up to ~36ms on empty cold boot so initial geometry renders promptly, and 11ms per frame for chunk swaps
-      const budgetMs = this.activeContent.children.length <= 1 ? 36 : 11;
+      // Keep frame pacing silky smooth on constrained GPUs during incremental chunk builds
+      const budgetMs = this.activeContent.children.length <= 1 ? 32 : isConstrainedGpu() ? 5.0 : 9.0;
       this.stepPendingJob(budgetMs);
     }
   }
