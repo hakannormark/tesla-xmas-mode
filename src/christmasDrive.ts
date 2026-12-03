@@ -1218,7 +1218,8 @@ if (!stage) {
       hasActiveWorld,
       activeElevation,
       ambientTraffic.getMovingObstacles(),
-      currentViewHeading
+      currentViewHeading,
+      alignWithHeading
     );
 
     const beat = festivities.getBeatEnergy();

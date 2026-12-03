@@ -1767,9 +1767,6 @@ export class ChristmasMap {
 
     while (job.buildingIndex < snapshot.buildings.length) {
       const b = snapshot.buildings[job.buildingIndex++];
-      if (constrained && b.centerX * b.centerX + b.centerZ * b.centerZ > 225 * 225) {
-        continue;
-      }
       const heroHash = hashBuildingUnit(b.id);
       const cottage = cottageModel(b);
       const home = !!cottage;
@@ -3833,8 +3830,8 @@ export class ChristmasMap {
     }
 
     if (this.pendingJob) {
-      // Allow up to ~32ms on empty cold boot so the initial world paints rapidly, and 6.5ms per frame afterwards
-      const budgetMs = this.activeContent.children.length <= 1 ? 32 : 6.5;
+      // Allow up to ~36ms on empty cold boot so initial geometry renders promptly, and 11ms per frame for chunk swaps
+      const budgetMs = this.activeContent.children.length <= 1 ? 36 : 11;
       this.stepPendingJob(budgetMs);
     }
   }

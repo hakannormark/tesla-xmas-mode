@@ -1,3 +1,4 @@
+import { isConstrainedGpu } from './deviceProfile';
 import { DriveSource } from './telemetry';
 import { units } from './units';
 
@@ -894,12 +895,19 @@ export class OsmWorldDirector {
       const distFromOrigin = this.isLiveOsm
         ? haversineMeters(this.snapshot.originLat, this.snapshot.originLon, lat, lon)
         : 9999;
+      let forwardPastOrigin = 9999;
+      if (this.isLiveOsm) {
+        const hRad = (headingDeg * Math.PI) / 180;
+        const rel = geoDeltaMeters(this.snapshot.originLat, this.snapshot.originLon, lat, lon);
+        forwardPastOrigin = rel.x * Math.sin(hRad) - rel.z * Math.cos(hRad);
+      }
 
       if (
         !this.inflightAbort &&
         (this.lastFetchMs === 0 ||
-          (now - this.lastFetchMs >= 8000 && (distFromOrigin >= 210 || movedM >= 260)) ||
-          (now - this.lastFetchMs >= 18000 && (!this.isLiveOsm || this.retryMap)))
+          (now - this.lastFetchMs >= 5000 &&
+            (forwardPastOrigin >= 45 || distFromOrigin >= 175 || movedM >= 180)) ||
+          (now - this.lastFetchMs >= 14000 && (!this.isLiveOsm || this.retryMap)))
       ) {
         this.lastFetchMs = now;
         this.lastFetchLat = lat;
@@ -1410,7 +1418,7 @@ export class OsmWorldDirector {
           biome: nextBiome,
           originLat,
           originLon,
-          buildings: buildings.slice(0, 220),
+          buildings: buildings.slice(0, isConstrainedGpu() ? 160 : 220),
           trees,
           woodland,
           streetLamps: streetLamps.slice(0, 120),

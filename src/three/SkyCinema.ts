@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { trackEvent } from '../core/analytics';
 import type { HolidayThemeId } from '../core/environment';
 import { i18n } from '../core/i18n';
 import {
@@ -369,6 +370,8 @@ export class SkyCinema {
   private cinemaHeading = 0;
   private offScreenSec = 0;
   private hasVideoFrame = false;
+  private hasNonBlackFrame = false;
+  private decoderKicked = false;
   private lastDrawnVideoTime = -1;
   private lastFrameDrawMs = 0;
   private rvfcActive = false;
@@ -425,15 +428,7 @@ export class SkyCinema {
     this.video.loop = false;
     this.video.muted = false;
     this.video.volume = 0.9;
-    // Keep video element tiny yet unoccluded above the WebGL canvas so Chromium/Tesla never suspends video frame decoding
-    this.video.style.position = 'fixed';
-    this.video.style.right = '0';
-    this.video.style.bottom = '0';
-    this.video.style.width = '16px';
-    this.video.style.height = '9px';
-    this.video.style.opacity = '0.015';
-    this.video.style.pointerEvents = 'none';
-    this.video.style.zIndex = '1';
+    this.syncVideoElementVisibility(false);
     if (typeof document !== 'undefined' && document.body) {
       document.body.appendChild(this.video);
     }
@@ -691,6 +686,48 @@ export class SkyCinema {
     return this.video.readyState >= 2 && this.video.videoWidth > 0 && this.video.videoHeight > 0;
   }
 
+  private syncVideoElementVisibility(active: boolean): void {
+    const s = this.video.style;
+    s.position = 'fixed';
+    s.pointerEvents = 'none';
+    s.right = 'auto';
+    s.bottom = 'auto';
+    if (active) {
+      s.left = '50%';
+      s.top = '0';
+      s.width = '64px';
+      s.height = '36px';
+      s.opacity = '0.02';
+      s.zIndex = '1';
+    } else {
+      s.left = '0';
+      s.top = '0';
+      s.width = '1px';
+      s.height = '1px';
+      s.opacity = '0';
+      s.zIndex = '-1';
+    }
+  }
+
+  private checkCanvasHasVideoPixels(): boolean {
+    const pts: ReadonlyArray<[number, number]> = [
+      [160, 90],
+      [320, 180],
+      [480, 270],
+      [220, 240],
+      [420, 120],
+    ];
+    try {
+      for (const [x, y] of pts) {
+        const d = this.frameCtx.getImageData(x, y, 1, 1).data;
+        if (d[0] > 18 || d[1] > 24 || d[2] > 44) return true;
+      }
+    } catch {
+      return true;
+    }
+    return false;
+  }
+
   private armVideoFrameCallback(): void {
     if (this.rvfcActive || !('requestVideoFrameCallback' in this.video)) return;
     this.rvfcActive = true;
@@ -735,6 +772,9 @@ export class SkyCinema {
     this.lastDrawnVideoTime = curTime;
     this.lastFrameDrawMs = now;
     this.hasVideoFrame = true;
+    if (!this.hasNonBlackFrame && this.checkCanvasHasVideoPixels()) {
+      this.hasNonBlackFrame = true;
+    }
     this.videoTex.needsUpdate = true;
     this.screenMat.uniforms.uHasVideo.value = 1;
     return true;
@@ -757,9 +797,12 @@ export class SkyCinema {
     this.state = 'entering';
     this.group.visible = this.skyVisible;
     this.hasVideoFrame = false;
+    this.hasNonBlackFrame = false;
+    this.decoderKicked = false;
     this.lastDrawnVideoTime = -1;
     this.rvfcActive = false;
     this.screenMat.uniforms.uHasVideo.value = 0;
+    this.syncVideoElementVisibility(true);
     this.drawCaption(clip, this.activeIndex, this.currentTotal);
 
     if (!this.video.isConnected && typeof document !== 'undefined' && document.body) {
@@ -881,13 +924,15 @@ export class SkyCinema {
     daylightFactor: number,
     theme: HolidayThemeId,
     placementHeading = heading,
-    cameraYaw = heading
+    cameraYaw = heading,
+    preferForwardPlacement = true
   ): void {
     const camTrackDelta = Math.atan2(
       Math.sin(placementHeading - cameraYaw),
       Math.cos(placementHeading - cameraYaw)
     );
-    const relocateTarget = Math.abs(camTrackDelta) <= 0.55 ? placementHeading : cameraYaw;
+    const relocateTarget =
+      preferForwardPlacement || Math.abs(camTrackDelta) <= 0.55 ? placementHeading : cameraYaw;
 
     if (this.state === 'entering') {
       this.reveal = Math.min(1, this.reveal + dt / 1.15);
@@ -899,25 +944,17 @@ export class SkyCinema {
           Math.sin(cameraYaw - (this.cinemaHeading + this.curAzimuth)),
           Math.cos(cameraYaw - (this.cinemaHeading + this.curAzimuth))
         );
-        if (Math.abs(viewDelta) > 0.62) {
+        if (Math.abs(viewDelta) > 1.05) {
           this.offScreenSec += dt;
           const remaining =
             Number.isFinite(this.video.duration) && this.video.duration > 0
               ? this.video.duration - this.video.currentTime
               : 10;
-          if (this.offScreenSec >= 0.85 && remaining > 1.5 && !this.video.ended) {
+          if (this.offScreenSec >= 1.2 && remaining > 2.0 && !this.video.ended) {
             this.state = 'relocating';
           }
         } else {
           this.offScreenSec = Math.max(0, this.offScreenSec - dt * 2.0);
-          // Gently track gradual road curves when aligned with the viewer so the screen stays centered ahead
-          if (Math.abs(camTrackDelta) <= 0.45) {
-            const trackDelta = Math.atan2(
-              Math.sin(placementHeading - this.cinemaHeading),
-              Math.cos(placementHeading - this.cinemaHeading)
-            );
-            this.cinemaHeading += trackDelta * (1 - Math.exp(-0.75 * dt));
-          }
         }
       }
     } else if (this.state === 'relocating') {
@@ -936,6 +973,7 @@ export class SkyCinema {
         this.group.visible = false;
         this.hasPlaced = false;
         this.offScreenSec = 0;
+        this.syncVideoElementVisibility(false);
         this.video.pause();
         if (this.hasRequestedPlayback) {
           this.video.removeAttribute('src');
@@ -976,6 +1014,24 @@ export class SkyCinema {
 
     if (this.hasDecodedVideoFrame() && (!this.video.paused || !this.hasVideoFrame)) {
       this.blitVideoFrame(false);
+    }
+    if (
+      this.isActive() &&
+      !this.video.paused &&
+      !this.video.ended &&
+      this.video.currentTime >= 0.65 &&
+      !this.hasNonBlackFrame &&
+      !this.decoderKicked
+    ) {
+      this.decoderKicked = true;
+      try {
+        this.video.currentTime = Math.max(0.05, this.video.currentTime - 0.02);
+      } catch {
+        // Ignore seek kick errors
+      }
+      this.armVideoFrameCallback();
+      this.blitVideoFrame(true);
+      trackEvent('cinema_video_kick', { mode: this.mode });
     }
 
     this.screenMat.uniforms.uTime.value = time;

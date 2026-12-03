@@ -178,12 +178,14 @@ export class GigaFacadeCinema {
     for (const slot of slots) {
       const dx = slot.x - center.x;
       const dz = slot.z - center.z;
+      const ahead = dx * fwdX + dz * fwdZ;
+      const lateral = Math.abs(dx * -fwdZ + dz * fwdX);
+      if (ahead <= 4 || lateral > ahead * 1.05 + 22) continue;
       const dist = Math.hypot(dx, dz);
       // Must face toward the viewer so we don't allocate slots to back walls
       const faceDot = -dx * slot.nx - dz * slot.nz;
       if (faceDot <= -2.5) continue;
 
-      const ahead = dx * fwdX + dz * fwdZ;
       const aheadBonus = ahead > -10 ? -ahead * 0.45 : 60;
       const mainBonus = slot.isMainFace ? -8 : 0;
       const stickyBonus = this.activeSlotIds.has(slot.id) ? -18 : 0;

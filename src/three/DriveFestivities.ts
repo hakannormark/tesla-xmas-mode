@@ -2196,7 +2196,8 @@ export class DriveFestivities {
       halfWidth: number;
       speed: number;
     }> = [],
-    cameraYaw = heading
+    cameraYaw = heading,
+    preferForwardCinema = true
   ): EnvironmentState {
     this.time = time;
     this.lastHeading = heading;
@@ -2343,7 +2344,17 @@ export class DriveFestivities {
     }
 
     this.skyCinema.setVolume(Math.max(0.75, this.audio.getVolume()));
-    this.skyCinema.update(dt, time, center, heading, env.daylightFactor, env.theme, cinemaPlacementHeading, cameraYaw);
+    this.skyCinema.update(
+      dt,
+      time,
+      center,
+      heading,
+      env.daylightFactor,
+      env.theme,
+      cinemaPlacementHeading,
+      cameraYaw,
+      preferForwardCinema
+    );
     const cinemaReveal = this.skyCinema.getIntensity();
     if (this.cinemaSurface !== 'sky' && cinemaReveal > 0.001) {
       this.gigaCinema.update(
