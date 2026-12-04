@@ -143,6 +143,8 @@ function formatCountdown(netIso: string | null): { label: string; isToday: boole
   return { label: `T-${hours}h ${String(mins).padStart(2, '0')}m`, isToday };
 }
 
+const MAX_LIVE_FLIGHTS = 10;
+
 function pickRegionalSeeds(lat: number, lon: number): RegionalFlightSeed[] {
   if (lat > 54.5 && lon > 4 && lon < 32) {
     return [
@@ -189,6 +191,8 @@ interface AircraftReport {
   flight?: string;
   lat?: number;
   lon?: number;
+  origin?: string;
+  destination?: string;
   alt_baro?: number | string;
   gs?: number;
   track?: number;
@@ -372,13 +376,14 @@ export class LiveWorldDataManager {
   }
 
   private refreshFlights(now: number): void {
-    if (now - this.lastFlightsFetchMs < 15000) return;
+    if (now - this.lastFlightsFetchMs < 20000) return;
     this.lastFlightsFetchMs = now;
     this.lastFetchLat = this.lastLat;
     this.lastFetchLon = this.lastLon;
     const request = ++this.flightRequest;
-    const url = `https://api.adsb.lol/v2/lat/${this.lastLat.toFixed(3)}/lon/${this.lastLon.toFixed(3)}/dist/60`;
-    void this.fetchJson<{ ac?: AircraftReport[] }>(url, 5000).then(data => {
+    const path = `api/flights?lat=${this.lastLat.toFixed(2)}&lon=${this.lastLon.toFixed(2)}&dist=60`;
+    const url = typeof document !== 'undefined' ? new URL(path, document.baseURI).href : `/${path}`;
+    void this.fetchJson<{ ac?: AircraftReport[] }>(url, 7000).then(data => {
       if (request !== this.flightRequest) return;
       this.flightsLive = Array.isArray(data?.ac);
       this.aircraft = data?.ac ?? [];
@@ -419,18 +424,23 @@ export class LiveWorldDataManager {
     const nearby: LiveFlight[] = [];
     for (const p of this.aircraft) {
       if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon) || typeof p.alt_baro !== 'number' ||
-          !p.hex || (p.seen_pos ?? 0) > 60) continue;
+          p.alt_baro < 300 || !p.hex || (p.seen_pos ?? 0) > 60) continue;
       const gsKts = p.gs ?? 0;
       const trackDeg = p.track ?? 0;
       const elapsedSec = pollAgeSec + Math.min(20, Math.max(0, p.seen_pos ?? 0));
       const pos = deadReckonLatLon(p.lat!, p.lon!, trackDeg, gsKts, elapsedSec);
       const distanceKm = haversineKm(lat, lon, pos.lat, pos.lon);
       if (distanceKm > 111.2) continue;
+      const cleanFlight = p.flight?.trim();
+      const hasSeededRoute = Boolean(p.origin?.trim() && p.destination?.trim());
       nearby.push({
-        callsign: p.flight?.trim() || p.r || p.hex,
+        callsign: cleanFlight || p.r || p.hex,
         hex: p.hex,
         aircraft: p.t,
         registration: p.r,
+        originLabel: hasSeededRoute ? p.origin!.trim() : undefined,
+        destinationLabel: hasSeededRoute ? p.destination!.trim() : undefined,
+        routeResolved: false,
         altitudeM: Math.round(p.alt_baro * 0.3048),
         groundspeedKts: gsKts,
         headingDeg: trackDeg,
@@ -466,18 +476,28 @@ export class LiveWorldDataManager {
         airline: s.airline,
         originLabel: s.originLabel,
         destinationLabel: s.destinationLabel,
-        routeResolved: s.resolved,
+        routeResolved: false,
         altitudeM: s.altitudeM,
         groundspeedKts: s.groundspeedKts,
         headingDeg: s.headingDeg,
         bearingDeg,
         distanceKm,
-        isLive: s.resolved,
+        isLive: false,
       };
     });
 
-    const flights = this.gpsFlights && nearby.length > 0
-      ? nearby.sort((a, b) => a.distanceKm - b.distanceKm)
+    const sortedNearby = nearby
+      .sort((a, b) => {
+        const aNamed = a.callsign !== (a.registration || a.hex);
+        const bNamed = b.callsign !== (b.registration || b.hex);
+        if (aNamed !== bNamed) return aNamed ? -1 : 1;
+        return a.distanceKm - b.distanceKm;
+      })
+      .slice(0, MAX_LIVE_FLIGHTS);
+
+    const hasLiveNearby = this.flightsLive && sortedNearby.length > 0;
+    const flights = this.gpsFlights && sortedNearby.length > 0
+      ? sortedNearby
       : regionalFlights;
 
     const isAuroraAlert = this.kpIndex >= 4.0;
@@ -501,7 +521,7 @@ export class LiveWorldDataManager {
       nextSpaceXLaunchToday: cd.isToday,
       spaceXLive: this.spaceXLive,
       flights,
-      flightsLive: (this.flightsLive && nearby.length > 0) || this.regionalSeeds.some(s => s.resolved),
+      flightsLive: hasLiveNearby,
     };
   }
 }
