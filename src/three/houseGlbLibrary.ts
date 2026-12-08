@@ -118,6 +118,40 @@ function isSignOrTextNode(name: string): boolean {
   return /bokstäv|lettering|fris|skylt|text|plakat|banderoll/.test(lower);
 }
 
+const SIGN_TEX_KEYS = [
+  'map',
+  'emissiveMap',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'aoMap',
+  'alphaMap',
+  'bumpMap',
+  'lightMap',
+] as const;
+
+function collectKeptResources(root: THREE.Object3D): {
+  mats: Set<THREE.Material>;
+  texs: Set<THREE.Texture>;
+} {
+  const mats = new Set<THREE.Material>();
+  const texs = new Set<THREE.Texture>();
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of list) {
+      if (!m) continue;
+      mats.add(m);
+      const rec = m as unknown as Record<string, unknown>;
+      for (let i = 0; i < SIGN_TEX_KEYS.length; i++) {
+        const tex = rec[SIGN_TEX_KEYS[i]] as THREE.Texture | null | undefined;
+        if (tex && tex.isTexture) texs.add(tex);
+      }
+    }
+  });
+  return { mats, texs };
+}
 function tuneSharedMaterial(mat: THREE.Material): void {
   mat.userData = { ...mat.userData, shared: true };
   const std = mat as THREE.MeshStandardMaterial;
@@ -197,6 +231,8 @@ function normalizeTemplate(raw: THREE.Group): HouseTemplate {
         }
       }
       cleanGeo.userData = { ...cleanGeo.userData, shared: true };
+      cleanGeo.computeBoundingBox();
+      cleanGeo.computeBoundingSphere();
       const cleanInst = new THREE.InstancedMesh(cleanGeo, mat, inst.count);
       inst.matrixWorld.decompose(cleanInst.position, cleanInst.quaternion, cleanInst.scale);
       cleanInst.updateMatrix();
@@ -222,6 +258,8 @@ function normalizeTemplate(raw: THREE.Group): HouseTemplate {
       baked.userData = { ...baked.userData, shared: true };
       const fallbackMesh = new THREE.Mesh(baked, mesh.material);
       fallbackMesh.applyMatrix4(mesh.matrixWorld);
+      baked.computeBoundingBox();
+      baked.computeBoundingSphere();
       fallbackMesh.castShadow = false;
       fallbackMesh.receiveShadow = true;
       optimizedRoot.add(fallbackMesh);
@@ -244,6 +282,8 @@ function normalizeTemplate(raw: THREE.Group): HouseTemplate {
     if (geoms.length === 0) continue;
     if (geoms.length === 1) {
       geoms[0].userData = { ...geoms[0].userData, shared: true };
+      geoms[0].computeBoundingBox();
+      geoms[0].computeBoundingSphere();
       const single = new THREE.Mesh(geoms[0], mat);
       single.castShadow = false;
       single.receiveShadow = true;
@@ -287,6 +327,8 @@ function normalizeTemplate(raw: THREE.Group): HouseTemplate {
     if (merged) {
       for (const g of mergeInput) g.dispose();
       merged.userData = { ...merged.userData, shared: true };
+      merged.computeBoundingBox();
+      merged.computeBoundingSphere();
       const mergedMesh = new THREE.Mesh(merged, mat);
       mergedMesh.castShadow = false;
       mergedMesh.receiveShadow = true;
@@ -294,6 +336,8 @@ function normalizeTemplate(raw: THREE.Group): HouseTemplate {
     } else {
       for (const g of mergeInput) {
         g.userData = { ...g.userData, shared: true };
+        g.computeBoundingBox();
+        g.computeBoundingSphere();
         const fallbackMesh = new THREE.Mesh(g, mat);
         fallbackMesh.castShadow = false;
         fallbackMesh.receiveShadow = true;
@@ -309,11 +353,26 @@ function normalizeTemplate(raw: THREE.Group): HouseTemplate {
       mesh.geometry.dispose();
     }
   });
+  const kept = collectKeptResources(optimizedRoot);
   for (const node of signNodes) {
     node.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
-      if (mesh.isMesh && mesh.geometry) {
-        mesh.geometry.dispose();
+      if (mesh.isMesh) {
+        if (mesh.geometry) mesh.geometry.dispose();
+        if (mesh.material) {
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          for (const m of mats) {
+            if (!m || kept.mats.has(m)) continue;
+            const rec = m as unknown as Record<string, unknown>;
+            for (let i = 0; i < SIGN_TEX_KEYS.length; i++) {
+              const tex = rec[SIGN_TEX_KEYS[i]] as THREE.Texture | null | undefined;
+              if (tex && tex.isTexture && !kept.texs.has(tex)) {
+                tex.dispose();
+              }
+            }
+            m.dispose();
+          }
+        }
       }
     });
   }
@@ -356,7 +415,9 @@ function loadHouseTemplateByFile(file: string): Promise<HouseTemplate | null> {
           }
         );
       })
-  );
+  ).finally(() => {
+    pendingLoads.delete(file);
+  });
   pendingLoads.set(file, promise);
   return promise;
 }

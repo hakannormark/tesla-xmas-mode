@@ -1418,6 +1418,7 @@ export class ChristmasMap {
   private celebrated = new Set<string>();
   private buildingTargets: ChristmasBuildingTarget[] = [];
   private buildKey?: string;
+  private buildHouseMode?: HouseModelMode;
   private vents: THREE.Vector3[] = [];
   private smoke?: THREE.Points;
   private crossings = new Map<OsmRoadRibbon, CrossingEntry[]>();
@@ -4072,60 +4073,70 @@ export class ChristmasMap {
     const kitRev = this.houseMode === 'all_new' ? getModularKitRevision() : 0;
     const nextKey = `${snapshot.version}:${elevation ? elevationVersion : 'flat'}:${this.houseMode}:${kitRev}`;
     if (this.buildKey !== nextKey) {
-      this.buildKey = nextKey;
-      this.discardPendingJob();
-      this.pendingJob = {
-        key: nextKey,
-        snapshot,
-        elevation,
-        group: new THREE.Group(),
-        resources: createResourceBag(),
-        phase: 0,
-        phase0Step: 0,
-        phase0WaterIdx: 0,
-        phase0WoodIdx: 0,
-        junctions: new Map(),
-        roadSegs: [],
-        crossings: new Map(),
-        churches: [],
-        lakes: [],
-        woodlands: [],
-        yards: [],
-        lanterns: [],
-        vents: [],
-        buildingTargets: [],
-        signalLensEntries: [],
-        details: new Map(),
-        batches: new Map(),
-        modularBatches: new Map(),
-        glbPlacements: new Map(),
-        buildingIndex: 0,
-        gigaCount: 0,
-        heroHouseCount: 0,
-        modularBuildingCount: 0,
-        greenhouseCount: 0,
-        phase2Step: 0,
-        batchMergeIdx: 0,
-        modularBatchIdx: 0,
-        phase3Step: 0,
-        phase3PoiIdx: 0,
-        phase3StationIdx: 0,
-        phase4Step: 0,
-        detailIdx: 0,
-        phase4GlbIdx: 0,
-        superchargers: [],
-        superchargerSpots: [],
-        gigaFacadeSlots: [],
-      };
+      const canDeferRestart =
+        this.pendingJob !== null &&
+        this.pendingJob.snapshot.version === snapshot.version &&
+        this.buildHouseMode === this.houseMode;
+      if (!canDeferRestart) {
+        this.buildKey = nextKey;
+        this.buildHouseMode = this.houseMode;
+        this.discardPendingJob();
+        this.pendingJob = {
+          key: nextKey,
+          snapshot,
+          elevation,
+          group: new THREE.Group(),
+          resources: createResourceBag(),
+          phase: 0,
+          phase0Step: 0,
+          phase0WaterIdx: 0,
+          phase0WoodIdx: 0,
+          junctions: new Map(),
+          roadSegs: [],
+          crossings: new Map(),
+          churches: [],
+          lakes: [],
+          woodlands: [],
+          yards: [],
+          lanterns: [],
+          vents: [],
+          buildingTargets: [],
+          signalLensEntries: [],
+          details: new Map(),
+          batches: new Map(),
+          modularBatches: new Map(),
+          glbPlacements: new Map(),
+          buildingIndex: 0,
+          gigaCount: 0,
+          heroHouseCount: 0,
+          modularBuildingCount: 0,
+          greenhouseCount: 0,
+          phase2Step: 0,
+          batchMergeIdx: 0,
+          modularBatchIdx: 0,
+          phase3Step: 0,
+          phase3PoiIdx: 0,
+          phase3StationIdx: 0,
+          phase4Step: 0,
+          detailIdx: 0,
+          phase4GlbIdx: 0,
+          superchargers: [],
+          superchargerSpots: [],
+          gigaFacadeSlots: [],
+        };
+      }
     }
 
+    const r = this.retiringResources;
+    const retiringCount =
+      r.geometries.length + r.instances.length + r.dynamicAssets.length + r.superchargers.length;
     if (this.pendingJob) {
       // Keep frame pacing silky smooth on constrained GPUs during incremental chunk builds
-      const budgetMs = this.activeContent.children.length <= 1 ? 32 : isConstrainedGpu() ? 5.0 : 9.0;
+      const budgetMs = this.activeContent.children.length <= 1 ? 32 : isConstrainedGpu() ? 3.5 : 9.0;
       this.stepPendingJob(budgetMs);
-      this.stepRetiringDisposal(2);
+      this.stepRetiringDisposal(retiringCount > 50 ? 6 : 3);
     } else {
-      this.stepRetiringDisposal(6);
+      this.stepRetiringDisposal(retiringCount > 30 ? 8 : 4);
     }
   }
 
@@ -4148,19 +4159,29 @@ export class ChristmasMap {
       }
       total += length;
     }
-    const closest = this.crossings.get(road)?.map(c => {
-      let turn: 'left' | 'right' | 'straight' = 'straight';
-      if (!c.isCross) {
-        const fwdX = c.roadDx * direction;
-        const fwdZ = c.roadDz * direction;
-        const rightX = -fwdZ;
-        const rightZ = fwdX;
-        const dot = c.branchDx * rightX + c.branchDz * rightZ;
-        if (dot > 0.35) turn = 'right';
-        else if (dot < -0.35) turn = 'left';
+    const list = this.crossings.get(road);
+    if (!list || list.length === 0) return undefined;
+    let bestEntry: CrossingEntry | undefined;
+    let bestMeters = Infinity;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      const meters = (c.distance - along) * direction;
+      if (meters >= 4 && meters <= 250 && meters < bestMeters) {
+        bestMeters = meters;
+        bestEntry = c;
       }
-      return { name: c.name, meters: (c.distance - along) * direction, turn };
-    }).filter(c => c.meters >= 4 && c.meters <= 250).sort((a,b) => a.meters-b.meters)[0];
-    return closest && {...closest, meters: Math.round(closest.meters / 5)*5};
+    }
+    if (!bestEntry) return undefined;
+    let turn: 'left' | 'right' | 'straight' = 'straight';
+    if (!bestEntry.isCross) {
+      const fwdX = bestEntry.roadDx * direction;
+      const fwdZ = bestEntry.roadDz * direction;
+      const rightX = -fwdZ;
+      const rightZ = fwdX;
+      const dot = bestEntry.branchDx * rightX + bestEntry.branchDz * rightZ;
+      if (dot > 0.35) turn = 'right';
+      else if (dot < -0.35) turn = 'left';
+    }
+    return { name: bestEntry.name, meters: Math.round(bestMeters / 5) * 5, turn };
   }
 }

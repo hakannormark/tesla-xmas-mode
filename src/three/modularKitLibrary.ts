@@ -133,11 +133,42 @@ function scheduleLoad<T>(task: () => Promise<T>): Promise<T> {
   });
 }
 
+const MAT_TEX_KEYS = [
+  'map',
+  'emissiveMap',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'aoMap',
+  'alphaMap',
+  'bumpMap',
+  'lightMap',
+] as const;
+
+function disposeDuplicateMaterial(rawMat: THREE.Material, existing: THREE.Material): void {
+  if (rawMat === existing) return;
+  const rawRec = rawMat as unknown as Record<string, unknown>;
+  const existingRec = existing as unknown as Record<string, unknown>;
+  for (let i = 0; i < MAT_TEX_KEYS.length; i++) {
+    const k = MAT_TEX_KEYS[i];
+    const tex = rawRec[k] as THREE.Texture | null | undefined;
+    if (tex && tex.isTexture && tex !== existingRec[k]) {
+      tex.dispose();
+    }
+  }
+  rawMat.dispose();
+}
+
 function getOrCreateSharedMaterial(style: ModularStyleId, rawMat: THREE.Material): THREE.Material {
   const matName = rawMat.name || 'default';
   const key = matName === 'WindowGlow' ? 'global:WindowGlow' : `${style}:${matName}`;
   const existing = sharedMaterials.get(key);
-  if (existing) return existing;
+  if (existing) {
+    if (existing !== rawMat) {
+      disposeDuplicateMaterial(rawMat, existing);
+    }
+    return existing;
+  }
 
   rawMat.userData = { ...rawMat.userData, shared: true };
   if (matName === 'WindowGlow') {

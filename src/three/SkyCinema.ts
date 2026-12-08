@@ -379,6 +379,8 @@ export class SkyCinema {
   private lastProbeMs = 0;
   private lastDrawnVideoTime = -1;
   private lastFrameDrawMs = 0;
+  private playStartMs = 0;
+  private stillSeekTried = false;
   private rvfcActive = false;
   private playToken = 0;
   private hasRequestedPlayback = false;
@@ -696,6 +698,9 @@ export class SkyCinema {
       }
     });
     v.addEventListener('timeupdate', markVideoReady);
+    v.addEventListener('seeked', () => {
+      if (v === this.video) this.blitVideoFrame(true);
+    });
     v.addEventListener('resize', () => {
       if (v === this.video) this.blitVideoFrame(true);
     });
@@ -830,7 +835,7 @@ export class SkyCinema {
       requestVideoFrameCallback: (cb: () => void) => number;
     }).requestVideoFrameCallback(() => {
       this.rvfcActive = false;
-      if (!this.hasVideoFrame || this.video.currentTime !== this.lastDrawnVideoTime) {
+      if (!this.hasNonBlackFrame || !this.hasVideoFrame || this.video.currentTime !== this.lastDrawnVideoTime) {
         this.blitVideoFrame(true);
       }
       if (!this.video.paused && !this.video.ended && this.isActive()) {
@@ -844,8 +849,12 @@ export class SkyCinema {
     const now = performance.now();
     const curTime = this.video.currentTime;
     if (!force && this.hasVideoFrame) {
-      if (curTime === this.lastDrawnVideoTime && now - this.lastFrameDrawMs < 120) return true;
-      if (now - this.lastFrameDrawMs < 30) return true;
+      if (this.hasNonBlackFrame) {
+        if (curTime === this.lastDrawnVideoTime) return true;
+        if (now - this.lastFrameDrawMs < 30) return true;
+      } else if (now - this.lastFrameDrawMs < 120) {
+        return true;
+      }
     }
 
     const cw = this.frameCanvas.width;
@@ -869,7 +878,7 @@ export class SkyCinema {
     this.lastDrawnVideoTime = curTime;
     this.lastFrameDrawMs = now;
     this.hasVideoFrame = true;
-    if (!this.hasNonBlackFrame && curTime >= 0.4 && this.checkCanvasHasVideoPixels()) {
+    if (!this.hasNonBlackFrame && this.checkCanvasHasVideoPixels()) {
       this.hasNonBlackFrame = true;
       this.hasEverDecodedVideo = true;
       if (this.decoderKicked) {
@@ -902,6 +911,8 @@ export class SkyCinema {
     this.decoderKicked = false;
     this.lastProbeMs = 0;
     this.lastDrawnVideoTime = -1;
+    this.playStartMs = performance.now();
+    this.stillSeekTried = false;
     this.rvfcActive = false;
     if (this.directVideoTex) {
       this.directVideoTex.dispose();
@@ -1136,11 +1147,14 @@ export class SkyCinema {
 
     if (this.directVideoTex && this.hasDecodedVideoFrame() && !this.video.paused && !this.video.ended) {
       const vtTime = this.video.currentTime;
-      if (vtTime !== this.lastDrawnVideoTime) {
+      if (!this.hasNonBlackFrame || vtTime !== this.lastDrawnVideoTime) {
         this.lastDrawnVideoTime = vtTime;
         this.directVideoTex.needsUpdate = true;
       }
-    } else if (this.hasDecodedVideoFrame() && (!this.video.paused || !this.hasVideoFrame) && (!this.rvfcActive || !this.hasVideoFrame)) {
+    } else if (
+      this.hasDecodedVideoFrame() &&
+      (!this.hasNonBlackFrame || (!this.video.paused && (!this.rvfcActive || performance.now() - this.lastFrameDrawMs > 180)))
+    ) {
       this.blitVideoFrame(false);
     }
 
@@ -1153,9 +1167,29 @@ export class SkyCinema {
       !this.decoderKicked
     ) {
       this.decoderKicked = true;
-      if (!this.hasDecodedVideoFrame()) {
-        trackEvent('cinema_video_kick', { mode: this.mode });
-        void this.recoverFirstFrameWithFreshElement(this.playToken);
+      trackEvent('cinema_video_kick', { mode: this.mode });
+      void this.recoverFirstFrameWithFreshElement(this.playToken);
+    } else if (
+      this.isActive() &&
+      this.video.paused &&
+      !this.video.ended &&
+      !this.hasNonBlackFrame &&
+      !this.stillSeekTried &&
+      this.hasDecodedVideoFrame() &&
+      performance.now() - this.playStartMs >= 650
+    ) {
+      this.stillSeekTried = true;
+      try {
+        const target = Math.min(
+          1.8,
+          Math.max(
+            0.6,
+            Number.isFinite(this.video.duration) && this.video.duration > 2 ? this.video.duration * 0.2 : 1.5
+          )
+        );
+        this.video.currentTime = target;
+      } catch {
+        // Ignore seek errors on still-frame recovery
       }
     } else if (
       this.isActive() &&

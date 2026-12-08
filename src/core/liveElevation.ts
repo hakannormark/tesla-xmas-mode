@@ -1,11 +1,15 @@
+/// <reference types="vite/client" />
 import * as THREE from 'three';
+import { isConstrainedGpu } from './deviceProfile';
+import ElevationWorker from './elevationWorker?worker';
+import type { ElevationWorkerResponse } from './elevationWorker';
 
 const ZOOM = 14;
 const GRID_COUNT = 1 << ZOOM; // 16384
 const TILE_PX = 256;
 const METERS_PER_DEG_LAT = 110540;
 const METERS_PER_DEG_LON_EQ = 111320;
-const MAX_CACHED_TILES = 49;
+const MAX_CACHED_TILES = isConstrainedGpu() ? 25 : 49;
 
 interface TileEntry {
   status: 'loading' | 'ready' | 'failed';
@@ -66,6 +70,13 @@ export class LiveElevationManager {
   private notifyTimer?: number;
   private cachedSamplerKey = '';
   private cachedSamplerFn?: (x: number, z: number) => number;
+  private readonly gridBuf = new Float32Array(GRID_N * GRID_N);
+  private worker: Worker | null | undefined = undefined;
+  private nextWorkerReqId = 1;
+  private pendingWorkerReqs = new Map<
+    number,
+    { resolve: (res: Float32Array | null) => void; url: string }
+  >();
   private cacheEvictionGen = 0;
   private recentBounds: Array<{
     tx: number;
@@ -201,7 +212,73 @@ export class LiveElevationManager {
       });
   }
 
+  private getWorker(): Worker | null {
+    if (this.worker !== undefined) return this.worker;
+    if (typeof Worker === 'undefined') {
+      this.worker = null;
+      return null;
+    }
+    try {
+      const worker = new ElevationWorker();
+      worker.onmessage = (ev: MessageEvent<ElevationWorkerResponse>) => {
+        const msg = ev.data;
+        if (!msg) return;
+        const pending = this.pendingWorkerReqs.get(msg.reqId);
+        if (!pending) return;
+        this.pendingWorkerReqs.delete(msg.reqId);
+        if (msg.type === 'ok') {
+          pending.resolve(new Float32Array(msg.buffer));
+        } else if (msg.type === 'unsupported') {
+          this.worker = null;
+          try {
+            worker.terminate();
+          } catch {
+            // Ignore terminate error
+          }
+          void this.fetchTileMainThread(pending.url).then(pending.resolve, () => pending.resolve(null));
+        } else {
+          pending.resolve(null);
+        }
+      };
+      worker.onerror = () => {
+        this.worker = null;
+        for (const [id, pending] of this.pendingWorkerReqs) {
+          this.pendingWorkerReqs.delete(id);
+          void this.fetchTileMainThread(pending.url).then(pending.resolve, () => pending.resolve(null));
+        }
+        try {
+          worker.terminate();
+        } catch {
+          // Ignore terminate error
+        }
+      };
+      this.worker = worker;
+      return worker;
+    } catch {
+      this.worker = null;
+      return null;
+    }
+  }
+
   private async fetchTile(url: string): Promise<Float32Array | null> {
+    const worker = this.getWorker();
+    if (!worker) {
+      return this.fetchTileMainThread(url);
+    }
+    return new Promise<Float32Array | null>((resolve) => {
+      const reqId = this.nextWorkerReqId++;
+      this.pendingWorkerReqs.set(reqId, { resolve, url });
+      try {
+        worker.postMessage({ type: 'tile', reqId, url });
+      } catch {
+        this.pendingWorkerReqs.delete(reqId);
+        this.worker = null;
+        void this.fetchTileMainThread(url).then(resolve, () => resolve(null));
+      }
+    });
+  }
+
+  private async fetchTileMainThread(url: string): Promise<Float32Array | null> {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 4500);
     try {
@@ -375,7 +452,7 @@ export class LiveElevationManager {
       fyPlus[i] = latLonToTileFloat(originLat - (coord + d) / METERS_PER_DEG_LAT, originLon).fy;
     }
 
-    const baked = new Float32Array(GRID_N * GRID_N);
+    const baked = this.gridBuf;
     for (let gz = 0; gz < GRID_N; gz++) {
       const z = -GRID_HALF_M + gz * GRID_STEP_M;
       const fyC = fyCenter[gz];

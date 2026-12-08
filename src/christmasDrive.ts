@@ -318,9 +318,14 @@ if (!stage) {
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
 
-  const liveReliefGeo = new THREE.PlaneGeometry(1520, 1520, 128, 128).rotateX(-Math.PI / 2);
+  const liveReliefSegs = 128;
+  const liveReliefCols = liveReliefSegs + 1;
+  const liveReliefStep = 1520 / liveReliefSegs;
+  const liveReliefGeo = new THREE.PlaneGeometry(1520, 1520, liveReliefSegs, liveReliefSegs).rotateX(-Math.PI / 2);
   const liveReliefPosAttr = liveReliefGeo.attributes.position as THREE.BufferAttribute;
   liveReliefPosAttr.setUsage(THREE.DynamicDrawUsage);
+  const liveReliefNormAttr = liveReliefGeo.attributes.normal as THREE.BufferAttribute;
+  liveReliefNormAttr.setUsage(THREE.DynamicDrawUsage);
   const liveRelief = new THREE.Mesh(liveReliefGeo, groundMaterial);
   liveRelief.receiveShadow = true;
   liveRelief.visible = false;
@@ -339,7 +344,31 @@ if (!stage) {
       pos[idx + 1] = sampler(pos[idx], pos[idx + 2]) - 0.14;
     }
     liveReliefPosAttr.needsUpdate = true;
-    liveReliefGeo.computeVertexNormals();
+
+    const norm = liveReliefNormAttr.array as Float32Array;
+    const cols = liveReliefCols;
+    const maxCol = liveReliefSegs;
+    for (let iz = 0; iz < cols; iz++) {
+      const izUp = iz > 0 ? iz - 1 : 0;
+      const izDown = iz < maxCol ? iz + 1 : maxCol;
+      const invSpanZ = 1 / ((izDown - izUp) * liveReliefStep);
+      const rowOff = iz * cols;
+      const upOff = izUp * cols;
+      const downOff = izDown * cols;
+      for (let ix = 0; ix < cols; ix++) {
+        const ixLeft = ix > 0 ? ix - 1 : 0;
+        const ixRight = ix < maxCol ? ix + 1 : maxCol;
+        const invSpanX = 1 / ((ixRight - ixLeft) * liveReliefStep);
+        const dhdx = (pos[(rowOff + ixRight) * 3 + 1] - pos[(rowOff + ixLeft) * 3 + 1]) * invSpanX;
+        const dhdz = (pos[(downOff + ix) * 3 + 1] - pos[(upOff + ix) * 3 + 1]) * invSpanZ;
+        const invLen = 1 / Math.hypot(-dhdx, 1, -dhdz);
+        const idx = (rowOff + ix) * 3;
+        norm[idx] = -dhdx * invLen;
+        norm[idx + 1] = invLen;
+        norm[idx + 2] = -dhdz * invLen;
+      }
+    }
+    liveReliefNormAttr.needsUpdate = true;
   }
 
   function createTrialTerrain(): THREE.Mesh {
@@ -1589,7 +1618,8 @@ if (!stage) {
     }
 
     const flightSubDt = Math.min(0.35, Math.max(0, time - lastFlightStateSec));
-    for (const [fIdx, flight] of activeFlights.entries()) {
+    for (let fIdx = 0; fIdx < activeFlights.length; fIdx++) {
+      const flight = activeFlights[fIdx];
       const id = flight.hex || flight.callsign;
       const model = aircraftModels.get(id)!;
       // Smooth 60fps sub-poll dead-reckoning along true compass heading & groundspeed

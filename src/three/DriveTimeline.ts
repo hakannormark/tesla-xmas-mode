@@ -21,8 +21,21 @@ export class DriveTimeline {
     this.card = root.querySelector('[data-timeline-card]')!;
     this.card.querySelector<HTMLButtonElement>('[data-timeline-next]')!.onclick = () => this.advance();
     i18n.onChange(() => {
+      this.pruneSlotCache();
       if (this.enabled) this.renderCardText();
     });
+  }
+
+  private pruneSlotCache(): void {
+    const locale = i18n.getLocale();
+    const curKey = `${this.index}:${locale}`;
+    const nextIdx = (this.index + 1) % ELON_MILESTONES.length;
+    const nextKey = `${nextIdx}:${locale}`;
+    for (const [key, cached] of this.slotCache) {
+      if (key === curKey || key === nextKey || cached === this.slot) continue;
+      disposeTimelineGroup(cached.root);
+      this.slotCache.delete(key);
+    }
   }
 
   isEnabled(): boolean {
@@ -50,6 +63,7 @@ export class DriveTimeline {
     if (!slot) {
       slot = createRoadsideMilestoneEvent(index, 0, () => 0, 11.5, chosenSide);
       this.slotCache.set(key, slot);
+      this.pruneSlotCache();
     } else {
       slot.side = chosenSide;
       slot.announced = false;
@@ -86,6 +100,7 @@ export class DriveTimeline {
   advance(): void {
     this.clearPortal();
     this.index = (this.index+1)%ELON_MILESTONES.length;
+    this.pruneSlotCache();
     this.show();
   }
 
@@ -141,6 +156,7 @@ export class DriveTimeline {
       if (!this.slotCache.has(nextKey)) {
         const nextSide: -1 | 1 = nextIdx % 2 === 0 ? -1 : 1;
         this.slotCache.set(nextKey, createRoadsideMilestoneEvent(nextIdx, 0, () => 0, 11.5, nextSide));
+        this.pruneSlotCache();
       }
     }
     if (this.slot && this.anchor && snapshot) {
