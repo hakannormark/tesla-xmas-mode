@@ -98,21 +98,23 @@ function deadReckonLatLon(
   lon: number,
   trackDeg: number,
   groundspeedKts: number,
-  elapsedSec: number
+  elapsedSec: number,
+  out: { lat: number; lon: number } = { lat: 0, lon: 0 }
 ): { lat: number; lon: number } {
   const clampedSec = Math.max(0, Math.min(45, elapsedSec));
   if (clampedSec <= 0 || groundspeedKts <= 5 || !Number.isFinite(trackDeg)) {
-    return { lat, lon };
+    out.lat = lat;
+    out.lon = lon;
+    return out;
   }
   const distM = groundspeedKts * 0.514444 * clampedSec;
   const rad = (trackDeg * Math.PI) / 180;
   const dNorthM = Math.cos(rad) * distM;
   const dEastM = Math.sin(rad) * distM;
   const cosLat = Math.max(0.15, Math.cos((lat * Math.PI) / 180));
-  return {
-    lat: lat + dNorthM / 111320,
-    lon: lon + dEastM / (111320 * cosLat),
-  };
+  out.lat = lat + dNorthM / 111320;
+  out.lon = lon + dEastM / (111320 * cosLat);
+  return out;
 }
 
 function formatAirport(a?: AdsbDbAirport): string {
@@ -122,25 +124,41 @@ function formatAirport(a?: AdsbDbAirport): string {
   return [city, code].filter(Boolean).join(' · ') || 'Okänd';
 }
 
-function formatCountdown(netIso: string | null): { label: string; isToday: boolean } {
-  if (!netIso) return { label: 'T-12h 40m', isToday: false };
+function formatCountdown(
+  netIso: string | null,
+  out: { label: string; isToday: boolean } = { label: 'T-12h 40m', isToday: false }
+): { label: string; isToday: boolean } {
+  if (!netIso) {
+    out.label = 'T-12h 40m';
+    out.isToday = false;
+    return out;
+  }
   const targetMs = Date.parse(netIso);
-  if (!Number.isFinite(targetMs)) return { label: 'T-12h 40m', isToday: false };
+  if (!Number.isFinite(targetMs)) {
+    out.label = 'T-12h 40m';
+    out.isToday = false;
+    return out;
+  }
   const diffSec = Math.round((targetMs - Date.now()) / 1000);
   const absH = Math.abs(diffSec) / 3600;
   const isToday = absH <= 18;
   if (diffSec <= 0) {
     const minsAgo = Math.round(Math.abs(diffSec) / 60);
-    return {
-      label: minsAgo < 90 ? `T+${minsAgo}m LIVE!` : 'LIFTOFF!',
-      isToday,
-    };
+    out.label = minsAgo < 90 ? `T+${minsAgo}m LIVE!` : 'LIFTOFF!';
+    out.isToday = isToday;
+    return out;
   }
   const days = Math.floor(diffSec / 86400);
   const hours = Math.floor((diffSec % 86400) / 3600);
   const mins = Math.floor((diffSec % 3600) / 60);
-  if (days > 0) return { label: `T-${days}d ${hours}h`, isToday: false };
-  return { label: `T-${hours}h ${String(mins).padStart(2, '0')}m`, isToday };
+  if (days > 0) {
+    out.label = `T-${days}d ${hours}h`;
+    out.isToday = false;
+    return out;
+  }
+  out.label = `T-${hours}h ${String(mins).padStart(2, '0')}m`;
+  out.isToday = isToday;
+  return out;
 }
 
 const MAX_LIVE_FLIGHTS = 10;
@@ -232,6 +250,32 @@ export class LiveWorldDataManager {
   private gpsFlights = false;
   private flightRequest = 0;
   private flightsLive = false;
+  private readonly inFlightRoutes = new Set<string>();
+  private readonly drPosOut = { lat: 0, lon: 0 };
+  private readonly countdownOut = { label: 'T-12h 40m', isToday: false };
+  private readonly nearbyScratch: LiveFlight[] = [];
+  private readonly nearbyPool: LiveFlight[] = [];
+  private readonly regionalOut: LiveFlight[] = [];
+  private readonly stateOut: LiveWorldState = {
+    kpIndex: 3.3,
+    auroraLiveBoost: 1.38,
+    isAuroraAlert: false,
+    kpLive: false,
+    issLat: 51.5,
+    issLon: 10.2,
+    issDistanceKm: 0,
+    issBearingDeg: 0,
+    issVelocityKmh: 27600,
+    issNearby: true,
+    issLive: false,
+    nextSpaceXName: 'Falcon 9 · Starlink Holiday',
+    nextSpaceXNetIso: null,
+    nextSpaceXCountdown: 'T-12h 40m',
+    nextSpaceXLaunchToday: false,
+    spaceXLive: false,
+    flights: [],
+    flightsLive: false,
+  };
 
   private async fetchJson<T>(url: string, timeoutMs = 8000): Promise<T | null> {
     const ctrl = new AbortController();
@@ -327,33 +371,38 @@ export class LiveWorldDataManager {
     this.lastRouteSeedMs = now;
 
     this.regionalSeeds.forEach((seed) => {
-      if (seed.resolved) return;
+      if (seed.resolved || this.inFlightRoutes.has(seed.callsign)) return;
+      this.inFlightRoutes.add(seed.callsign);
       void this.fetchJson<{ response?: { flightroute?: AdsbDbFlightRoute } }>(
         `https://api.adsbdb.com/v0/callsign/${encodeURIComponent(seed.callsign)}`,
         6000
-      ).then((data) => {
-        const route = data?.response?.flightroute;
-        if (!route) return;
-        if (route.airline?.name) seed.airline = route.airline.name;
-        if (route.origin) seed.originLabel = formatAirport(route.origin);
-        if (route.destination) seed.destinationLabel = formatAirport(route.destination);
-        if (
-          Number.isFinite(route.origin?.latitude) &&
-          Number.isFinite(route.origin?.longitude) &&
-          Number.isFinite(route.destination?.latitude) &&
-          Number.isFinite(route.destination?.longitude)
-        ) {
-          seed.headingDeg = Math.round(
-            bearingDegBetween(
-              route.origin!.latitude!,
-              route.origin!.longitude!,
-              route.destination!.latitude!,
-              route.destination!.longitude!
-            )
-          );
-        }
-        seed.resolved = true;
-      });
+      )
+        .then((data) => {
+          const route = data?.response?.flightroute;
+          if (!route) return;
+          if (route.airline?.name) seed.airline = route.airline.name;
+          if (route.origin) seed.originLabel = formatAirport(route.origin);
+          if (route.destination) seed.destinationLabel = formatAirport(route.destination);
+          if (
+            Number.isFinite(route.origin?.latitude) &&
+            Number.isFinite(route.origin?.longitude) &&
+            Number.isFinite(route.destination?.latitude) &&
+            Number.isFinite(route.destination?.longitude)
+          ) {
+            seed.headingDeg = Math.round(
+              bearingDegBetween(
+                route.origin!.latitude!,
+                route.origin!.longitude!,
+                route.destination!.latitude!,
+                route.destination!.longitude!
+              )
+            );
+          }
+          seed.resolved = true;
+        })
+        .finally(() => {
+          this.inFlightRoutes.delete(seed.callsign);
+        });
     });
   }
 
@@ -417,111 +466,149 @@ export class LiveWorldDataManager {
     const issBearingDeg = Math.round(bearingDegBetween(lat, lon, this.issLat, this.issLon));
     const issNearby = issDistanceKm <= 2600 || !this.issLive;
 
-    const cd = formatCountdown(this.nextSpaceXNetIso);
+    const cd = formatCountdown(this.nextSpaceXNetIso, this.countdownOut);
 
     const nowMs = Date.now();
     const pollAgeSec = this.flightsFetchedAtMs > 0 ? Math.max(0, (nowMs - this.flightsFetchedAtMs) / 1000) : 0;
-    const nearby: LiveFlight[] = [];
-    for (const p of this.aircraft) {
+    const nearby = this.nearbyScratch;
+    nearby.length = 0;
+    let poolIdx = 0;
+    for (let i = 0; i < this.aircraft.length; i++) {
+      const p = this.aircraft[i];
       if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon) || typeof p.alt_baro !== 'number' ||
           p.alt_baro < 300 || !p.hex || (p.seen_pos ?? 0) > 60) continue;
       const gsKts = p.gs ?? 0;
       const trackDeg = p.track ?? 0;
       const elapsedSec = pollAgeSec + Math.min(20, Math.max(0, p.seen_pos ?? 0));
-      const pos = deadReckonLatLon(p.lat!, p.lon!, trackDeg, gsKts, elapsedSec);
+      const pos = deadReckonLatLon(p.lat!, p.lon!, trackDeg, gsKts, elapsedSec, this.drPosOut);
       const distanceKm = haversineKm(lat, lon, pos.lat, pos.lon);
       if (distanceKm > 111.2) continue;
       const cleanFlight = p.flight?.trim();
       const hasSeededRoute = Boolean(p.origin?.trim() && p.destination?.trim());
-      nearby.push({
-        callsign: cleanFlight || p.r || p.hex,
-        hex: p.hex,
-        aircraft: p.t,
-        registration: p.r,
-        originLabel: hasSeededRoute ? p.origin!.trim() : undefined,
-        destinationLabel: hasSeededRoute ? p.destination!.trim() : undefined,
-        routeResolved: false,
-        altitudeM: Math.round(p.alt_baro * 0.3048),
-        groundspeedKts: gsKts,
-        headingDeg: trackDeg,
-        bearingDeg: bearingDegBetween(lat, lon, pos.lat, pos.lon),
-        distanceKm,
-        isLive: true,
-      });
+      let item = this.nearbyPool[poolIdx];
+      if (!item) {
+        item = {
+          callsign: '',
+          altitudeM: 0,
+          headingDeg: 0,
+          groundspeedKts: 0,
+          bearingDeg: 0,
+          distanceKm: 0,
+          isLive: true,
+        };
+        this.nearbyPool.push(item);
+      }
+      poolIdx++;
+      item.callsign = cleanFlight || p.r || p.hex;
+      item.hex = p.hex;
+      item.aircraft = p.t;
+      item.registration = p.r;
+      item.airline = undefined;
+      item.originLabel = hasSeededRoute ? p.origin!.trim() : undefined;
+      item.destinationLabel = hasSeededRoute ? p.destination!.trim() : undefined;
+      item.routeResolved = false;
+      item.altitudeM = Math.round(p.alt_baro * 0.3048);
+      item.groundspeedKts = gsKts;
+      item.headingDeg = trackDeg;
+      item.bearingDeg = bearingDegBetween(lat, lon, pos.lat, pos.lon);
+      item.distanceKm = distanceKm;
+      item.isLive = true;
+      nearby.push(item);
     }
 
-    const t = nowMs / 1000;
-    const regionalFlights: LiveFlight[] = this.regionalSeeds.map((s, idx) => {
-      // Physically accurate straight-line transit along each aircraft's true headingDeg & groundspeedKts
-      // across a 64 km sky corridor (no pendulum wobble or flying sideways/backwards).
-      const speedKmS = (s.groundspeedKts * 0.514444) / 1000;
-      const baseRad = (s.baseBearing * Math.PI) / 180;
-      const baseEastKm = Math.sin(baseRad) * s.distanceKm;
-      const baseNorthKm = Math.cos(baseRad) * s.distanceKm;
-      const headRad = (s.headingDeg * Math.PI) / 180;
-      const dirEast = Math.sin(headRad);
-      const dirNorth = Math.cos(headRad);
-      const baseAlong = baseEastKm * dirEast + baseNorthKm * dirNorth;
-      const perpEast = baseEastKm - dirEast * baseAlong;
-      const perpNorth = baseNorthKm - dirNorth * baseAlong;
-      const corridorKm = 64;
-      const alongKm = (((t * speedKmS + idx * 17.3) % corridorKm) + corridorKm) % corridorKm - corridorKm * 0.5;
-      const curEastKm = perpEast + dirEast * alongKm;
-      const curNorthKm = perpNorth + dirNorth * alongKm;
-      const bearingDeg = ((Math.atan2(curEastKm, curNorthKm) * 180) / Math.PI + 360) % 360;
-      const distanceKm = Math.max(4, Math.hypot(curEastKm, curNorthKm));
-      return {
-        callsign: s.callsign,
-        aircraft: s.aircraft,
-        airline: s.airline,
-        originLabel: s.originLabel,
-        destinationLabel: s.destinationLabel,
-        routeResolved: false,
-        altitudeM: s.altitudeM,
-        groundspeedKts: s.groundspeedKts,
-        headingDeg: s.headingDeg,
-        bearingDeg,
-        distanceKm,
-        isLive: false,
-      };
-    });
-
-    const sortedNearby = nearby
-      .sort((a, b) => {
+    if (nearby.length > 1) {
+      nearby.sort((a, b) => {
         const aNamed = a.callsign !== (a.registration || a.hex);
         const bNamed = b.callsign !== (b.registration || b.hex);
         if (aNamed !== bNamed) return aNamed ? -1 : 1;
         return a.distanceKm - b.distanceKm;
-      })
-      .slice(0, MAX_LIVE_FLIGHTS);
+      });
+    }
+    if (nearby.length > MAX_LIVE_FLIGHTS) {
+      nearby.length = MAX_LIVE_FLIGHTS;
+    }
 
-    const hasLiveNearby = this.flightsLive && sortedNearby.length > 0;
-    const flights = this.gpsFlights && sortedNearby.length > 0
-      ? sortedNearby
-      : regionalFlights;
+    const useLiveNearby = this.gpsFlights && nearby.length > 0;
+    const hasLiveNearby = this.flightsLive && nearby.length > 0;
 
+    if (!useLiveNearby) {
+      const t = nowMs / 1000;
+      const seeds = this.regionalSeeds;
+      this.regionalOut.length = seeds.length;
+      for (let idx = 0; idx < seeds.length; idx++) {
+        const s = seeds[idx];
+        // Physically accurate straight-line transit along each aircraft's true headingDeg & groundspeedKts
+        // across a 64 km sky corridor (no pendulum wobble or flying sideways/backwards).
+        const speedKmS = (s.groundspeedKts * 0.514444) / 1000;
+        const baseRad = (s.baseBearing * Math.PI) / 180;
+        const baseEastKm = Math.sin(baseRad) * s.distanceKm;
+        const baseNorthKm = Math.cos(baseRad) * s.distanceKm;
+        const headRad = (s.headingDeg * Math.PI) / 180;
+        const dirEast = Math.sin(headRad);
+        const dirNorth = Math.cos(headRad);
+        const baseAlong = baseEastKm * dirEast + baseNorthKm * dirNorth;
+        const perpEast = baseEastKm - dirEast * baseAlong;
+        const perpNorth = baseNorthKm - dirNorth * baseAlong;
+        const corridorKm = 64;
+        const alongKm = (((t * speedKmS + idx * 17.3) % corridorKm) + corridorKm) % corridorKm - corridorKm * 0.5;
+        const curEastKm = perpEast + dirEast * alongKm;
+        const curNorthKm = perpNorth + dirNorth * alongKm;
+        const bearingDeg = ((Math.atan2(curEastKm, curNorthKm) * 180) / Math.PI + 360) % 360;
+        const distanceKm = Math.max(4, Math.hypot(curEastKm, curNorthKm));
+
+        let item = this.regionalOut[idx];
+        if (!item) {
+          item = {
+            callsign: s.callsign,
+            altitudeM: s.altitudeM,
+            headingDeg: s.headingDeg,
+            groundspeedKts: s.groundspeedKts,
+            bearingDeg,
+            distanceKm,
+            isLive: false,
+          };
+          this.regionalOut[idx] = item;
+        }
+        item.callsign = s.callsign;
+        item.hex = undefined;
+        item.aircraft = s.aircraft;
+        item.registration = undefined;
+        item.airline = s.airline;
+        item.originLabel = s.originLabel;
+        item.destinationLabel = s.destinationLabel;
+        item.routeResolved = false;
+        item.altitudeM = s.altitudeM;
+        item.groundspeedKts = s.groundspeedKts;
+        item.headingDeg = s.headingDeg;
+        item.bearingDeg = bearingDeg;
+        item.distanceKm = distanceKm;
+        item.isLive = false;
+      }
+    }
+
+    const flights = useLiveNearby ? nearby : this.regionalOut;
     const isAuroraAlert = this.kpIndex >= 4.0;
     const auroraLiveBoost = Math.max(0.75, Math.min(2.15, 0.72 + this.kpIndex * 0.2));
 
-    return {
-      kpIndex: this.kpIndex,
-      auroraLiveBoost,
-      isAuroraAlert,
-      kpLive: this.kpLive,
-      issLat: this.issLat,
-      issLon: this.issLon,
-      issDistanceKm,
-      issBearingDeg,
-      issVelocityKmh: this.issVelocityKmh,
-      issNearby,
-      issLive: this.issLive,
-      nextSpaceXName: this.nextSpaceXName,
-      nextSpaceXNetIso: this.nextSpaceXNetIso,
-      nextSpaceXCountdown: cd.label,
-      nextSpaceXLaunchToday: cd.isToday,
-      spaceXLive: this.spaceXLive,
-      flights,
-      flightsLive: hasLiveNearby,
-    };
+    const out = this.stateOut;
+    out.kpIndex = this.kpIndex;
+    out.auroraLiveBoost = auroraLiveBoost;
+    out.isAuroraAlert = isAuroraAlert;
+    out.kpLive = this.kpLive;
+    out.issLat = this.issLat;
+    out.issLon = this.issLon;
+    out.issDistanceKm = issDistanceKm;
+    out.issBearingDeg = issBearingDeg;
+    out.issVelocityKmh = this.issVelocityKmh;
+    out.issNearby = issNearby;
+    out.issLive = this.issLive;
+    out.nextSpaceXName = this.nextSpaceXName;
+    out.nextSpaceXNetIso = this.nextSpaceXNetIso;
+    out.nextSpaceXCountdown = cd.label;
+    out.nextSpaceXLaunchToday = cd.isToday;
+    out.spaceXLive = this.spaceXLive;
+    out.flights = flights;
+    out.flightsLive = hasLiveNearby;
+    return out;
   }
 }

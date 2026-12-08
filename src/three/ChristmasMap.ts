@@ -43,11 +43,10 @@ import {
   MODULAR_URBAN_STYLES,
   type ModularModuleName,
   type ModularStyleId,
+  appendTransformedModularPart,
   getLoadedModularStyle,
   getModularKitRevision,
   preloadModularKit,
-  transformMiteredEavePart,
-  transformModularPart,
   updateModularKitAtmosphere,
 } from './modularKitLibrary';
 
@@ -1082,17 +1081,33 @@ export interface ChristmasMapData {
   elevation?: (x: number, z: number) => number;
 }
 
+const subMidCache = new Map<number, number>();
+const subVertsX: number[] = [];
+const subVertsY: number[] = [];
+const subVertsZ: number[] = [];
+const subUvsU: number[] = [];
+const subUvsV: number[] = [];
+let subTrisA: number[] = [];
+let subTrisB: number[] = [];
+
 function subdivideForElevation(geometry: THREE.BufferGeometry, maxEdgeM = 16): THREE.BufferGeometry {
   const posAttr = geometry.attributes.position;
   if (!posAttr || posAttr.count < 3) return geometry;
   const uvAttr = geometry.attributes.uv;
   const indexAttr = geometry.index;
 
-  const vertsX: number[] = new Array(posAttr.count);
-  const vertsY: number[] = new Array(posAttr.count);
-  const vertsZ: number[] = new Array(posAttr.count);
-  const uvsU: number[] | null = uvAttr ? new Array(posAttr.count) : null;
-  const uvsV: number[] | null = uvAttr ? new Array(posAttr.count) : null;
+  const vertsX = subVertsX;
+  const vertsY = subVertsY;
+  const vertsZ = subVertsZ;
+  vertsX.length = posAttr.count;
+  vertsY.length = posAttr.count;
+  vertsZ.length = posAttr.count;
+  const uvsU = uvAttr ? subUvsU : null;
+  const uvsV = uvAttr ? subUvsV : null;
+  if (uvsU && uvsV) {
+    uvsU.length = posAttr.count;
+    uvsV.length = posAttr.count;
+  }
   for (let i = 0; i < posAttr.count; i++) {
     vertsX[i] = posAttr.getX(i);
     vertsY[i] = posAttr.getY(i);
@@ -1103,12 +1118,13 @@ function subdivideForElevation(geometry: THREE.BufferGeometry, maxEdgeM = 16): T
     }
   }
 
-  let tris: number[];
+  let tris = subTrisA;
+  let nextTris = subTrisB;
   if (indexAttr) {
-    tris = new Array(indexAttr.count);
+    tris.length = indexAttr.count;
     for (let i = 0; i < indexAttr.count; i++) tris[i] = indexAttr.getX(i);
   } else {
-    tris = new Array(posAttr.count);
+    tris.length = posAttr.count;
     for (let i = 0; i < posAttr.count; i++) tris[i] = i;
   }
 
@@ -1126,12 +1142,12 @@ function subdivideForElevation(geometry: THREE.BufferGeometry, maxEdgeM = 16): T
 
   for (let pass = 0; pass < MAX_PASSES; pass++) {
     if (tris.length / 3 >= MAX_TRIS) break;
-    const midCache = new Map<string, number>();
+    subMidCache.clear();
     const getMid = (a: number, b: number): number => {
       const lo = a < b ? a : b;
       const hi = a < b ? b : a;
-      const k = `${lo}_${hi}`;
-      const cached = midCache.get(k);
+      const k = lo * 1048576 + hi;
+      const cached = subMidCache.get(k);
       if (cached !== undefined) return cached;
       const idx = vertsX.length;
       vertsX.push((vertsX[a] + vertsX[b]) * 0.5);
@@ -1141,11 +1157,11 @@ function subdivideForElevation(geometry: THREE.BufferGeometry, maxEdgeM = 16): T
         uvsU.push((uvsU[a] + uvsU[b]) * 0.5);
         uvsV.push((uvsV[a] + uvsV[b]) * 0.5);
       }
-      midCache.set(k, idx);
+      subMidCache.set(k, idx);
       return idx;
     };
 
-    const nextTris: number[] = [];
+    nextTris.length = 0;
     let anySplit = false;
 
     for (let i = 0; i < tris.length; i += 3) {
@@ -1197,9 +1213,13 @@ function subdivideForElevation(geometry: THREE.BufferGeometry, maxEdgeM = 16): T
       }
     }
 
+    const tmp = tris;
     tris = nextTris;
+    nextTris = tmp;
     if (!anySplit) break;
   }
+  subTrisA = tris;
+  subTrisB = nextTris;
 
   if (!subdivided) return geometry;
 
@@ -1219,7 +1239,7 @@ function subdivideForElevation(geometry: THREE.BufferGeometry, maxEdgeM = 16): T
     geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   }
   geometry.deleteAttribute('normal');
-  geometry.setIndex(tris);
+  geometry.setIndex(tris.slice());
   geometry.computeVertexNormals();
   return geometry;
 }
@@ -1313,6 +1333,11 @@ interface DetailBucket {
   colors?: string[];
 }
 
+interface ModularBatchBuffer {
+  pos: number[];
+  norm: number[];
+}
+
 interface MapBuildJob {
   key: string;
   snapshot: OsmMapSnapshot;
@@ -1320,6 +1345,9 @@ interface MapBuildJob {
   group: THREE.Group;
   resources: ResourceBag;
   phase: 0 | 1 | 2 | 3 | 4;
+  phase0Step: number;
+  phase0WaterIdx: number;
+  phase0WoodIdx: number;
   junctions: ReturnType<typeof roadJunctions>;
   clearance?: ReturnType<typeof mapClearance>;
   roadSegs: RoadSeg[];
@@ -1335,17 +1363,30 @@ interface MapBuildJob {
   signalLenses?: THREE.InstancedMesh;
   details: Map<THREE.Material, DetailBucket>;
   batches: Map<THREE.Material, THREE.BufferGeometry[]>;
+  modularBatches: Map<THREE.Material, ModularBatchBuffer>;
   glbPlacements: Map<string, GlbHousePlacement[]>;
   buildingIndex: number;
   gigaCount: number;
   heroHouseCount: number;
   modularBuildingCount: number;
   greenhouseCount: number;
-  roadPropsDone: boolean;
+  phase2Step: number;
   batchKeys?: THREE.Material[];
   batchMergeIdx: number;
+  modularBatchKeys?: THREE.Material[];
+  modularBatchIdx: number;
+  phase3Step: number;
+  phase3ChargerPois?: OsmMapSnapshot['pois'];
+  phase3PoiIdx: number;
+  phase3StationIdx: number;
+  phase3Planted?: OsmPoint2D[];
+  phase3PlazaSpots?: OsmPoint2D[];
+  phase3Birches?: OsmPoint2D[];
+  phase4Step: number;
   detailKeys?: THREE.Material[];
   detailIdx: number;
+  phase4GlbEntries?: Array<[string, GlbHousePlacement[]]>;
+  phase4GlbIdx: number;
   smoke?: THREE.Points;
   superchargers: SuperchargerPlazaHandle[];
   superchargerSpots: Array<{ x: number; z: number; radius: number }>;
@@ -1361,13 +1402,15 @@ const sigAmberOff = new THREE.Color(0x332008);
 const sigRedOn = new THREE.Color(0xff3b52);
 const sigRedOff = new THREE.Color(0x320c13);
 
+const EMPTY_GIGA_SLOTS: GigaFacadeSlot[] = [];
+
 export class ChristmasMap {
   readonly group = new THREE.Group();
   readonly villageLights = new VillageLights();
   readonly mapData: ChristmasMapData = { churches: [], lakes: [], woodlands: [] };
   private activeContent = new THREE.Group();
   private activeResources: ResourceBag = createResourceBag();
-  private retiringResources: ResourceBag | null = null;
+  private retiringResources: ResourceBag = createResourceBag();
   private pendingJob: MapBuildJob | null = null;
   private readonly celebrationGroup = new THREE.Group();
   private readonly animCenter = new THREE.Vector3();
@@ -1380,7 +1423,10 @@ export class ChristmasMap {
   private crossings = new Map<OsmRoadRibbon, CrossingEntry[]>();
   private signalLenses?: THREE.InstancedMesh;
   private signalLensMeta: Array<{ role: 'red' | 'amber' | 'green'; phase: number }> = [];
+  private signalLensStates: Int8Array = new Int8Array(0);
   private gigaFacadeSlots: GigaFacadeSlot[] = [];
+  private readonly gigaSlotPool: GigaFacadeSlot[] = [];
+  private readonly gigaSlotOut: GigaFacadeSlot[] = [];
   private houseMode: HouseModelMode = (() => {
     try {
       if (typeof localStorage === 'undefined') return 'all_new';
@@ -1431,38 +1477,89 @@ export class ChristmasMap {
     this.villageLights.group.position.add(offset);
   }
 
+  private retireResourceBag(bag: ResourceBag): void {
+    const r = this.retiringResources;
+    for (let i = 0; i < bag.geometries.length; i++) r.geometries.push(bag.geometries[i]);
+    for (let i = 0; i < bag.instances.length; i++) r.instances.push(bag.instances[i]);
+    for (let i = 0; i < bag.dynamicAssets.length; i++) r.dynamicAssets.push(bag.dynamicAssets[i]);
+    for (let i = 0; i < bag.superchargers.length; i++) r.superchargers.push(bag.superchargers[i]);
+    bag.geometries = [];
+    bag.instances = [];
+    bag.dynamicAssets = [];
+    bag.superchargers = [];
+  }
+
+  private stepRetiringDisposal(maxItems = 4): void {
+    const r = this.retiringResources;
+    let ops = 0;
+    while (ops < maxItems && r.geometries.length > 0) {
+      r.geometries.pop()!.dispose();
+      ops++;
+    }
+    while (ops < maxItems && r.instances.length > 0) {
+      r.instances.pop()!.dispose();
+      ops++;
+    }
+    while (ops < maxItems && r.dynamicAssets.length > 0) {
+      const asset = r.dynamicAssets.pop()!;
+      asset.geometry?.dispose();
+      asset.texture?.dispose();
+      asset.material.dispose();
+      ops++;
+    }
+    if (ops < maxItems && r.superchargers.length > 0) {
+      r.superchargers.pop()!.dispose();
+    }
+  }
+
   private flushRetiringResources(): void {
-    if (!this.retiringResources) return;
     disposeResourceBag(this.retiringResources);
-    this.retiringResources = null;
   }
 
   animate(time: number, center: THREE.Vector3): void {
     this.animCenter.copy(center).sub(this.activeContent.position);
     this.villageLights.update(time, this.animCenter);
-    for (const node of this.celebrationNodes) {
+    for (let i = 0; i < this.celebrationNodes.length; i++) {
+      const node = this.celebrationNodes[i];
       node.star.rotation.y = time * 2.2 + node.phase;
       node.star.position.y = node.baseY + Math.sin(time * 3.4 + node.phase) * 0.16;
       node.halo.material.opacity = 0.62 + 0.18 * Math.sin(time * 4.0 + node.phase);
     }
     if (this.signalLenses && this.signalLensMeta.length) {
+      let colorDirty = false;
       for (let i = 0; i < this.signalLensMeta.length; i++) {
         const meta = this.signalLensMeta[i];
         const cyc = (time + meta.phase) % 12;
         if (meta.role === 'green') {
-          this.signalLenses.setColorAt(i, cyc < 5.5 ? sigGreenOn : sigGreenOff);
+          const on = cyc < 5.5 ? 1 : 0;
+          if (this.signalLensStates[i] !== on) {
+            this.signalLensStates[i] = on;
+            this.signalLenses.setColorAt(i, on ? sigGreenOn : sigGreenOff);
+            colorDirty = true;
+          }
         } else if (meta.role === 'amber') {
-          this.signalLenses.setColorAt(i, cyc >= 5.5 && cyc < 7.0 ? sigAmberOn : sigAmberOff);
+          const on = cyc >= 5.5 && cyc < 7.0 ? 1 : 0;
+          if (this.signalLensStates[i] !== on) {
+            this.signalLensStates[i] = on;
+            this.signalLenses.setColorAt(i, on ? sigAmberOn : sigAmberOff);
+            colorDirty = true;
+          }
         } else {
-          this.signalLenses.setColorAt(i, cyc >= 7.0 ? sigRedOn : sigRedOff);
+          const on = cyc >= 7.0 ? 1 : 0;
+          if (this.signalLensStates[i] !== on) {
+            this.signalLensStates[i] = on;
+            this.signalLenses.setColorAt(i, on ? sigRedOn : sigRedOff);
+            colorDirty = true;
+          }
         }
       }
-      if (this.signalLenses.instanceColor) this.signalLenses.instanceColor.needsUpdate = true;
+      if (colorDirty && this.signalLenses.instanceColor) this.signalLenses.instanceColor.needsUpdate = true;
     }
     if (!this.smoke) return;
     const position = this.smoke.geometry.attributes.position;
     let used = 0;
-    for (const [id, vent] of this.vents.entries()) {
+    for (let id = 0; id < this.vents.length; id++) {
+      const vent = this.vents[id];
       if (Math.hypot(vent.x - this.animCenter.x, vent.z - this.animCenter.z) > 155) continue;
       for (let i = 0; i < 4; i++) {
         const age = (time * 0.27 + i * 0.25 + id * 0.43) % 1;
@@ -1527,14 +1624,35 @@ export class ChristmasMap {
   }
 
   getGigaFacadeSlots(center: OsmPoint2D, maxDist = 200): GigaFacadeSlot[] {
+    if (this.gigaFacadeSlots.length === 0) return EMPTY_GIGA_SLOTS;
     const ox = this.activeContent.position.x;
     const oz = this.activeContent.position.z;
-    const out: GigaFacadeSlot[] = [];
-    for (const slot of this.gigaFacadeSlots) {
+    const out = this.gigaSlotOut;
+    out.length = 0;
+    let poolIdx = 0;
+    for (let i = 0; i < this.gigaFacadeSlots.length; i++) {
+      const slot = this.gigaFacadeSlots[i];
       const wx = slot.x + ox;
       const wz = slot.z + oz;
       if (Math.hypot(wx - center.x, wz - center.z) <= maxDist) {
-        out.push({ ...slot, x: wx, z: wz });
+        let entry = this.gigaSlotPool[poolIdx];
+        if (!entry) {
+          entry = { ...slot, x: wx, z: wz };
+          this.gigaSlotPool[poolIdx] = entry;
+        } else {
+          entry.id = slot.id;
+          entry.x = wx;
+          entry.y = slot.y;
+          entry.z = wz;
+          entry.nx = slot.nx;
+          entry.nz = slot.nz;
+          entry.yaw = slot.yaw;
+          entry.width = slot.width;
+          entry.height = slot.height;
+          entry.isMainFace = slot.isMainFace;
+        }
+        out.push(entry);
+        poolIdx++;
       }
     }
     return out;
@@ -1549,14 +1667,19 @@ export class ChristmasMap {
     job.group.add(mesh);
   }
 
-  private discardPendingJob(): void {
+  private discardPendingJob(immediate = false): void {
     const job = this.pendingJob;
     if (!job) return;
-    disposeResourceBag(job.resources);
+    if (immediate) {
+      disposeResourceBag(job.resources);
+    } else {
+      this.retireResourceBag(job.resources);
+    }
     for (const parts of job.batches.values()) {
       parts.forEach(part => part.dispose());
     }
     job.batches.clear();
+    job.modularBatches.clear();
     job.group.traverse((obj) => {
       obj.userData = { ...obj.userData, disposed: true };
     });
@@ -1566,12 +1689,13 @@ export class ChristmasMap {
 
   dispose(): void {
     activeSuperchargerMaps.delete(this);
-    this.discardPendingJob();
+    this.discardPendingJob(true);
     this.flushRetiringResources();
     disposeResourceBag(this.activeResources);
     this.celebrationNodes = [];
     this.signalLenses = undefined;
     this.signalLensMeta = [];
+    this.signalLensStates = new Int8Array(0);
     this.celebrationGroup.clear();
     this.activeContent.clear();
     this.group.clear();
@@ -1625,22 +1749,23 @@ export class ChristmasMap {
   private jobBatchGeometry(job: MapBuildJob, geometry: THREE.BufferGeometry, material: THREE.Material, tintHex?: string): void {
     const position = geometry.attributes.position;
     const normal = geometry.attributes.normal;
-    const uv: number[] = [];
-    for (let i = 0; i < position.count; i++) {
+    const count = position.count;
+    const uv = new Float32Array(count * 2);
+    for (let i = 0; i < count; i++) {
       const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
-      uv.push(Math.abs(normal.getX(i)) > 0.65 ? z * 0.48 : x * 0.48,
-        Math.abs(normal.getY(i)) > 0.55 ? z * 0.48 : y * 0.48);
+      uv[i * 2] = Math.abs(normal.getX(i)) > 0.65 ? z * 0.48 : x * 0.48;
+      uv[i * 2 + 1] = Math.abs(normal.getY(i)) > 0.55 ? z * 0.48 : y * 0.48;
     }
-    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     if (tintHex !== undefined) {
       batchTintColor.set(tintHex);
-      const colors = new Float32Array(position.count * 3);
-      for (let i = 0; i < position.count; i++) {
+      const colors = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
         colors[i * 3] = batchTintColor.r;
         colors[i * 3 + 1] = batchTintColor.g;
         colors[i * 3 + 2] = batchTintColor.b;
       }
-      geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     }
     let geometries = job.batches.get(material);
     if (!geometries) {
@@ -1650,9 +1775,19 @@ export class ChristmasMap {
     geometries.push(geometry);
   }
 
-  private jobBatchModularGeometry(job: MapBuildJob, geometry: THREE.BufferGeometry, material: THREE.Material): void {
+  private getModularBatch(job: MapBuildJob, material: THREE.Material): ModularBatchBuffer {
+    let bucket = job.modularBatches.get(material);
+    if (!bucket) {
+      bucket = { pos: [], norm: [] };
+      job.modularBatches.set(material, bucket);
+    }
+    return bucket;
+  }
+
+  private jobAppendRawModularGeometry(job: MapBuildJob, geometry: THREE.BufferGeometry, material: THREE.Material): void {
     const g = geometry.index ? geometry.toNonIndexed() : geometry;
-    if (!g.attributes.position || g.attributes.position.count === 0) {
+    const pos = g.attributes.position;
+    if (!pos || pos.count === 0) {
       g.dispose();
       if (g !== geometry) geometry.dispose();
       return;
@@ -1660,96 +1795,129 @@ export class ChristmasMap {
     if (!g.attributes.normal) {
       g.computeVertexNormals();
     }
-    for (const attr of Object.keys(g.attributes)) {
-      if (attr !== 'position' && attr !== 'normal') {
-        g.deleteAttribute(attr);
-      }
+    const norm = g.attributes.normal;
+    const bucket = this.getModularBatch(job, material);
+    for (let i = 0; i < pos.count; i++) {
+      bucket.pos.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+      bucket.norm.push(norm.getX(i), norm.getY(i), norm.getZ(i));
     }
+    g.dispose();
     if (g !== geometry) geometry.dispose();
-    let geometries = job.batches.get(material);
-    if (!geometries) {
-      geometries = [];
-      job.batches.set(material, geometries);
-    }
-    geometries.push(g);
   }
 
-  private stepPhase0Surfaces(job: MapBuildJob): void {
+  private stepPhase0Surfaces(job: MapBuildJob, tStart: number, budgetMs: number): boolean {
     const { snapshot, elevation } = job;
-    const nodes = new Map<string, Set<OsmRoadRibbon>>();
-    const key = (p: OsmPoint2D) => p.x.toFixed(2) + ',' + p.z.toFixed(2);
-    for (const road of snapshot.roads) {
-      for (const p of road.points) {
-        const id = key(p);
-        let set = nodes.get(id);
-        if (!set) {
-          set = new Set();
-          nodes.set(id, set);
+    if (job.phase0Step === 0) {
+      const nodes = new Map<string, Set<OsmRoadRibbon>>();
+      const key = (p: OsmPoint2D) => p.x.toFixed(2) + ',' + p.z.toFixed(2);
+      for (const road of snapshot.roads) {
+        for (const p of road.points) {
+          const id = key(p);
+          let set = nodes.get(id);
+          if (!set) {
+            set = new Set();
+            nodes.set(id, set);
+          }
+          set.add(road);
         }
-        set.add(road);
       }
+      for (const road of snapshot.roads) {
+        let distance = 0;
+        job.crossings.set(road, road.points.flatMap((point, i) => {
+          const prev = road.points[i - 1];
+          const next = road.points[i + 1];
+          if (prev) distance += Math.hypot(point.x - prev.x, point.z - prev.z);
+          const other = [...(nodes.get(key(point)) ?? [])].find(r => r !== road && r.name && r.name !== road.name);
+          if (!other?.name) return [];
+          const rA = prev ?? point;
+          const rB = next ?? point;
+          const rLen = Math.hypot(rB.x - rA.x, rB.z - rA.z) || 1;
+          const roadDx = (rB.x - rA.x) / rLen;
+          const roadDz = (rB.z - rA.z) / rLen;
+          const oi = other.points.findIndex(op => key(op) === key(point));
+          const hasPrev = oi > 0;
+          const hasNext = oi >= 0 && oi < other.points.length - 1;
+          const isCross = hasPrev && hasNext;
+          const targetPt = hasNext ? other.points[oi + 1] : hasPrev ? other.points[oi - 1] : point;
+          const bLen = Math.hypot(targetPt.x - point.x, targetPt.z - point.z) || 1;
+          return [{
+            name: other.name,
+            distance,
+            roadDx,
+            roadDz,
+            branchDx: (targetPt.x - point.x) / bLen,
+            branchDz: (targetPt.z - point.z) / bLen,
+            isCross,
+          }];
+        }));
+      }
+      this.addJobSurface(job, streetGeometry(snapshot.roads.map(r => ({ ...r, widthM: r.widthM + 1.6 })), elevation), verge, -0.012);
+      job.phase0Step = 1;
+      if (performance.now() - tStart >= budgetMs) return false;
     }
-    for (const road of snapshot.roads) {
-      let distance = 0;
-      job.crossings.set(road, road.points.flatMap((point, i) => {
-        const prev = road.points[i - 1];
-        const next = road.points[i + 1];
-        if (prev) distance += Math.hypot(point.x - prev.x, point.z - prev.z);
-        const other = [...(nodes.get(key(point)) ?? [])].find(r => r !== road && r.name && r.name !== road.name);
-        if (!other?.name) return [];
-        const rA = prev ?? point;
-        const rB = next ?? point;
-        const rLen = Math.hypot(rB.x - rA.x, rB.z - rA.z) || 1;
-        const roadDx = (rB.x - rA.x) / rLen;
-        const roadDz = (rB.z - rA.z) / rLen;
-        const oi = other.points.findIndex(op => key(op) === key(point));
-        const hasPrev = oi > 0;
-        const hasNext = oi >= 0 && oi < other.points.length - 1;
-        const isCross = hasPrev && hasNext;
-        const targetPt = hasNext ? other.points[oi + 1] : hasPrev ? other.points[oi - 1] : point;
-        const bLen = Math.hypot(targetPt.x - point.x, targetPt.z - point.z) || 1;
-        return [{
-          name: other.name,
-          distance,
-          roadDx,
-          roadDz,
-          branchDx: (targetPt.x - point.x) / bLen,
-          branchDz: (targetPt.z - point.z) / bLen,
-          isCross,
-        }];
-      }));
+
+    if (job.phase0Step === 1) {
+      const junctions = roadJunctions(snapshot.roads);
+      job.junctions = junctions;
+      this.addJobSurface(job, streetGeometry(snapshot.roads.map(r => ({ ...r, widthM: r.widthM + 0.36 })), elevation, junctions), curbMat, -0.006);
+      job.phase0Step = 2;
+      if (performance.now() - tStart >= budgetMs) return false;
     }
-    this.addJobSurface(job, streetGeometry(snapshot.roads.map(r => ({ ...r, widthM: r.widthM + 1.6 })), elevation), verge, -0.012);
-    const junctions = roadJunctions(snapshot.roads);
-    job.junctions = junctions;
-    this.addJobSurface(job, streetGeometry(snapshot.roads.map(r => ({ ...r, widthM: r.widthM + 0.36 })), elevation, junctions), curbMat, -0.006);
-    this.addJobSurface(job, streetGeometry(snapshot.roads, elevation, junctions), asphalt);
-    if (junctions.size) {
-      this.addJobSurface(job, junctionGeometry(junctions, elevation, 0.8), verge, -0.038);
-      this.addJobSurface(job, junctionGeometry(junctions, elevation, 0.18), curbMat, -0.019);
-      this.addJobSurface(job, junctionGeometry(junctions, elevation), asphalt);
+
+    if (job.phase0Step === 2) {
+      this.addJobSurface(job, streetGeometry(snapshot.roads, elevation, job.junctions), asphalt);
+      job.phase0Step = 3;
+      if (performance.now() - tStart >= budgetMs) return false;
     }
-    this.addJobSurface(job, snowbankGeometry(snapshot.roads, elevation, junctions), powder);
-    for (const water of snapshot.waters) {
-      if (water.isPolygon) {
-        const rawGeo = new THREE.ShapeGeometry(outline(water.points)).rotateX(-Math.PI / 2);
+
+    if (job.phase0Step === 3) {
+      if (job.junctions.size) {
+        this.addJobSurface(job, junctionGeometry(job.junctions, elevation, 0.8), verge, -0.038);
+        this.addJobSurface(job, junctionGeometry(job.junctions, elevation, 0.18), curbMat, -0.019);
+        this.addJobSurface(job, junctionGeometry(job.junctions, elevation), asphalt);
+      }
+      job.phase0Step = 4;
+      if (performance.now() - tStart >= budgetMs) return false;
+    }
+
+    if (job.phase0Step === 4) {
+      this.addJobSurface(job, snowbankGeometry(snapshot.roads, elevation, job.junctions), powder);
+      job.phase0Step = 5;
+      if (performance.now() - tStart >= budgetMs) return false;
+    }
+
+    if (job.phase0Step === 5) {
+      while (job.phase0WaterIdx < snapshot.waters.length) {
+        const water = snapshot.waters[job.phase0WaterIdx++];
+        if (water.isPolygon) {
+          const rawGeo = new THREE.ShapeGeometry(outline(water.points)).rotateX(-Math.PI / 2);
+          const geometry = elevation ? subdivideForElevation(rawGeo, 16) : rawGeo;
+          drapeElevation(geometry, 0.018, elevation);
+          this.addJobSurface(job, geometry, lake, 0);
+          const xs = water.points.map(p => p.x), zs = water.points.map(p => p.z);
+          const cx = (Math.min(...xs) + Math.max(...xs)) * 0.5;
+          const cz = (Math.min(...zs) + Math.max(...zs)) * 0.5;
+          const span = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
+          if (span >= 14) job.lakes.push({ x: cx, z: cz, radius: span * 0.35 });
+        } else {
+          this.addJobSurface(job, streetGeometry([{ ...water, isMajor: false }], elevation), lake, -0.029);
+        }
+        if (performance.now() - tStart >= budgetMs) return false;
+      }
+      job.phase0Step = 6;
+    }
+
+    if (job.phase0Step === 6) {
+      const rings = snapshot.woodland ?? [];
+      while (job.phase0WoodIdx < rings.length) {
+        const ring = rings[job.phase0WoodIdx++];
+        const rawGeo = new THREE.ShapeGeometry(outline(ring)).rotateX(-Math.PI / 2);
         const geometry = elevation ? subdivideForElevation(rawGeo, 16) : rawGeo;
-        drapeElevation(geometry, 0.018, elevation);
-        this.addJobSurface(job, geometry, lake, 0);
-        const xs = water.points.map(p => p.x), zs = water.points.map(p => p.z);
-        const cx = (Math.min(...xs) + Math.max(...xs)) * 0.5;
-        const cz = (Math.min(...zs) + Math.max(...zs)) * 0.5;
-        const span = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
-        if (span >= 14) job.lakes.push({ x: cx, z: cz, radius: span * 0.35 });
-      } else {
-        this.addJobSurface(job, streetGeometry([{ ...water, isMajor: false }], elevation), lake, -0.029);
+        drapeElevation(geometry, elevation ? -0.045 : 0.004, elevation);
+        this.addJobSurface(job, geometry, woodland, 0);
+        if (performance.now() - tStart >= budgetMs) return false;
       }
-    }
-    for (const ring of snapshot.woodland ?? []) {
-      const rawGeo = new THREE.ShapeGeometry(outline(ring)).rotateX(-Math.PI / 2);
-      const geometry = elevation ? subdivideForElevation(rawGeo, 16) : rawGeo;
-      drapeElevation(geometry, elevation ? -0.045 : 0.004, elevation);
-      this.addJobSurface(job, geometry, woodland, 0);
+      job.phase0Step = 7;
     }
 
     job.clearance = mapClearance(snapshot);
@@ -1767,6 +1935,7 @@ export class ChristmasMap {
     this.mapData.clearance = job.clearance;
     this.mapData.elevation = elevation;
     job.phase = 1;
+    return performance.now() - tStart < budgetMs;
   }
 
   private stepPhase1Buildings(job: MapBuildJob, tStart: number, budgetMs: number): boolean {
@@ -2183,11 +2352,8 @@ export class ChristmasMap {
             const parts = styleData.modules[modName];
             if (!parts) return;
             for (const part of parts) {
-              this.jobBatchModularGeometry(
-                job,
-                transformModularPart(part.geometry, x, y, z, yaw, scaleX, 1, 1),
-                part.material
-              );
+              const bucket = this.getModularBatch(job, part.material);
+              appendTransformedModularPart(part.geometry, bucket.pos, bucket.norm, x, y, z, yaw, scaleX);
             }
           };
 
@@ -2262,20 +2428,19 @@ export class ChristmasMap {
                   const endTurn = j === slotCount - 1 ? cornerHalfTurns[(i + 1) % n] : 0;
                   const eaveParts = styleData.modules[eaveName] ?? [];
                   for (const part of eaveParts) {
-                    this.jobBatchModularGeometry(
-                      job,
-                      transformMiteredEavePart(
-                        part.geometry,
-                        modBaseW,
-                        cx,
-                        base + modHeight,
-                        cz,
-                        ev.yaw,
-                        scaleX,
-                        startTurn,
-                        endTurn
-                      ),
-                      part.material
+                    const bucket = this.getModularBatch(job, part.material);
+                    appendTransformedModularPart(
+                      part.geometry,
+                      bucket.pos,
+                      bucket.norm,
+                      cx,
+                      base + modHeight,
+                      cz,
+                      ev.yaw,
+                      scaleX,
+                      modBaseW,
+                      startTurn,
+                      endTurn
                     );
                   }
                 }
@@ -2317,7 +2482,7 @@ export class ChristmasMap {
             this.jobBatchGeometry(job, modRoof.snowCap.translate(0, roofBaseY, 0), modRoofMat);
             if (modRoof.gables.attributes.position.count > 0) {
               if (styleData.gableMaterial) {
-                this.jobBatchModularGeometry(job, modRoof.gables.translate(0, roofBaseY, 0), styleData.gableMaterial);
+                this.jobAppendRawModularGeometry(job, modRoof.gables.translate(0, roofBaseY, 0), styleData.gableMaterial);
               } else {
                 this.jobBatchGeometry(job, modRoof.gables.translate(0, roofBaseY, 0), largeWallPlasterMat);
               }
@@ -3092,25 +3257,23 @@ export class ChristmasMap {
     const { snapshot, elevation, junctions, roadSegs } = job;
     const clearance = job.clearance!;
     const groundY = (x: number, z: number) => elevation?.(x, z) ?? 0;
-
-    if (!job.roadPropsDone) {
-      job.roadPropsDone = true;
-      const nearestRoadSeg = (x: number, z: number, maxDist = 20) => {
-        let best: { seg: RoadSeg; cx: number; cz: number; dist: number } | undefined;
-        let bestDist = maxDist;
-        for (const seg of roadSegs) {
-          const t = THREE.MathUtils.clamp(((x - seg.ax) * seg.dx + (z - seg.az) * seg.dz) / (seg.len * seg.len), 0, 1);
-          const cx = seg.ax + seg.dx * t;
-          const cz = seg.az + seg.dz * t;
-          const dist = Math.hypot(x - cx, z - cz);
-          if (dist < bestDist) {
-            bestDist = dist;
-            best = { seg, cx, cz, dist };
-          }
+    const nearestRoadSeg = (x: number, z: number, maxDist = 20) => {
+      let best: { seg: RoadSeg; cx: number; cz: number; dist: number } | undefined;
+      let bestDist = maxDist;
+      for (const seg of roadSegs) {
+        const t = THREE.MathUtils.clamp(((x - seg.ax) * seg.dx + (z - seg.az) * seg.dz) / (seg.len * seg.len), 0, 1);
+        const cx = seg.ax + seg.dx * t;
+        const cz = seg.az + seg.dz * t;
+        const dist = Math.hypot(x - cx, z - cz);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = { seg, cx, cz, dist };
         }
-        return best;
-      };
+      }
+      return best;
+    };
 
+    if (job.phase2Step === 0) {
       const lampSpots: OsmPoint2D[] = [];
       const placeLamp = (px: number, pz: number, toRoadX: number, toRoadZ: number, armReach = 1.12, minDistSq = 0.22) => {
         if (lampSpots.length >= 88 || Math.hypot(px, pz) > 280) return;
@@ -3164,7 +3327,11 @@ export class ChristmasMap {
           traveled += len;
         }
       }
+      job.phase2Step = 1;
+      if (performance.now() - tStart >= budgetMs) return false;
+    }
 
+    if (job.phase2Step === 1) {
       const zebraSpots: OsmPoint2D[] = [];
       const zebraCandidates: OsmPoint2D[] = [...(snapshot.crossings ?? [])];
       for (const j of junctions.values()) {
@@ -3194,7 +3361,11 @@ export class ChristmasMap {
           this.jobAddDetail(job, zebraMat, cx + seg.nx * lat, 0.060, cz + seg.nz * lat, yaw, 0.42, 2.45);
         }
       }
+      job.phase2Step = 2;
+      if (performance.now() - tStart >= budgetMs) return false;
+    }
 
+    if (job.phase2Step === 2) {
       const signalSpots: OsmPoint2D[] = [];
       const signalCandidates: OsmPoint2D[] = [
         ...(snapshot.trafficSignals ?? []),
@@ -3247,6 +3418,9 @@ export class ChristmasMap {
       }
       job.batchKeys = [...job.batches.keys()];
       job.batchMergeIdx = 0;
+      job.modularBatchKeys = [...job.modularBatches.keys()];
+      job.modularBatchIdx = 0;
+      job.phase2Step = 3;
       if (performance.now() - tStart >= budgetMs) return false;
     }
 
@@ -3263,6 +3437,21 @@ export class ChristmasMap {
         parts.forEach(part => part.dispose());
         job.batches.delete(material);
       }
+      if (performance.now() - tStart >= budgetMs) return false;
+    }
+
+    const modKeys = job.modularBatchKeys ?? [];
+    while (job.modularBatchIdx < modKeys.length) {
+      const material = modKeys[job.modularBatchIdx++];
+      const bucket = job.modularBatches.get(material);
+      if (bucket && bucket.pos.length > 0) {
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(bucket.pos), 3));
+        geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(bucket.norm), 3));
+        this.addJobSurface(job, geometry, material);
+        job.group.children.at(-1)!.castShadow = true;
+      }
+      job.modularBatches.delete(material);
       if (performance.now() - tStart >= budgetMs) return false;
     }
 
@@ -3290,394 +3479,419 @@ export class ChristmasMap {
       return best;
     };
 
-    // Permanent Festive Tesla V4 Supercharger Winter Plazas from OSM charger/fuel/rest_area/parking POIs
-    const chargerPriority = (src?: string, tesla?: boolean): number => {
-      if (src === 'charging_station') return 0;
-      if (src === 'fuel') return 1;
-      if (src === 'rest_area') return 2;
-      if (src === 'parking') return 3;
-      return tesla ? 0 : 1;
-    };
-    const chargerPois = snapshot.pois
-      .filter(p => p.kind === 'charger')
-      .sort(
-        (a, b) =>
-          chargerPriority(a.chargerSource, a.tesla) - chargerPriority(b.chargerSource, b.tesla) ||
-          (a.x * a.x + a.z * a.z) - (b.x * b.x + b.z * b.z)
-      );
-
-    const isPlazaFootprintClear = (
-      cx: number,
-      cz: number,
-      parX: number,
-      parZ: number,
-      faceX: number,
-      faceZ: number
-    ): boolean => {
-      for (const u of [-6.8, -3.4, 0, 3.4, 6.8]) {
-        for (const v of [-3.4, 0, 3.4]) {
-          const px = cx + parX * u + faceX * v;
-          const pz = cz + parZ * u + faceZ * v;
-          if (!clearance.clear({ x: px, z: pz }, 0.85)) return false;
-        }
-      }
-      return true;
-    };
-
-    const plazaOffsets: ReadonlyArray<readonly [number, number]> = [
-      [0, 0],
-      [2.4, 0],
-      [5.0, 0],
-      [8.0, 0],
-      [0, 4.5],
-      [0, -4.5],
-      [2.8, 4.5],
-      [2.8, -4.5],
-      [5.5, 6.0],
-      [5.5, -6.0],
-      [11.0, 0],
-    ];
-
-    let stationIdx = 0;
-    for (const poi of chargerPois) {
-      if (job.superchargerSpots.length >= 5) break;
-      if (Math.hypot(poi.x, poi.z) > 340) continue;
-      const minSpacing = poi.chargerSource === 'parking' ? 240 : 120;
-      if (job.superchargerSpots.some(s => Math.hypot(s.x - poi.x, s.z - poi.z) < minSpacing)) continue;
-
-      const streetPt = clearance.nearestStreet(poi, 95);
-      if (!streetPt) continue;
-      const hit = nearestRoadSeg(streetPt.x, streetPt.z, 25);
-      if (!hit) continue;
-
-      const { seg } = hit;
-      const sideDot = (poi.x - streetPt.x) * seg.nx + (poi.z - streetPt.z) * seg.nz;
-      const primarySign = sideDot >= 0 ? 1 : -1;
-      const rawLat = Math.abs(sideDot);
-      const minLat = seg.widthM * 0.5 + 3.9 + 2.0;
-      const baseLat =
-        poi.chargerSource === 'parking'
-          ? Math.min(Math.max(rawLat, minLat), minLat + 14)
-          : Math.max(rawLat, minLat);
-
-      let placed: { x: number; z: number; yaw: number } | null = null;
-      const trySides = rawLat < minLat ? [primarySign, -primarySign] : [primarySign];
-      for (const sign of trySides) {
-        const outX = seg.nx * sign;
-        const outZ = seg.nz * sign;
-        const faceX = -outX;
-        const faceZ = -outZ;
-        const parX = faceZ;
-        const parZ = -faceX;
-        const yaw = Math.atan2(faceX, faceZ);
-        const startLat = sign === primarySign ? baseLat : minLat + 0.6;
-
-        for (const [outAdd, slide] of plazaOffsets) {
-          const cx = streetPt.x + outX * (startLat + outAdd) + seg.tx * slide;
-          const cz = streetPt.z + outZ * (startLat + outAdd) + seg.tz * slide;
-          if (job.superchargerSpots.some(s => Math.hypot(s.x - cx, s.z - cz) < minSpacing)) continue;
-          if (isPlazaFootprintClear(cx, cz, parX, parZ, faceX, faceZ)) {
-            placed = { x: cx, z: cz, yaw };
-            break;
-          }
-        }
-        if (placed) break;
-      }
-
-      if (!placed) continue;
-      const gy = groundY(placed.x, placed.z);
-      const useWinterDepot =
-        this.houseMode !== 'classic' &&
-        (poi.chargerSource === 'charging_station' || (poi.tesla === true && stationIdx % 2 === 0));
-      stationIdx++;
-
-      if (useWinterDepot) {
-        const stationAnchor = new THREE.Group();
-        stationAnchor.position.set(placed.x, gy, placed.z);
-        stationAnchor.rotation.y = placed.yaw;
-        job.group.add(stationAnchor);
-        mountFixedScaleGlbByFile(VINTERSTATION_GLB_FILE, stationAnchor, 1.0);
-
-        // Optional parked Model X Service with raised Falcon Wing door beside the station
-        const cosYaw = Math.cos(placed.yaw);
-        const sinYaw = Math.sin(placed.yaw);
-        const svcLocalX = 6.8;
-        const svcLocalZ = 1.4;
-        const svcWorldX = placed.x + svcLocalX * cosYaw + svcLocalZ * sinYaw;
-        const svcWorldZ = placed.z - svcLocalX * sinYaw + svcLocalZ * cosYaw;
-        if (clearance.clear({ x: svcWorldX, z: svcWorldZ }, 2.6)) {
-          const svcSlot = new THREE.Group();
-          svcSlot.position.set(svcLocalX, 0, svcLocalZ);
-          stationAnchor.add(svcSlot);
-          mountVehicleGlb('model_x_service', svcSlot, { rotationY: 0.16, scale: 1.0 });
-        }
-        job.superchargerSpots.push({ x: placed.x, z: placed.z, radius: 9.6 });
-      } else {
-        const plaza = createAccurateSuperchargerPlaza();
-        plaza.group.position.set(placed.x, gy, placed.z);
-        plaza.group.rotation.y = placed.yaw;
-        job.group.add(plaza.group);
-        job.superchargers.push(plaza);
-        job.resources.superchargers.push(plaza);
-        job.superchargerSpots.push({ x: placed.x, z: placed.z, radius: 9.4 });
-      }
-    }
-
     const nearSupercharger = (p: OsmPoint2D, extra = 0) =>
       job.superchargerSpots.some(sc => Math.hypot(sc.x - p.x, sc.z - p.z) < sc.radius + extra);
 
-    const planted: OsmPoint2D[] = [];
-    const plant = (p: OsmPoint2D) => {
-      if (
-        !nearSupercharger(p, 1.4) &&
-        clearance.clear(p, 2.12) &&
-        !planted.some(q => Math.hypot(p.x - q.x, p.z - q.z) < 4.4)
-      ) {
-        planted.push(p);
+    if (job.phase3Step === 0) {
+      if (!job.phase3ChargerPois) {
+        const chargerPriority = (src?: string, tesla?: boolean): number => {
+          if (src === 'charging_station') return 0;
+          if (src === 'fuel') return 1;
+          if (src === 'rest_area') return 2;
+          if (src === 'parking') return 3;
+          return tesla ? 0 : 1;
+        };
+        job.phase3ChargerPois = snapshot.pois
+          .filter(p => p.kind === 'charger')
+          .sort(
+            (a, b) =>
+              chargerPriority(a.chargerSource, a.tesla) - chargerPriority(b.chargerSource, b.tesla) ||
+              (a.x * a.x + a.z * a.z) - (b.x * b.x + b.z * b.z)
+          );
       }
-    };
-    for (const p of snapshot.trees ?? []) plant(p);
-    for (const ring of snapshot.woodland ?? []) {
-      const minX = Math.min(...ring.map(p => p.x)), maxX = Math.max(...ring.map(p => p.x));
-      const minZ = Math.min(...ring.map(p => p.z)), maxZ = Math.max(...ring.map(p => p.z));
-      for (let i = 1; i <= 27; i++) {
-        const x = THREE.MathUtils.lerp(minX, maxX, i * 0.618034 % 1);
-        const z = THREE.MathUtils.lerp(minZ, maxZ, i * 0.414214 % 1);
-        if (Math.hypot(x, z) < 280 && clearance.inside({ x, z }, ring)) {
-          plant({ x, z });
-          if (clearance.clear({ x, z }, 1.8) && job.woodlands.length < 12) {
-            job.woodlands.push({ x, z });
+
+      const isPlazaFootprintClear = (
+        cx: number,
+        cz: number,
+        parX: number,
+        parZ: number,
+        faceX: number,
+        faceZ: number
+      ): boolean => {
+        for (const u of [-6.8, -3.4, 0, 3.4, 6.8]) {
+          for (const v of [-3.4, 0, 3.4]) {
+            const px = cx + parX * u + faceX * v;
+            const pz = cz + parZ * u + faceZ * v;
+            if (!clearance.clear({ x: px, z: pz }, 0.85)) return false;
           }
         }
-      }
-    }
-    if (!job.woodlands.length && snapshot.forests.length) {
-      for (const patch of snapshot.forests.slice(0, 6)) {
-        const pt = { x: patch.centerX + 3.2, z: patch.centerZ - 2.4 };
-        if (clearance.clear(pt, 1.8)) job.woodlands.push(pt);
-      }
-    }
+        return true;
+      };
 
-    let marketStalls = 0;
-    let snowLanterns = 0;
-    const plazaSpots: OsmPoint2D[] = [];
-    for (const [wIdx, spot] of job.woodlands.entries()) {
-      const hit = nearestRoadSeg(spot.x, spot.z, 60);
-      const faceYaw = hit ? Math.atan2(hit.cx - spot.x, hit.cz - spot.z) : wIdx * 0.8;
-      if (wIdx % 2 === 0 && marketStalls < 8 && !nearSupercharger(spot, 2.0) && clearance.clear(spot, 1.8) &&
-        !planted.some(t => Math.hypot(t.x - spot.x, t.z - spot.z) < 3.2)) {
-        marketStalls++;
-        plazaSpots.push({ x: spot.x, z: spot.z });
-        const sx = spot.x, sz = spot.z;
-        const cosY = Math.cos(faceYaw), sinY = Math.sin(faceYaw);
-        this.jobAddDetail(job, aoShadowMat, sx, 0.021, sz, faceYaw, 3.6, 2.5);
-        this.jobAddDetail(job, cedar, sx, 0.50, sz, faceYaw, 2.35, 1.0, 1.05);
-        for (const px of [-1.05, 1.05]) {
-          for (const pz of [-0.45, 0.45]) {
-            this.jobAddDetail(job, cedar, sx + cosY * px + sinY * pz, 1.15, sz - sinY * px + cosY * pz, faceYaw, 0.11, 2.3, 0.11);
+      const plazaOffsets: ReadonlyArray<readonly [number, number]> = [
+        [0, 0],
+        [2.4, 0],
+        [5.0, 0],
+        [8.0, 0],
+        [0, 4.5],
+        [0, -4.5],
+        [2.8, 4.5],
+        [2.8, -4.5],
+        [5.5, 6.0],
+        [5.5, -6.0],
+        [11.0, 0],
+      ];
+
+      const chargerPois = job.phase3ChargerPois;
+      while (job.phase3PoiIdx < chargerPois.length) {
+        if (job.superchargerSpots.length >= 5) break;
+        const poi = chargerPois[job.phase3PoiIdx++];
+        if (Math.hypot(poi.x, poi.z) > 340) continue;
+        const minSpacing = poi.chargerSource === 'parking' ? 240 : 120;
+        if (job.superchargerSpots.some(s => Math.hypot(s.x - poi.x, s.z - poi.z) < minSpacing)) continue;
+
+        const streetPt = clearance.nearestStreet(poi, 95);
+        if (!streetPt) continue;
+        const hit = nearestRoadSeg(streetPt.x, streetPt.z, 25);
+        if (!hit) continue;
+
+        const { seg } = hit;
+        const sideDot = (poi.x - streetPt.x) * seg.nx + (poi.z - streetPt.z) * seg.nz;
+        const primarySign = sideDot >= 0 ? 1 : -1;
+        const rawLat = Math.abs(sideDot);
+        const minLat = seg.widthM * 0.5 + 3.9 + 2.0;
+        const baseLat =
+          poi.chargerSource === 'parking'
+            ? Math.min(Math.max(rawLat, minLat), minLat + 14)
+            : Math.max(rawLat, minLat);
+
+        let placed: { x: number; z: number; yaw: number } | null = null;
+        const trySides = rawLat < minLat ? [primarySign, -primarySign] : [primarySign];
+        for (const sign of trySides) {
+          const outX = seg.nx * sign;
+          const outZ = seg.nz * sign;
+          const faceX = -outX;
+          const faceZ = -outZ;
+          const parX = faceZ;
+          const parZ = -faceX;
+          const yaw = Math.atan2(faceX, faceZ);
+          const startLat = sign === primarySign ? baseLat : minLat + 0.6;
+
+          for (const [outAdd, slide] of plazaOffsets) {
+            const cx = streetPt.x + outX * (startLat + outAdd) + seg.tx * slide;
+            const cz = streetPt.z + outZ * (startLat + outAdd) + seg.tz * slide;
+            if (job.superchargerSpots.some(s => Math.hypot(s.x - cx, s.z - cz) < minSpacing)) continue;
+            if (isPlazaFootprintClear(cx, cz, parX, parZ, faceX, faceZ)) {
+              placed = { x: cx, z: cz, yaw };
+              break;
+            }
           }
+          if (placed) break;
         }
-        for (let b = -1; b <= 1; b++) {
-          const matStripe = (b + 1) % 2 === 0 ? marketRed : marketCream;
-          this.jobAddDetail(job, matStripe, sx + cosY * (b * 0.78), 2.32, sz - sinY * (b * 0.78), faceYaw, 0.78, 0.16, 1.55);
-        }
-        this.jobAddDetail(job, roofSnow, sx, 2.45, sz, faceYaw, 2.65, 0.14, 1.75);
-        this.jobAddDetail(job, lampOrbMat, sx, 1.98, sz + cosY * 0.35, 0, 0.16, 0.16, 0.16);
-        this.jobAddDetail(job, lightPool, sx, 0.068, sz, 0, 6.2, 6.2);
-        this.jobAddDetail(job, firWreath, sx + sinY * 0.56, 0.58, sz + cosY * 0.56, faceYaw, 0.24, 0.24, 0.24);
-      } else if (snowLanterns < 12 && clearance.clear(spot, 0.85)) {
-        snowLanterns++;
-        this.jobAddDetail(job, aoShadowMat, spot.x, 0.021, spot.z, 0, 1.4, 1.4);
-        for (let a = 0; a < 5; a++) {
-          const ang = (a / 5) * Math.PI * 2;
-          this.jobAddDetail(job, snowmanSnow, spot.x + Math.cos(ang) * 0.32, 0.17, spot.z + Math.sin(ang) * 0.32, 0, 0.22, 0.22, 0.22);
-          this.jobAddDetail(job, snowmanSnow, spot.x + Math.cos(ang + 0.3) * 0.19, 0.41, spot.z + Math.sin(ang + 0.3) * 0.19, 0, 0.16, 0.16, 0.16);
-        }
-        this.jobAddDetail(job, lampOrbMat, spot.x, 0.32, spot.z, 0, 0.16, 0.18, 0.16);
-        this.jobAddDetail(job, lightPool, spot.x, 0.066, spot.z, 0, 3.8, 3.8);
-      }
-    }
 
-    const ornaments: { x: number; z: number; radius: number }[] = [];
-    const available = (p: OsmPoint2D, radius: number) =>
-      !nearSupercharger(p, radius) &&
-      clearance.clear(p, radius) &&
-      !planted.some(tree => Math.hypot(p.x - tree.x, p.z - tree.z) < radius + 2.12) &&
-      !ornaments.some(q => Math.hypot(p.x - q.x, p.z - q.z) < radius + q.radius);
-    for (const [i, yard] of yards.entries()) {
-      const { x, z, yaw, index } = yard;
-      if (i % 3 !== 1 || ornaments.length >= 22 || !available(yard, 0.83)) continue;
-      ornaments.push({ x, z, radius: 0.83 });
-      const scale = 0.73 + (index % 4) * 0.09;
-      const frontX = Math.sin(yaw), frontZ = Math.cos(yaw);
-      this.jobAddDetail(job, aoShadowMat, x, 0.022, z, 0, 1.45 * scale, 1.45 * scale);
-      this.jobAddDetail(job, snowmanSnow, x, 0.42 * scale, z, yaw, 0.46 * scale, 0.44 * scale, 0.46 * scale);
-      this.jobAddDetail(job, snowmanSnow, x, 0.99 * scale, z, yaw, 0.34 * scale, 0.36 * scale, 0.34 * scale);
-      this.jobAddDetail(job, snowmanSnow, x, 1.46 * scale, z, yaw, 0.28 * scale, 0.27 * scale, 0.28 * scale);
-      this.jobAddDetail(job, scarfMat, x, 1.25 * scale, z, yaw, 0.26 * scale, 0.19 * scale, 0.26 * scale, 0, undefined, scarfColors[index % scarfColors.length]);
-      this.jobAddDetail(job, hat, x, 1.67 * scale, z, yaw, 0.34 * scale, 0.07 * scale, 0.32 * scale);
-      this.jobAddDetail(job, hat, x, 1.81 * scale, z, yaw, 0.21 * scale, 0.29 * scale, 0.21 * scale);
-      this.jobAddDetail(job, carrot, x + frontX * 0.32 * scale, 1.44 * scale, z + frontZ * 0.32 * scale, yaw, 0.063 * scale, 0.23 * scale, 0.063 * scale);
-      for (const side of [-1, 1]) {
-        this.jobAddDetail(job, coal, x + (frontX * 0.248 + frontZ * side * 0.085) * scale, 1.52 * scale,
-          z + (frontZ * 0.248 - frontX * side * 0.085) * scale, yaw, 0.032 * scale, 0.042 * scale, 0.032 * scale);
-      }
-    }
+        if (!placed) continue;
+        const gy = groundY(placed.x, placed.z);
+        const useWinterDepot =
+          this.houseMode !== 'classic' &&
+          (poi.chargerSource === 'charging_station' || (poi.tesla === true && job.phase3StationIdx % 2 === 0));
+        job.phase3StationIdx++;
 
-    let drifts = 0;
-    for (const [i, yard] of yards.entries()) {
-      if (drifts >= 62) break;
-      const side = i % 2 === 0 ? 1 : -1;
-      const distance = 3.1 + i % 4;
-      const x = yard.x + Math.cos(yard.yaw) * side * distance + Math.sin(yard.yaw) * 1.1;
-      const z = yard.z - Math.sin(yard.yaw) * side * distance + Math.cos(yard.yaw) * 1.1;
-      const radius = 1.7 + i % 5 * 0.24;
-      if (!available({ x, z }, radius)) continue;
-      ornaments.push({ x, z, radius });
-      this.jobAddDetail(job, powder, x, -0.03, z, yard.yaw + i * 0.7, radius, 0.21 + i % 5 * 0.065, radius * 0.62);
-      drifts++;
-    }
+        if (useWinterDepot) {
+          const stationAnchor = new THREE.Group();
+          stationAnchor.position.set(placed.x, gy, placed.z);
+          stationAnchor.rotation.y = placed.yaw;
+          job.group.add(stationAnchor);
+          mountFixedScaleGlbByFile(VINTERSTATION_GLB_FILE, stationAnchor, 1.0, undefined, job.resources.instances);
 
-    const landscapeOccupied: OsmPoint2D[] = [...planted];
-    const landscapeClear = (pt: OsmPoint2D, r: number) =>
-      Math.hypot(pt.x, pt.z) < 255 &&
-      !nearSupercharger(pt, r + 1.0) &&
-      clearance.clear(pt, r) &&
-      !landscapeOccupied.some(q => Math.hypot(q.x - pt.x, q.z - pt.z) < r + 2.4) &&
-      !ornaments.some(q => Math.hypot(q.x - pt.x, q.z - pt.z) < r + q.radius);
-
-    let fenceRuns = 0;
-    for (let rIdx = 0; rIdx < snapshot.roads.length && fenceRuns < 18; rIdx++) {
-      const road = snapshot.roads[rIdx];
-      for (let i = 1; i < road.points.length && fenceRuns < 18; i++) {
-        const a = road.points[i - 1], b = road.points[i];
-        const dx = b.x - a.x, dz = b.z - a.z;
-        const len = Math.hypot(dx, dz);
-        if (len < 12) continue;
-        const tx = dx / len, tz = dz / len;
-        const nx = -tz, nz = tx;
-        const side = (rIdx + i) % 2 === 0 ? 1 : -1;
-        const fx = (a.x + b.x) * 0.5 + nx * side * (road.widthM * 0.5 + 3.4);
-        const fz = (a.z + b.z) * 0.5 + nz * side * (road.widthM * 0.5 + 3.4);
-        if (!landscapeClear({ x: fx, z: fz }, 2.6)) continue;
-        landscapeOccupied.push({ x: fx, z: fz });
-        fenceRuns++;
-        const yaw = Math.atan2(tx, tz);
-        const posts = 4;
-        const span = 8.4;
-        for (let p = 0; p < posts; p++) {
-          const u = (p / (posts - 1) - 0.5) * span;
-          this.jobAddDetail(job, fenceWoodMat, fx + tx * u, 0.52, fz + tz * u, yaw, 0.14, 1.04, 0.14);
-        }
-        this.jobAddDetail(job, fenceWoodMat, fx, 0.42, fz, yaw, 0.10, 0.10, span);
-        this.jobAddDetail(job, fenceWoodMat, fx, 0.80, fz, yaw, 0.10, 0.10, span);
-        this.jobAddDetail(job, roofSnow, fx, 0.88, fz, yaw, 0.14, 0.08, span);
-      }
-    }
-
-    let boulderClusters = 0;
-    const birches: OsmPoint2D[] = [];
-    let gazebos = 0;
-    for (let ring = 14; ring <= 215 && (boulderClusters < 28 || birches.length < 32); ring += 18) {
-      for (let step = 0; step < 12; step++) {
-        const ang = (step / 12) * Math.PI * 2 + ring * 0.17;
-        const px = Math.cos(ang) * ring;
-        const pz = Math.sin(ang) * ring;
-        if (!landscapeClear({ x: px, z: pz }, 2.4)) continue;
-        const hash = Math.abs(Math.sin(px * 12.9898 + pz * 78.233));
-
-        if (gazebos < 4 && ring >= 26 && ring <= 145 && hash > 0.84) {
-          gazebos++;
-          plazaSpots.push({ x: px, z: pz });
-          landscapeOccupied.push({ x: px, z: pz });
-          this.jobAddDetail(job, aoShadowMat, px, 0.022, pz, 0, 5.2, 5.2);
-          for (const [cx, cz] of [[-1.3, -1.3], [1.3, -1.3], [-1.3, 1.3], [1.3, 1.3]]) {
-            this.jobAddDetail(job, cedar, px + cx, 1.35, pz + cz, 0, 0.18, 2.7, 0.18);
+          // Optional parked Model X Service with raised Falcon Wing door beside the station
+          const cosYaw = Math.cos(placed.yaw);
+          const sinYaw = Math.sin(placed.yaw);
+          const svcLocalX = 6.8;
+          const svcLocalZ = 1.4;
+          const svcWorldX = placed.x + svcLocalX * cosYaw + svcLocalZ * sinYaw;
+          const svcWorldZ = placed.z - svcLocalX * sinYaw + svcLocalZ * cosYaw;
+          if (clearance.clear({ x: svcWorldX, z: svcWorldZ }, 2.6)) {
+            const svcSlot = new THREE.Group();
+            svcSlot.position.set(svcLocalX, 0, svcLocalZ);
+            stationAnchor.add(svcSlot);
+            mountVehicleGlb('model_x_service', svcSlot, { rotationY: 0.16, scale: 1.0 });
           }
-          this.jobAddDetail(job, cedar, px, 2.95, pz, 0, 3.2, 0.65, 3.2);
-          this.jobAddDetail(job, snow, px, 3.28, pz, 0, 3.4, 0.24, 3.4);
-          this.jobAddDetail(job, lampOrbMat, px, 2.42, pz, 0, 0.24, 0.24, 0.24);
-          this.jobAddDetail(job, lightPool, px, 0.068, pz, 0, 7.2, 7.2);
-          this.jobAddDetail(job, starGold, px, 3.68, pz, 0, 0.42, 0.42, 0.42);
-        } else if (birches.length < 28 && hash > 0.45) {
-          landscapeOccupied.push({ x: px, z: pz });
-          birches.push({ x: px, z: pz });
-        } else if (boulderClusters < 24) {
-          boulderClusters++;
-          landscapeOccupied.push({ x: px, z: pz });
-          const sc = 0.72 + (hash % 0.65);
-          this.jobAddDetail(job, aoShadowMat, px, 0.021, pz, 0, 2.8 * sc, 2.4 * sc);
-          this.jobAddDetail(job, graniteMat, px, 0.38 * sc, pz, hash * 5.0, 1.15 * sc, 0.72 * sc, 0.92 * sc);
-          this.jobAddDetail(job, snow, px, 0.68 * sc, pz, hash * 5.0, 0.96 * sc, 0.28 * sc, 0.78 * sc);
-          this.jobAddDetail(job, graniteMat, px + 0.95 * sc, 0.26 * sc, pz + 0.45 * sc, hash * 2.1, 0.65 * sc, 0.46 * sc, 0.58 * sc);
+          job.superchargerSpots.push({ x: placed.x, z: placed.z, radius: 9.6 });
+        } else {
+          const plaza = createAccurateSuperchargerPlaza();
+          plaza.group.position.set(placed.x, gy, placed.z);
+          plaza.group.rotation.y = placed.yaw;
+          job.group.add(plaza.group);
+          job.superchargers.push(plaza);
+          job.resources.superchargers.push(plaza);
+          job.superchargerSpots.push({ x: placed.x, z: placed.z, radius: 9.4 });
         }
+        if (performance.now() - tStart >= budgetMs) return false;
       }
+      job.phase3Step = 1;
     }
 
-    const tiers = [{ y: 0.84, r: 1.75, h: 2.05 }, { y: 1.79, r: 1.43, h: 1.87 },
-      { y: 2.74, r: 1.07, h: 1.6 }, { y: 3.62, r: 0.74, h: 1.49 }];
-    const treeScale = (p: OsmPoint2D) => 0.82 + Math.abs(Math.sin(p.x * 16.84 + p.z * 9.15)) * 0.36;
-    const trunks = new THREE.InstancedMesh(trunk, bark, planted.length);
-    const foliage = new THREE.InstancedMesh(spruce, pine, planted.length * tiers.length);
-    const caps = new THREE.InstancedMesh(spruceSnow, snow, planted.length * tiers.length);
-    let festiveTrees = 0;
-    planted.forEach((p, i) => {
-      const scale = treeScale(p);
-      const yaw = (p.x + p.z) * 0.7;
-      const gy = groundY(p.x, p.z);
-      this.jobAddDetail(job, aoShadowMat, p.x, 0.021, p.z, 0, 3.8 * scale, 3.8 * scale);
-      detailTransform.position.set(p.x, gy + 0.65 * scale, p.z);
-      detailTransform.rotation.set(0, yaw, 0);
-      detailTransform.scale.set(0.15 * scale, 1.3 * scale, 0.15 * scale);
-      detailTransform.updateMatrix();
-      trunks.setMatrixAt(i, detailTransform.matrix);
-      const nearRoad = !!clearance.nearestStreet(p, 18);
-      const nearPlaza = plazaSpots.some(q => Math.hypot(p.x - q.x, p.z - q.z) < 22);
-      const festive = (nearRoad || nearPlaza) && i % 2 === 0 && festiveTrees < 28;
-      if (festive) {
-        festiveTrees++;
-        this.jobAddDetail(job, starGold, p.x, 5.38 * scale, p.z, 0, 0.42 * scale, 0.42 * scale);
-        this.jobAddDetail(job, starGold, p.x, 5.38 * scale, p.z, Math.PI / 2, 0.42 * scale, 0.42 * scale);
-        this.jobAddDetail(job, lightPool, p.x, 0.068, p.z, 0, 7.5 * scale, 7.5 * scale);
-        if (p.x * p.x + p.z * p.z <= 140 * 140) {
-          this.jobAddDetail(job, marketRed, p.x + 0.9 * scale, 0.26, p.z + 0.6 * scale, yaw + 0.4, 0.48, 0.46, 0.48);
-          this.jobAddDetail(job, marketCream, p.x - 0.85 * scale, 0.22, p.z + 0.75 * scale, yaw - 0.3, 0.42, 0.38, 0.42);
-          for (const [tier, { y, r }] of tiers.entries()) {
-            const bulbs = 11 - tier * 2;
-            for (let k = 0; k < bulbs; k++) {
-              const angle = k / bulbs * Math.PI * 2 + yaw + tier * 0.24;
-              const width = (k % 3 === 0 ? 0.14 : 0.083) * scale;
-              this.jobAddDetail(job, lightStrings[(k + tier) % lightStrings.length],
-                p.x + Math.cos(angle) * r * scale * 0.9, (y + 0.36 + 0.13 * Math.sin(angle * 3)) * scale,
-                p.z + Math.sin(angle) * r * scale * 0.9, 0, width, width, width);
+    if (job.phase3Step === 1) {
+      const planted: OsmPoint2D[] = [];
+      const plant = (p: OsmPoint2D) => {
+        if (
+          !nearSupercharger(p, 1.4) &&
+          clearance.clear(p, 2.12) &&
+          !planted.some(q => Math.hypot(p.x - q.x, p.z - q.z) < 4.4)
+        ) {
+          planted.push(p);
+        }
+      };
+      for (const p of snapshot.trees ?? []) plant(p);
+      for (const ring of snapshot.woodland ?? []) {
+        const minX = Math.min(...ring.map(p => p.x)), maxX = Math.max(...ring.map(p => p.x));
+        const minZ = Math.min(...ring.map(p => p.z)), maxZ = Math.max(...ring.map(p => p.z));
+        for (let i = 1; i <= 27; i++) {
+          const x = THREE.MathUtils.lerp(minX, maxX, i * 0.618034 % 1);
+          const z = THREE.MathUtils.lerp(minZ, maxZ, i * 0.414214 % 1);
+          if (Math.hypot(x, z) < 280 && clearance.inside({ x, z }, ring)) {
+            plant({ x, z });
+            if (clearance.clear({ x, z }, 1.8) && job.woodlands.length < 12) {
+              job.woodlands.push({ x, z });
             }
           }
         }
       }
-      tiers.forEach(({ y, r, h }, j) => {
-        detailTransform.position.set(p.x, gy + y * scale, p.z);
-        detailTransform.rotation.set(0, yaw + j * 0.24, 0);
-        detailTransform.scale.set(r * scale, h * scale, r * scale);
-        detailTransform.updateMatrix();
-        const index = i * tiers.length + j;
-        foliage.setMatrixAt(index, detailTransform.matrix);
-        detailTransform.position.y += 0.095 * scale;
-        detailTransform.scale.x *= 1.05;
-        detailTransform.scale.z *= 1.05;
-        detailTransform.updateMatrix();
-        caps.setMatrixAt(index, detailTransform.matrix);
-      });
-    });
-    const castTreeShadow = !isConstrainedGpu();
-    trunks.castShadow = castTreeShadow;
-    foliage.castShadow = castTreeShadow;
-    caps.castShadow = false;
-    for (const mesh of [trunks, foliage, caps]) {
-      mesh.receiveShadow = true;
-      job.resources.instances.push(mesh);
-      job.group.add(mesh);
+      if (!job.woodlands.length && snapshot.forests.length) {
+        for (const patch of snapshot.forests.slice(0, 6)) {
+          const pt = { x: patch.centerX + 3.2, z: patch.centerZ - 2.4 };
+          if (clearance.clear(pt, 1.8)) job.woodlands.push(pt);
+        }
+      }
+
+      let marketStalls = 0;
+      let snowLanterns = 0;
+      const plazaSpots: OsmPoint2D[] = [];
+      for (const [wIdx, spot] of job.woodlands.entries()) {
+        const hit = nearestRoadSeg(spot.x, spot.z, 60);
+        const faceYaw = hit ? Math.atan2(hit.cx - spot.x, hit.cz - spot.z) : wIdx * 0.8;
+        if (wIdx % 2 === 0 && marketStalls < 8 && !nearSupercharger(spot, 2.0) && clearance.clear(spot, 1.8) &&
+          !planted.some(t => Math.hypot(t.x - spot.x, t.z - spot.z) < 3.2)) {
+          marketStalls++;
+          plazaSpots.push({ x: spot.x, z: spot.z });
+          const sx = spot.x, sz = spot.z;
+          const cosY = Math.cos(faceYaw), sinY = Math.sin(faceYaw);
+          this.jobAddDetail(job, aoShadowMat, sx, 0.021, sz, faceYaw, 3.6, 2.5);
+          this.jobAddDetail(job, cedar, sx, 0.50, sz, faceYaw, 2.35, 1.0, 1.05);
+          for (const px of [-1.05, 1.05]) {
+            for (const pz of [-0.45, 0.45]) {
+              this.jobAddDetail(job, cedar, sx + cosY * px + sinY * pz, 1.15, sz - sinY * px + cosY * pz, faceYaw, 0.11, 2.3, 0.11);
+            }
+          }
+          for (let b = -1; b <= 1; b++) {
+            const matStripe = (b + 1) % 2 === 0 ? marketRed : marketCream;
+            this.jobAddDetail(job, matStripe, sx + cosY * (b * 0.78), 2.32, sz - sinY * (b * 0.78), faceYaw, 0.78, 0.16, 1.55);
+          }
+          this.jobAddDetail(job, roofSnow, sx, 2.45, sz, faceYaw, 2.65, 0.14, 1.75);
+          this.jobAddDetail(job, lampOrbMat, sx, 1.98, sz + cosY * 0.35, 0, 0.16, 0.16, 0.16);
+          this.jobAddDetail(job, lightPool, sx, 0.068, sz, 0, 6.2, 6.2);
+          this.jobAddDetail(job, firWreath, sx + sinY * 0.56, 0.58, sz + cosY * 0.56, faceYaw, 0.24, 0.24, 0.24);
+        } else if (snowLanterns < 12 && clearance.clear(spot, 0.85)) {
+          snowLanterns++;
+          this.jobAddDetail(job, aoShadowMat, spot.x, 0.021, spot.z, 0, 1.4, 1.4);
+          for (let a = 0; a < 5; a++) {
+            const ang = (a / 5) * Math.PI * 2;
+            this.jobAddDetail(job, snowmanSnow, spot.x + Math.cos(ang) * 0.32, 0.17, spot.z + Math.sin(ang) * 0.32, 0, 0.22, 0.22, 0.22);
+            this.jobAddDetail(job, snowmanSnow, spot.x + Math.cos(ang + 0.3) * 0.19, 0.41, spot.z + Math.sin(ang + 0.3) * 0.19, 0, 0.16, 0.16, 0.16);
+          }
+          this.jobAddDetail(job, lampOrbMat, spot.x, 0.32, spot.z, 0, 0.16, 0.18, 0.16);
+          this.jobAddDetail(job, lightPool, spot.x, 0.066, spot.z, 0, 3.8, 3.8);
+        }
+      }
+      job.phase3Planted = planted;
+      job.phase3PlazaSpots = plazaSpots;
+      job.phase3Step = 2;
+      if (performance.now() - tStart >= budgetMs) return false;
     }
 
+    const planted = job.phase3Planted!;
+    const plazaSpots = job.phase3PlazaSpots!;
+
+    if (job.phase3Step === 2) {
+      const ornaments: { x: number; z: number; radius: number }[] = [];
+      const available = (p: OsmPoint2D, radius: number) =>
+        !nearSupercharger(p, radius) &&
+        clearance.clear(p, radius) &&
+        !planted.some(tree => Math.hypot(p.x - tree.x, p.z - tree.z) < radius + 2.12) &&
+        !ornaments.some(q => Math.hypot(p.x - q.x, p.z - q.z) < radius + q.radius);
+      for (const [i, yard] of yards.entries()) {
+        const { x, z, yaw, index } = yard;
+        if (i % 3 !== 1 || ornaments.length >= 22 || !available(yard, 0.83)) continue;
+        ornaments.push({ x, z, radius: 0.83 });
+        const scale = 0.73 + (index % 4) * 0.09;
+        const frontX = Math.sin(yaw), frontZ = Math.cos(yaw);
+        this.jobAddDetail(job, aoShadowMat, x, 0.022, z, 0, 1.45 * scale, 1.45 * scale);
+        this.jobAddDetail(job, snowmanSnow, x, 0.42 * scale, z, yaw, 0.46 * scale, 0.44 * scale, 0.46 * scale);
+        this.jobAddDetail(job, snowmanSnow, x, 0.99 * scale, z, yaw, 0.34 * scale, 0.36 * scale, 0.34 * scale);
+        this.jobAddDetail(job, snowmanSnow, x, 1.46 * scale, z, yaw, 0.28 * scale, 0.27 * scale, 0.28 * scale);
+        this.jobAddDetail(job, scarfMat, x, 1.25 * scale, z, yaw, 0.26 * scale, 0.19 * scale, 0.26 * scale, 0, undefined, scarfColors[index % scarfColors.length]);
+        this.jobAddDetail(job, hat, x, 1.67 * scale, z, yaw, 0.34 * scale, 0.07 * scale, 0.32 * scale);
+        this.jobAddDetail(job, hat, x, 1.81 * scale, z, yaw, 0.21 * scale, 0.29 * scale, 0.21 * scale);
+        this.jobAddDetail(job, carrot, x + frontX * 0.32 * scale, 1.44 * scale, z + frontZ * 0.32 * scale, yaw, 0.063 * scale, 0.23 * scale, 0.063 * scale);
+        for (const side of [-1, 1]) {
+          this.jobAddDetail(job, coal, x + (frontX * 0.248 + frontZ * side * 0.085) * scale, 1.52 * scale,
+            z + (frontZ * 0.248 - frontX * side * 0.085) * scale, yaw, 0.032 * scale, 0.042 * scale, 0.032 * scale);
+        }
+      }
+
+      let drifts = 0;
+      for (const [i, yard] of yards.entries()) {
+        if (drifts >= 62) break;
+        const side = i % 2 === 0 ? 1 : -1;
+        const distance = 3.1 + i % 4;
+        const x = yard.x + Math.cos(yard.yaw) * side * distance + Math.sin(yard.yaw) * 1.1;
+        const z = yard.z - Math.sin(yard.yaw) * side * distance + Math.cos(yard.yaw) * 1.1;
+        const radius = 1.7 + i % 5 * 0.24;
+        if (!available({ x, z }, radius)) continue;
+        ornaments.push({ x, z, radius });
+        this.jobAddDetail(job, powder, x, -0.03, z, yard.yaw + i * 0.7, radius, 0.21 + i % 5 * 0.065, radius * 0.62);
+        drifts++;
+      }
+
+      const landscapeOccupied: OsmPoint2D[] = [...planted];
+      const landscapeClear = (pt: OsmPoint2D, r: number) =>
+        Math.hypot(pt.x, pt.z) < 255 &&
+        !nearSupercharger(pt, r + 1.0) &&
+        clearance.clear(pt, r) &&
+        !landscapeOccupied.some(q => Math.hypot(q.x - pt.x, q.z - pt.z) < r + 2.4) &&
+        !ornaments.some(q => Math.hypot(q.x - pt.x, q.z - pt.z) < r + q.radius);
+
+      let fenceRuns = 0;
+      for (let rIdx = 0; rIdx < snapshot.roads.length && fenceRuns < 18; rIdx++) {
+        const road = snapshot.roads[rIdx];
+        for (let i = 1; i < road.points.length && fenceRuns < 18; i++) {
+          const a = road.points[i - 1], b = road.points[i];
+          const dx = b.x - a.x, dz = b.z - a.z;
+          const len = Math.hypot(dx, dz);
+          if (len < 12) continue;
+          const tx = dx / len, tz = dz / len;
+          const nx = -tz, nz = tx;
+          const side = (rIdx + i) % 2 === 0 ? 1 : -1;
+          const fx = (a.x + b.x) * 0.5 + nx * side * (road.widthM * 0.5 + 3.4);
+          const fz = (a.z + b.z) * 0.5 + nz * side * (road.widthM * 0.5 + 3.4);
+          if (!landscapeClear({ x: fx, z: fz }, 2.6)) continue;
+          landscapeOccupied.push({ x: fx, z: fz });
+          fenceRuns++;
+          const yaw = Math.atan2(tx, tz);
+          const posts = 4;
+          const span = 8.4;
+          for (let p = 0; p < posts; p++) {
+            const u = (p / (posts - 1) - 0.5) * span;
+            this.jobAddDetail(job, fenceWoodMat, fx + tx * u, 0.52, fz + tz * u, yaw, 0.14, 1.04, 0.14);
+          }
+          this.jobAddDetail(job, fenceWoodMat, fx, 0.42, fz, yaw, 0.10, 0.10, span);
+          this.jobAddDetail(job, fenceWoodMat, fx, 0.80, fz, yaw, 0.10, 0.10, span);
+          this.jobAddDetail(job, roofSnow, fx, 0.88, fz, yaw, 0.14, 0.08, span);
+        }
+      }
+
+      let boulderClusters = 0;
+      const birches: OsmPoint2D[] = [];
+      let gazebos = 0;
+      for (let ring = 14; ring <= 215 && (boulderClusters < 28 || birches.length < 32); ring += 18) {
+        for (let step = 0; step < 12; step++) {
+          const ang = (step / 12) * Math.PI * 2 + ring * 0.17;
+          const px = Math.cos(ang) * ring;
+          const pz = Math.sin(ang) * ring;
+          if (!landscapeClear({ x: px, z: pz }, 2.4)) continue;
+          const hash = Math.abs(Math.sin(px * 12.9898 + pz * 78.233));
+
+          if (gazebos < 4 && ring >= 26 && ring <= 145 && hash > 0.84) {
+            gazebos++;
+            plazaSpots.push({ x: px, z: pz });
+            landscapeOccupied.push({ x: px, z: pz });
+            this.jobAddDetail(job, aoShadowMat, px, 0.022, pz, 0, 5.2, 5.2);
+            for (const [cx, cz] of [[-1.3, -1.3], [1.3, -1.3], [-1.3, 1.3], [1.3, 1.3]]) {
+              this.jobAddDetail(job, cedar, px + cx, 1.35, pz + cz, 0, 0.18, 2.7, 0.18);
+            }
+            this.jobAddDetail(job, cedar, px, 2.95, pz, 0, 3.2, 0.65, 3.2);
+            this.jobAddDetail(job, snow, px, 3.28, pz, 0, 3.4, 0.24, 3.4);
+            this.jobAddDetail(job, lampOrbMat, px, 2.42, pz, 0, 0.24, 0.24, 0.24);
+            this.jobAddDetail(job, lightPool, px, 0.068, pz, 0, 7.2, 7.2);
+            this.jobAddDetail(job, starGold, px, 3.68, pz, 0, 0.42, 0.42, 0.42);
+          } else if (birches.length < 28 && hash > 0.45) {
+            landscapeOccupied.push({ x: px, z: pz });
+            birches.push({ x: px, z: pz });
+          } else if (boulderClusters < 24) {
+            boulderClusters++;
+            landscapeOccupied.push({ x: px, z: pz });
+            const sc = 0.72 + (hash % 0.65);
+            this.jobAddDetail(job, aoShadowMat, px, 0.021, pz, 0, 2.8 * sc, 2.4 * sc);
+            this.jobAddDetail(job, graniteMat, px, 0.38 * sc, pz, hash * 5.0, 1.15 * sc, 0.72 * sc, 0.92 * sc);
+            this.jobAddDetail(job, snow, px, 0.68 * sc, pz, hash * 5.0, 0.96 * sc, 0.28 * sc, 0.78 * sc);
+            this.jobAddDetail(job, graniteMat, px + 0.95 * sc, 0.26 * sc, pz + 0.45 * sc, hash * 2.1, 0.65 * sc, 0.46 * sc, 0.58 * sc);
+          }
+        }
+      }
+      job.phase3Birches = birches;
+      job.phase3Step = 3;
+      if (performance.now() - tStart >= budgetMs) return false;
+    }
+
+    const castTreeShadow = !isConstrainedGpu();
+    if (job.phase3Step === 3) {
+      const tiers = [{ y: 0.84, r: 1.75, h: 2.05 }, { y: 1.79, r: 1.43, h: 1.87 },
+        { y: 2.74, r: 1.07, h: 1.6 }, { y: 3.62, r: 0.74, h: 1.49 }];
+      const treeScale = (p: OsmPoint2D) => 0.82 + Math.abs(Math.sin(p.x * 16.84 + p.z * 9.15)) * 0.36;
+      const trunks = new THREE.InstancedMesh(trunk, bark, planted.length);
+      const foliage = new THREE.InstancedMesh(spruce, pine, planted.length * tiers.length);
+      const caps = new THREE.InstancedMesh(spruceSnow, snow, planted.length * tiers.length);
+      let festiveTrees = 0;
+      planted.forEach((p, i) => {
+        const scale = treeScale(p);
+        const yaw = (p.x + p.z) * 0.7;
+        const gy = groundY(p.x, p.z);
+        this.jobAddDetail(job, aoShadowMat, p.x, 0.021, p.z, 0, 3.8 * scale, 3.8 * scale);
+        detailTransform.position.set(p.x, gy + 0.65 * scale, p.z);
+        detailTransform.rotation.set(0, yaw, 0);
+        detailTransform.scale.set(0.15 * scale, 1.3 * scale, 0.15 * scale);
+        detailTransform.updateMatrix();
+        trunks.setMatrixAt(i, detailTransform.matrix);
+        const nearRoad = !!clearance.nearestStreet(p, 18);
+        const nearPlaza = plazaSpots.some(q => Math.hypot(p.x - q.x, p.z - q.z) < 22);
+        const festive = (nearRoad || nearPlaza) && i % 2 === 0 && festiveTrees < 28;
+        if (festive) {
+          festiveTrees++;
+          this.jobAddDetail(job, starGold, p.x, 5.38 * scale, p.z, 0, 0.42 * scale, 0.42 * scale);
+          this.jobAddDetail(job, starGold, p.x, 5.38 * scale, p.z, Math.PI / 2, 0.42 * scale, 0.42 * scale);
+          this.jobAddDetail(job, lightPool, p.x, 0.068, p.z, 0, 7.5 * scale, 7.5 * scale);
+          if (p.x * p.x + p.z * p.z <= 140 * 140) {
+            this.jobAddDetail(job, marketRed, p.x + 0.9 * scale, 0.26, p.z + 0.6 * scale, yaw + 0.4, 0.48, 0.46, 0.48);
+            this.jobAddDetail(job, marketCream, p.x - 0.85 * scale, 0.22, p.z + 0.75 * scale, yaw - 0.3, 0.42, 0.38, 0.42);
+            for (const [tier, { y, r }] of tiers.entries()) {
+              const bulbs = 11 - tier * 2;
+              for (let k = 0; k < bulbs; k++) {
+                const angle = k / bulbs * Math.PI * 2 + yaw + tier * 0.24;
+                const width = (k % 3 === 0 ? 0.14 : 0.083) * scale;
+                this.jobAddDetail(job, lightStrings[(k + tier) % lightStrings.length],
+                  p.x + Math.cos(angle) * r * scale * 0.9, (y + 0.36 + 0.13 * Math.sin(angle * 3)) * scale,
+                  p.z + Math.sin(angle) * r * scale * 0.9, 0, width, width, width);
+              }
+            }
+          }
+        }
+        tiers.forEach(({ y, r, h }, j) => {
+          detailTransform.position.set(p.x, gy + y * scale, p.z);
+          detailTransform.rotation.set(0, yaw + j * 0.24, 0);
+          detailTransform.scale.set(r * scale, h * scale, r * scale);
+          detailTransform.updateMatrix();
+          const index = i * tiers.length + j;
+          foliage.setMatrixAt(index, detailTransform.matrix);
+          detailTransform.position.y += 0.095 * scale;
+          detailTransform.scale.x *= 1.05;
+          detailTransform.scale.z *= 1.05;
+          detailTransform.updateMatrix();
+          caps.setMatrixAt(index, detailTransform.matrix);
+        });
+      });
+      trunks.castShadow = castTreeShadow;
+      foliage.castShadow = castTreeShadow;
+      caps.castShadow = false;
+      for (const mesh of [trunks, foliage, caps]) {
+        mesh.receiveShadow = true;
+        job.resources.instances.push(mesh);
+        job.group.add(mesh);
+      }
+      job.phase3Step = 4;
+      if (performance.now() - tStart >= budgetMs) return false;
+    }
+
+    const birches = job.phase3Birches ?? [];
     if (birches.length) {
       const birchTrunks = new THREE.InstancedMesh(birchTrunkGeo, birchBarkMat, birches.length);
       const birchCrowns = new THREE.InstancedMesh(birchCrownGeo, birchCrownMat, birches.length);
@@ -3708,66 +3922,84 @@ export class ChristmasMap {
   }
 
   private stepPhase4Finalize(job: MapBuildJob, tStart: number, budgetMs: number): boolean {
-    const keys = job.detailKeys ?? [];
-    while (job.detailIdx < keys.length) {
-      const material = keys[job.detailIdx++];
-      const bucket = job.details.get(material);
-      if (bucket?.matrices.length) {
-        const geometry = material === logWood ? logBeam : material === bayWood ? bayGeometry : material === powder ? drift : material === hat ? topHat : material === graniteMat ? graniteRock : material === snowmanSnow || material === coal ? snowBall :
-          material === carrot ? nose : material === scarfMat ? scarf : material === starGold ? starGeometry : [lightPool, aoShadowMat, zebraMat].includes(material as THREE.MeshBasicMaterial) ? floorPlane :
-          material === canopyWood || material === canopySnow ? canopyGeometry : material === firWreath ? fir :
-          material === spireMat ? spireCone :
-          material === icicleMaterial ? icicle : [lampOrbMat, berries, ...lightStrings].includes(material as THREE.MeshBasicMaterial) ? bulb :
-          ([glass, glassStar, glassCandles, glassTree, windowRound, windowArch, gigaAtriumMat, gigaSignMat, ...cottageDoors] as THREE.Material[]).includes(material) ? pane : boxUnit;
-        const mesh = new THREE.InstancedMesh(geometry, material, bucket.matrices.length);
-        bucket.matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
-        if (bucket.colors) {
-          for (let index = 0; index < bucket.colors.length; index++) {
-            mesh.setColorAt(index, workColor.set(bucket.colors[index]));
+    if (job.phase4Step === 0) {
+      const keys = job.detailKeys ?? [];
+      while (job.detailIdx < keys.length) {
+        const material = keys[job.detailIdx++];
+        const bucket = job.details.get(material);
+        if (bucket?.matrices.length) {
+          const geometry = material === logWood ? logBeam : material === bayWood ? bayGeometry : material === powder ? drift : material === hat ? topHat : material === graniteMat ? graniteRock : material === snowmanSnow || material === coal ? snowBall :
+            material === carrot ? nose : material === scarfMat ? scarf : material === starGold ? starGeometry : [lightPool, aoShadowMat, zebraMat].includes(material as THREE.MeshBasicMaterial) ? floorPlane :
+            material === canopyWood || material === canopySnow ? canopyGeometry : material === firWreath ? fir :
+            material === spireMat ? spireCone :
+            material === icicleMaterial ? icicle : [lampOrbMat, berries, ...lightStrings].includes(material as THREE.MeshBasicMaterial) ? bulb :
+            ([glass, glassStar, glassCandles, glassTree, windowRound, windowArch, gigaAtriumMat, gigaSignMat, ...cottageDoors] as THREE.Material[]).includes(material) ? pane : boxUnit;
+          const mesh = new THREE.InstancedMesh(geometry, material, bucket.matrices.length);
+          bucket.matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
+          if (bucket.colors) {
+            for (let index = 0; index < bucket.colors.length; index++) {
+              mesh.setColorAt(index, workColor.set(bucket.colors[index]));
+            }
+            if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
           }
-          if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+          mesh.castShadow = [churchWall, spireMat, gigaParapetMat, gigaCanopyDarkMat, gigaHvacMat].includes(material as THREE.MeshStandardMaterial);
+          mesh.receiveShadow = material !== aoShadowMat && material !== lightPool && material !== zebraMat &&
+            (mesh.castShadow || [powder, snowmanSnow, hat, lampIronMat, marketRed, graniteMat, fenceWoodMat, cottageTrimMat, shutterMat, scarfMat, gigaDockMat].includes(material as THREE.MeshStandardMaterial));
+          job.resources.instances.push(mesh);
+          job.group.add(mesh);
         }
-        mesh.castShadow = [churchWall, spireMat, gigaParapetMat, gigaCanopyDarkMat, gigaHvacMat].includes(material as THREE.MeshStandardMaterial);
-        mesh.receiveShadow = material !== aoShadowMat && material !== lightPool && material !== zebraMat &&
-          (mesh.castShadow || [powder, snowmanSnow, hat, lampIronMat, marketRed, graniteMat, fenceWoodMat, cottageTrimMat, shutterMat, scarfMat, gigaDockMat].includes(material as THREE.MeshStandardMaterial));
-        job.resources.instances.push(mesh);
-        job.group.add(mesh);
+        if ((job.detailIdx % 3 === 0 || (bucket?.matrices.length ?? 0) > 400) && performance.now() - tStart >= budgetMs) {
+          return false;
+        }
       }
-      if (job.detailIdx % 6 === 0 && performance.now() - tStart >= budgetMs) return false;
+      job.phase4Step = 1;
+      if (performance.now() - tStart >= budgetMs) return false;
     }
 
-    if (job.signalLensEntries.length) {
-      const lenses = new THREE.InstancedMesh(signalLensGeo, signalLensMat, job.signalLensEntries.length);
-      for (let i = 0; i < job.signalLensEntries.length; i++) {
-        lenses.setMatrixAt(i, job.signalLensEntries[i].matrix);
-        lenses.setColorAt(i, sigGreenOff);
+    if (job.phase4Step === 1) {
+      if (job.signalLensEntries.length) {
+        const lenses = new THREE.InstancedMesh(signalLensGeo, signalLensMat, job.signalLensEntries.length);
+        for (let i = 0; i < job.signalLensEntries.length; i++) {
+          lenses.setMatrixAt(i, job.signalLensEntries[i].matrix);
+          lenses.setColorAt(i, sigGreenOff);
+        }
+        if (lenses.instanceColor) lenses.instanceColor.needsUpdate = true;
+        job.resources.instances.push(lenses);
+        job.group.add(lenses);
+        job.signalLenses = lenses;
       }
-      if (lenses.instanceColor) lenses.instanceColor.needsUpdate = true;
-      job.resources.instances.push(lenses);
-      job.group.add(lenses);
-      job.signalLenses = lenses;
+
+      if (job.vents.length) {
+        const geometry = new THREE.BufferGeometry();
+        const attribute = new THREE.BufferAttribute(new Float32Array(job.vents.length * 12), 3);
+        attribute.setUsage(THREE.DynamicDrawUsage);
+        geometry.setAttribute('position', attribute);
+        geometry.setDrawRange(0, 0);
+        job.resources.geometries.push(geometry);
+        const smoke = new THREE.Points(geometry, smokeMaterial);
+        smoke.frustumCulled = false;
+        job.group.add(smoke);
+        job.smoke = smoke;
+      }
+
+      job.phase4GlbEntries = [...job.glbPlacements.entries()];
+      job.phase4GlbIdx = 0;
+      job.glbPlacements.clear();
+      job.phase4Step = 2;
+      if (performance.now() - tStart >= budgetMs) return false;
     }
 
-    if (job.vents.length) {
-      const geometry = new THREE.BufferGeometry();
-      const attribute = new THREE.BufferAttribute(new Float32Array(job.vents.length * 12), 3);
-      attribute.setUsage(THREE.DynamicDrawUsage);
-      geometry.setAttribute('position', attribute);
-      geometry.setDrawRange(0, 0);
-      job.resources.geometries.push(geometry);
-      const smoke = new THREE.Points(geometry, smokeMaterial);
-      smoke.frustumCulled = false;
-      job.group.add(smoke);
-      job.smoke = smoke;
+    if (job.phase4Step === 2) {
+      const glbEntries = job.phase4GlbEntries ?? [];
+      while (job.phase4GlbIdx < glbEntries.length) {
+        const [file, placements] = glbEntries[job.phase4GlbIdx++];
+        mountInstancedHouseGroup(file, placements, job.group, job.resources.instances);
+        if (performance.now() - tStart >= budgetMs) return false;
+      }
+      job.phase4Step = 3;
     }
 
-    for (const [file, placements] of job.glbPlacements) {
-      mountInstancedHouseGroup(file, placements, job.group, job.resources.instances);
-    }
-    job.glbPlacements.clear();
-
-    // Atomic double-buffered swap into the scene (or immediate disposal on constrained GPUs)
-    this.flushRetiringResources();
+    // Atomic double-buffered swap into the scene with amortized disposal of retired GPU resources
     const oldContent = this.activeContent;
     oldContent.remove(this.celebrationGroup);
     this.group.remove(oldContent);
@@ -3776,12 +4008,7 @@ export class ChristmasMap {
     });
     oldContent.clear();
 
-    if (isConstrainedGpu()) {
-      disposeResourceBag(this.activeResources);
-      this.retiringResources = null;
-    } else {
-      this.retiringResources = this.activeResources;
-    }
+    this.retireResourceBag(this.activeResources);
 
     this.celebrationGroup.clear();
     this.celebrationNodes = [];
@@ -3800,6 +4027,8 @@ export class ChristmasMap {
     this.buildingTargets = job.buildingTargets;
     this.signalLenses = job.signalLenses;
     this.signalLensMeta = job.signalLensEntries.map(({ role, phase }) => ({ role, phase }));
+    this.signalLensStates = new Int8Array(this.signalLensMeta.length);
+    this.signalLensStates.fill(-1);
     this.gigaFacadeSlots = job.gigaFacadeSlots;
     this.mapData.snapshot = job.snapshot;
     this.mapData.clearance = job.clearance;
@@ -3823,8 +4052,7 @@ export class ChristmasMap {
     if (!job) return;
     const tStart = performance.now();
     if (job.phase === 0) {
-      this.stepPhase0Surfaces(job);
-      if (performance.now() - tStart >= budgetMs) return;
+      if (!this.stepPhase0Surfaces(job, tStart, budgetMs)) return;
     }
     if (job.phase === 1) {
       if (!this.stepPhase1Buildings(job, tStart, budgetMs)) return;
@@ -3841,7 +4069,6 @@ export class ChristmasMap {
   }
 
   update(snapshot: OsmMapSnapshot, elevation?: (x: number, z: number) => number, elevationVersion = 0): void {
-    this.flushRetiringResources();
     const kitRev = this.houseMode === 'all_new' ? getModularKitRevision() : 0;
     const nextKey = `${snapshot.version}:${elevation ? elevationVersion : 'flat'}:${this.houseMode}:${kitRev}`;
     if (this.buildKey !== nextKey) {
@@ -3854,6 +4081,9 @@ export class ChristmasMap {
         group: new THREE.Group(),
         resources: createResourceBag(),
         phase: 0,
+        phase0Step: 0,
+        phase0WaterIdx: 0,
+        phase0WoodIdx: 0,
         junctions: new Map(),
         roadSegs: [],
         crossings: new Map(),
@@ -3867,15 +4097,22 @@ export class ChristmasMap {
         signalLensEntries: [],
         details: new Map(),
         batches: new Map(),
+        modularBatches: new Map(),
         glbPlacements: new Map(),
         buildingIndex: 0,
         gigaCount: 0,
         heroHouseCount: 0,
         modularBuildingCount: 0,
         greenhouseCount: 0,
-        roadPropsDone: false,
+        phase2Step: 0,
         batchMergeIdx: 0,
+        modularBatchIdx: 0,
+        phase3Step: 0,
+        phase3PoiIdx: 0,
+        phase3StationIdx: 0,
+        phase4Step: 0,
         detailIdx: 0,
+        phase4GlbIdx: 0,
         superchargers: [],
         superchargerSpots: [],
         gigaFacadeSlots: [],
@@ -3886,7 +4123,14 @@ export class ChristmasMap {
       // Keep frame pacing silky smooth on constrained GPUs during incremental chunk builds
       const budgetMs = this.activeContent.children.length <= 1 ? 32 : isConstrainedGpu() ? 5.0 : 9.0;
       this.stepPendingJob(budgetMs);
+      this.stepRetiringDisposal(2);
+    } else {
+      this.stepRetiringDisposal(6);
     }
+  }
+
+  isBuildIdle(): boolean {
+    return this.pendingJob === null;
   }
 
   nextStreet(road: OsmRoadRibbon, car: OsmPoint2D, heading: number): {name: string; meters: number; turn?: 'left' | 'right' | 'straight'} | undefined {

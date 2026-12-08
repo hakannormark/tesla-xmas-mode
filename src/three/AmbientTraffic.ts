@@ -133,17 +133,47 @@ interface PlayerFrame {
   rightZ: number;
 }
 
-function makePlayerFrame(playerPos: THREE.Vector3, playerHeading: number): PlayerFrame {
+interface RoadSample {
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+  nx: number;
+  nz: number;
+}
+
+interface BezierSample {
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+}
+
+const PROBE_FRACS = [0, 0.35, 0.7, 1.0] as const;
+const TURN_CHECK_PROBES = [0, 12, 24] as const;
+
+const _roadSample: RoadSample = { x: 0, z: 0, tx: 0, tz: 0, nx: 0, nz: 0 };
+const _roadSample2: RoadSample = { x: 0, z: 0, tx: 0, tz: 0, nx: 0, nz: 0 };
+const _bezierSample: BezierSample = { x: 0, z: 0, tx: 0, tz: 0 };
+const _bezierSample2: BezierSample = { x: 0, z: 0, tx: 0, tz: 0 };
+const _placePlayerFrame: PlayerFrame = { px: 0, pz: 0, fwdX: 0, fwdZ: -1, rightX: 1, rightZ: 0 };
+const _parkedPlayerFrame: PlayerFrame = { px: 0, pz: 0, fwdX: 0, fwdZ: -1, rightX: 1, rightZ: 0 };
+const _overtakePlayerFrame: PlayerFrame = { px: 0, pz: 0, fwdX: 0, fwdZ: -1, rightX: 1, rightZ: 0 };
+
+function makePlayerFrame(
+  playerPos: THREE.Vector3,
+  playerHeading: number,
+  out: PlayerFrame = { px: 0, pz: 0, fwdX: 0, fwdZ: -1, rightX: 1, rightZ: 0 },
+): PlayerFrame {
   const fwdX = Math.sin(playerHeading);
   const fwdZ = -Math.cos(playerHeading);
-  return {
-    px: playerPos.x,
-    pz: playerPos.z,
-    fwdX,
-    fwdZ,
-    rightX: -fwdZ,
-    rightZ: fwdX,
-  };
+  out.px = playerPos.x;
+  out.pz = playerPos.z;
+  out.fwdX = fwdX;
+  out.fwdZ = fwdZ;
+  out.rightX = -fwdZ;
+  out.rightZ = fwdX;
+  return out;
 }
 
 function vehicleDimensions(role: FleetRole, useGlb = false): { halfLength: number; halfWidth: number } {
@@ -192,19 +222,33 @@ function obbOverlap(
   const bl = bHalfLen + padLen;
   const bw = bHalfWid + padWid;
 
-  const axes: Array<[number, number]> = [
-    [atx, atz],
-    [anx, anz],
-    [btx, btz],
-    [bnx, bnz],
-  ];
-  for (let i = 0; i < 4; i++) {
-    const ux = axes[i][0];
-    const uz = axes[i][1];
-    const dist = Math.abs(dx * ux + dz * uz);
-    const projA = al * Math.abs(atx * ux + atz * uz) + aw * Math.abs(anx * ux + anz * uz);
-    const projB = bl * Math.abs(btx * ux + btz * uz) + bw * Math.abs(bnx * ux + bnz * uz);
-    if (dist > projA + projB) return false;
+  // Axis 0: (atx, atz)
+  if (
+    Math.abs(dx * atx + dz * atz) >
+    al + bl * Math.abs(btx * atx + btz * atz) + bw * Math.abs(bnx * atx + bnz * atz)
+  ) {
+    return false;
+  }
+  // Axis 1: (anx, anz)
+  if (
+    Math.abs(dx * anx + dz * anz) >
+    aw + bl * Math.abs(btx * anx + btz * anz) + bw * Math.abs(bnx * anx + bnz * anz)
+  ) {
+    return false;
+  }
+  // Axis 2: (btx, btz)
+  if (
+    Math.abs(dx * btx + dz * btz) >
+    al * Math.abs(atx * btx + atz * btz) + aw * Math.abs(anx * btx + anz * btz) + bl
+  ) {
+    return false;
+  }
+  // Axis 3: (bnx, bnz)
+  if (
+    Math.abs(dx * bnx + dz * bnz) >
+    al * Math.abs(atx * bnx + atz * bnz) + aw * Math.abs(anx * bnx + anz * bnz) + bw
+  ) {
+    return false;
   }
   return true;
 }
@@ -289,7 +333,7 @@ function buildTurnArc(
   nextDir: 1 | -1,
   car: Pick<MovingVehicle, 'isSemi' | 'laneSlot'>,
 ): TurnArc {
-  const nextSample = sampleRoad(nextDr, nextDist);
+  const nextSample = sampleRoad(nextDr, nextDist, _roadSample2);
   const nextOff = getTravelRightOffset(nextDr, car);
   const p0x = poseX;
   const p0z = poseZ;
@@ -324,7 +368,7 @@ function wouldTurnArcCrossPlayer(
 ): boolean {
   // Check samples along the full cubic Bezier turn (captures Semi nose & swinging rear trailer)
   for (let i = 1; i <= 5; i++) {
-    const ev = evalCubicBezier(arc, i / 5);
+    const ev = evalCubicBezier(arc, i / 5, _bezierSample2);
     if (
       footprintHitsPlayerCorridor(
         ev.x,
@@ -344,7 +388,7 @@ function wouldTurnArcCrossPlayer(
   }
   // Also check 16m past turn exit along the destination road
   const postDist = THREE.MathUtils.clamp(arc.nextDist + arc.nextDir * 14, 0, nextDr.totalLen);
-  const postS = sampleRoad(nextDr, postDist);
+  const postS = sampleRoad(nextDr, postDist, _roadSample2);
   const postOff = getTravelRightOffset(nextDr, car);
   const px = postS.x + postS.nx * arc.nextDir * postOff;
   const pz = postS.z + postS.nz * arc.nextDir * postOff;
@@ -454,7 +498,11 @@ function smoothRoadPolyline(points: OsmPoint2D[]): OsmPoint2D[] {
   return out;
 }
 
-function evalCubicBezier(arc: TurnArc, t: number): { x: number; z: number; tx: number; tz: number } {
+function evalCubicBezier(
+  arc: TurnArc,
+  t: number,
+  out: BezierSample = { x: 0, z: 0, tx: 0, tz: 0 },
+): BezierSample {
   const mt = 1 - t;
   const x =
     mt * mt * mt * arc.p0x +
@@ -475,7 +523,11 @@ function evalCubicBezier(arc: TurnArc, t: number): { x: number; z: number; tx: n
     6 * mt * t * (arc.p2z - arc.p1z) +
     3 * t * t * (arc.p3z - arc.p2z);
   const len = Math.hypot(dx, dz) || 1;
-  return { x, z, tx: dx / len, tz: dz / len };
+  out.x = x;
+  out.z = z;
+  out.tx = dx / len;
+  out.tz = dz / len;
+  return out;
 }
 
 function dampAngle(current: number, target: number, lambda: number, dt: number): number {
@@ -486,25 +538,31 @@ function dampAngle(current: number, target: number, lambda: number, dt: number):
 function sampleRoad(
   drivable: DrivableRoad,
   dist: number,
-): { x: number; z: number; tx: number; tz: number; nx: number; nz: number } {
+  out: RoadSample = { x: 0, z: 0, tx: 0, tz: 0, nx: 0, nz: 0 },
+): RoadSample {
   const d = THREE.MathUtils.clamp(dist, 0, drivable.totalLen);
   for (let i = 0; i < drivable.segs.length; i++) {
     const seg = drivable.segs[i];
     if (d <= seg.startDist + seg.len || i === drivable.segs.length - 1) {
       const local = THREE.MathUtils.clamp(d - seg.startDist, 0, seg.len);
       const frac = local / Math.max(seg.len, 0.001);
-      return {
-        x: seg.ax + seg.dx * frac,
-        z: seg.az + seg.dz * frac,
-        tx: seg.tx,
-        tz: seg.tz,
-        nx: seg.nx,
-        nz: seg.nz,
-      };
+      out.x = seg.ax + seg.dx * frac;
+      out.z = seg.az + seg.dz * frac;
+      out.tx = seg.tx;
+      out.tz = seg.tz;
+      out.nx = seg.nx;
+      out.nz = seg.nz;
+      return out;
     }
   }
   const last = drivable.segs[drivable.segs.length - 1];
-  return { x: last.bx, z: last.bz, tx: last.tx, tz: last.tz, nx: last.nx, nz: last.nz };
+  out.x = last.bx;
+  out.z = last.bz;
+  out.tx = last.tx;
+  out.tz = last.tz;
+  out.nx = last.nx;
+  out.nz = last.nz;
+  return out;
 }
 
 function closestDistanceAlongRoad(drivable: DrivableRoad, p: THREE.Vector3): { along: number; dist: number } {
@@ -575,9 +633,14 @@ export class AmbientTraffic {
   private builtElevVersion?: number;
   private builtOriginLat?: number;
   private builtOriginLon?: number;
+  private builtRoadsRef?: OsmMapSnapshot['roads'];
   private hasBuiltOnce = false;
   private enabled = true;
   private useGlbVehicles = readInitialGlbVehicles();
+  private readonly frameScratch: PlayerFrame = { px: 0, pz: 0, fwdX: 0, fwdZ: -1, rightX: 1, rightZ: 0 };
+  private readonly obstaclesOut: TrafficObstacle[] = [];
+  private readonly obstaclePool: TrafficObstacle[] = [];
+  private readonly overtakePlanOut = { lateralShift: 0, liftY: 0 };
 
   // Shared lightweight geometries & materials for festive gift sleighs, walkers, beams & AO shadows
   private readonly beamPlaneGeo = new THREE.PlaneGeometry(4.6, 9.6).rotateX(-Math.PI * 0.5);
@@ -1030,21 +1093,28 @@ export class AmbientTraffic {
   }
 
   getMovingObstacles(): TrafficObstacle[] {
-    const out: TrafficObstacle[] = [];
-    if (!this.enabled) return out;
-    for (const car of this.movingFleet) {
+    this.obstaclesOut.length = 0;
+    if (!this.enabled) return this.obstaclesOut;
+    let poolIdx = 0;
+    for (let i = 0; i < this.movingFleet.length; i++) {
+      const car = this.movingFleet[i];
       if (!car.group.visible || !car.hasPose) continue;
-      out.push({
-        x: car.renderX,
-        z: car.renderZ,
-        tx: car.poseTx,
-        tz: car.poseTz,
-        halfLength: car.halfLength,
-        halfWidth: car.halfWidth,
-        speed: car.currentSpeed,
-      });
+      let item = this.obstaclePool[poolIdx];
+      if (!item) {
+        item = { x: 0, z: 0, tx: 0, tz: 0, halfLength: 0, halfWidth: 0, speed: 0 };
+        this.obstaclePool.push(item);
+      }
+      item.x = car.renderX;
+      item.z = car.renderZ;
+      item.tx = car.poseTx;
+      item.tz = car.poseTz;
+      item.halfLength = car.halfLength;
+      item.halfWidth = car.halfWidth;
+      item.speed = car.currentSpeed;
+      this.obstaclesOut.push(item);
+      poolIdx++;
     }
-    return out;
+    return this.obstaclesOut;
   }
 
   private placeTrafficAhead(
@@ -1056,7 +1126,7 @@ export class AmbientTraffic {
     targetAheadMax: number,
     convoyPositions: ReadonlyArray<{ x: number; z: number }> = [],
   ): void {
-    const pf = makePlayerFrame(playerPos, playerHeading);
+    const pf = makePlayerFrame(playerPos, playerHeading, _placePlayerFrame);
     const { fwdX, fwdZ } = pf;
     const desiredAhead = THREE.MathUtils.lerp(targetAheadMin, targetAheadMax, (k * 0.37) % 1);
     const isSameDir = car.flow === 'same_dir';
@@ -1073,7 +1143,7 @@ export class AmbientTraffic {
       const isOneway = dr.road.oneway === 1 || dr.road.oneway === -1;
       const step = Math.max(18, Math.min(34, dr.totalLen * 0.25));
       for (let d = 10; d <= dr.totalLen - 10; d += step) {
-        const s = sampleRoad(dr, d);
+        const s = sampleRoad(dr, d, _roadSample);
         const rawDx = s.x - playerPos.x;
         const rawDz = s.z - playerPos.z;
         const dotFwd = s.tx * fwdX + s.tz * fwdZ;
@@ -1107,7 +1177,8 @@ export class AmbientTraffic {
         // Never spawn a crossing vehicle whose footprint or immediate path cuts across the player's approaching corridor
         if (Math.abs(travelDotFwd) < 0.6) {
           let crossesPlayer = false;
-          for (const probe of [0, 12, 24]) {
+          for (let pi = 0; pi < TURN_CHECK_PROBES.length; pi++) {
+            const probe = TURN_CHECK_PROBES[pi];
             if (
               footprintHitsPlayerCorridor(
                 candX + travelTx * probe,
@@ -1265,7 +1336,7 @@ export class AmbientTraffic {
     car.blockedSec = 0;
     car.avoidLat = 0;
     const dr = this.drivableRoads[bestRoadIdx];
-    const sInit = dr ? sampleRoad(dr, bestDist) : undefined;
+    const sInit = dr ? sampleRoad(dr, bestDist, _roadSample) : undefined;
     const actualSameDir = sInit ? (sInit.tx * bestDir) * fwdX + (sInit.tz * bestDir) * fwdZ >= 0.2 : isSameDir;
     const isHighway = dr?.road.highway === 'motorway' || dr?.road.highway === 'trunk';
     const speedKmh = isHighway
@@ -1327,7 +1398,7 @@ export class AmbientTraffic {
           const dirSign: 1 | -1 = l.atEnd ? -1 : 1;
           // Strictly enforce oneway direction
           if (!isDirLegalOnRoad(nextDr.road, dirSign)) continue;
-          const entry = sampleRoad(nextDr, l.atEnd ? nextDr.totalLen : 0);
+          const entry = sampleRoad(nextDr, l.atEnd ? nextDr.totalLen : 0, _roadSample2);
           const dotTurn = entry.tx * dirSign * poseTx + entry.tz * dirSign * poseTz;
           if (dotTurn <= -0.45) continue;
           const dotFwd = entry.tx * dirSign * pf.fwdX + entry.tz * dirSign * pf.fwdZ;
@@ -1495,8 +1566,8 @@ export class AmbientTraffic {
     // 3. Approaching the player's corridor from either side: yield smoothly BEFORE front bumper enters lane
     if (headingTowardCorridor) {
       const stopLookahead = (car.isSemi ? 16 : 10) + car.currentSpeed * 1.15;
-      for (const frac of [0, 0.35, 0.7, 1.0]) {
-        const probeD = stopLookahead * frac;
+      for (let pi = 0; pi < PROBE_FRACS.length; pi++) {
+        const probeD = stopLookahead * PROBE_FRACS[pi];
         if (
           footprintHitsPlayerCorridor(
             poseX + poseTx * probeD,
@@ -1521,7 +1592,7 @@ export class AmbientTraffic {
       const remStart = car.turnArc.t;
       for (let i = 1; i <= 4; i++) {
         const tt = Math.min(1, remStart + ((1 - remStart) * i) / 4);
-        const ev = evalCubicBezier(car.turnArc, tt);
+        const ev = evalCubicBezier(car.turnArc, tt, _bezierSample2);
         if (
           footprintHitsPlayerCorridor(
             ev.x,
@@ -1546,7 +1617,7 @@ export class AmbientTraffic {
       const remainDist = car.dir > 0 ? dr.totalLen - car.dist : car.dist;
       const junctionLook = (car.isSemi ? 22 : 14) + car.currentSpeed * 0.85;
       if (remainDist <= junctionLook) {
-        const endS = sampleRoad(dr, car.dir > 0 ? dr.totalLen : 0);
+        const endS = sampleRoad(dr, car.dir > 0 ? dr.totalLen : 0, _roadSample2);
         const endRx = endS.x - pf.px;
         const endRz = endS.z - pf.pz;
         const endAlong = endRx * pf.fwdX + endRz * pf.fwdZ;
@@ -1580,7 +1651,7 @@ export class AmbientTraffic {
     minAhead = 46,
     maxAhead = 185,
   ): boolean {
-    const pf = makePlayerFrame(playerPos, playerHeading);
+    const pf = makePlayerFrame(playerPos, playerHeading, _parkedPlayerFrame);
     const { fwdX, fwdZ } = pf;
     const desiredAhead = THREE.MathUtils.lerp(minAhead, maxAhead, ((slotIdx * 0.31) + 0.18) % 1);
     let bestScore = Infinity;
@@ -1601,7 +1672,7 @@ export class AmbientTraffic {
         continue;
       }
       for (let d = 20; d < dr.totalLen - 16; d += 38) {
-        const s = sampleRoad(dr, d);
+        const s = sampleRoad(dr, d, _roadSample);
         const curbOffset = Math.max(3.85, dr.road.widthM * 0.5 + 1.35);
         const px = s.x + s.nx * slot.side * curbOffset;
         const pz = s.z + s.nz * slot.side * curbOffset;
@@ -1675,7 +1746,7 @@ export class AmbientTraffic {
       const dr = this.drivableRoads[rIdx];
       const step = Math.max(18, Math.min(36, dr.totalLen * 0.25));
       for (let d = 6; d <= dr.totalLen - 6; d += step) {
-        const s = sampleRoad(dr, d);
+        const s = sampleRoad(dr, d, _roadSample);
         const vergeOffset = dr.road.widthM * 0.5 + 1.95;
         const px = s.x + s.nx * walker.side * vergeOffset;
         const pz = s.z + s.nz * walker.side * vergeOffset;
@@ -1717,17 +1788,23 @@ export class AmbientTraffic {
     // Compute exact coordinate-frame shift matching christmasDrive.ts when snapshot origin moves
     let shiftX = 0;
     let shiftZ = 0;
+    const originUnchanged =
+      this.builtOriginLat === snapshot.originLat && this.builtOriginLon === snapshot.originLon;
     if (
       this.builtOriginLat !== undefined &&
       this.builtOriginLon !== undefined &&
-      (this.builtOriginLat !== snapshot.originLat || this.builtOriginLon !== snapshot.originLon)
+      !originUnchanged
     ) {
       const delta = geoDeltaMeters(snapshot.originLat, snapshot.originLon, this.builtOriginLat, this.builtOriginLon);
       shiftX = delta.x;
       shiftZ = delta.z;
     }
+    if (this.hasBuiltOnce && originUnchanged && this.builtRoadsRef === snapshot.roads) {
+      return;
+    }
     this.builtOriginLat = snapshot.originLat;
     this.builtOriginLon = snapshot.originLon;
+    this.builtRoadsRef = snapshot.roads;
     const isInitialBuild = !this.hasBuiltOnce;
     this.hasBuiltOnce = true;
 
@@ -1735,13 +1812,18 @@ export class AmbientTraffic {
     this.endpointLinks.clear();
     this.junctionPts = [];
 
-    const pointDegree = new Map<string, number>();
+    const pointDegree = new Map<string, { deg: number; x: number; z: number }>();
 
     for (const road of snapshot.roads) {
       if (road.points.length < 2) continue;
       for (const p of road.points) {
         const k = ptKey(p);
-        pointDegree.set(k, (pointDegree.get(k) ?? 0) + 1);
+        const existing = pointDegree.get(k);
+        if (existing) {
+          existing.deg += 1;
+        } else {
+          pointDegree.set(k, { deg: 1, x: p.x, z: p.z });
+        }
       }
       const smoothed = smoothRoadPolyline(road.points);
       const segs: RoadSeg[] = [];
@@ -1776,8 +1858,18 @@ export class AmbientTraffic {
         this.drivableRoads.push({ road, segs, totalLen });
         const startK = ptKey(road.points[0]);
         const endK = ptKey(road.points[road.points.length - 1]);
-        this.endpointLinks.set(startK, [...(this.endpointLinks.get(startK) ?? []), { roadIdx: idx, atEnd: false }]);
-        this.endpointLinks.set(endK, [...(this.endpointLinks.get(endK) ?? []), { roadIdx: idx, atEnd: true }]);
+        let startList = this.endpointLinks.get(startK);
+        if (!startList) {
+          startList = [];
+          this.endpointLinks.set(startK, startList);
+        }
+        startList.push({ roadIdx: idx, atEnd: false });
+        let endList = this.endpointLinks.get(endK);
+        if (!endList) {
+          endList = [];
+          this.endpointLinks.set(endK, endList);
+        }
+        endList.push({ roadIdx: idx, atEnd: true });
       }
     }
 
@@ -1789,10 +1881,9 @@ export class AmbientTraffic {
     this.movingLayer.visible = true;
     this.pedLayer.visible = true;
 
-    for (const [k, deg] of pointDegree) {
-      if (deg >= 2) {
-        const [x, z] = k.split(',').map(Number);
-        this.junctionPts.push({ x, z });
+    for (const entry of pointDegree.values()) {
+      if (entry.deg >= 2) {
+        this.junctionPts.push({ x: entry.x, z: entry.z });
       }
     }
 
@@ -1890,7 +1981,7 @@ export class AmbientTraffic {
 
       for (const f of candidateFracs) {
         const testDist = THREE.MathUtils.clamp(dr.totalLen * f, 4, Math.max(5, dr.totalLen - 4));
-        const sample = sampleRoad(dr, testDist);
+        const sample = sampleRoad(dr, testDist, _roadSample);
         const vergeOffset = dr.road.widthM * 0.5 + 1.95;
         const pt = {
           x: sample.x + sample.nx * walker.side * vergeOffset,
@@ -1936,7 +2027,7 @@ export class AmbientTraffic {
     }
     if (!this.enabled || !this.drivableRoads.length) return;
 
-    const pf = makePlayerFrame(playerPos, playerHeading);
+    const pf = makePlayerFrame(playerPos, playerHeading, this.frameScratch);
     const { fwdX: fwdPlayerX, fwdZ: fwdPlayerZ } = pf;
 
     for (let k = 0; k < this.movingFleet.length; k++) {
@@ -1970,7 +2061,7 @@ export class AmbientTraffic {
 
       if (!car.hasPose) {
         car.dir = legalRoadDir(dr.road, car.dir);
-        const initSample = sampleRoad(dr, car.dist);
+        const initSample = sampleRoad(dr, car.dist, _roadSample);
         const initOff = getTravelRightOffset(dr, car);
         poseX = initSample.x + initSample.nx * car.dir * initOff;
         poseZ = initSample.z + initSample.nz * car.dir * initOff;
@@ -1985,14 +2076,14 @@ export class AmbientTraffic {
         car.smoothYaw = Math.atan2(poseTx, poseTz);
         car.hasPose = true;
       } else if (car.turnArc) {
-        const ev = evalCubicBezier(car.turnArc, car.turnArc.t);
+        const ev = evalCubicBezier(car.turnArc, car.turnArc.t, _bezierSample);
         poseX = ev.x;
         poseZ = ev.z;
         poseTx = ev.tx;
         poseTz = ev.tz;
       } else {
         car.dir = legalRoadDir(dr.road, car.dir);
-        const curSample = sampleRoad(dr, car.dist);
+        const curSample = sampleRoad(dr, car.dist, _roadSample);
         const laneOffset = getTravelRightOffset(dr, car);
         poseX = curSample.x + curSample.nx * car.dir * laneOffset;
         poseZ = curSample.z + curSample.nz * car.dir * laneOffset;
@@ -2014,7 +2105,7 @@ export class AmbientTraffic {
         this.placeTrafficAhead(car, k, playerPos, playerHeading, minSpawn, maxSpawn, convoyPositions);
         if (!car.hasPose) continue;
         dr = this.drivableRoads[car.roadIdx];
-        const s = sampleRoad(dr, car.dist);
+        const s = sampleRoad(dr, car.dist, _roadSample);
         const off = getTravelRightOffset(dr, car);
         poseX = s.x + s.nx * car.dir * off;
         poseZ = s.z + s.nz * car.dir * off;
@@ -2074,7 +2165,8 @@ export class AmbientTraffic {
         }
 
         if (Math.abs(dirDot) <= 0.45) {
-          for (const frac of [0, 0.35, 0.7, 1.0]) {
+          for (let pi = 0; pi < PROBE_FRACS.length; pi++) {
+            const frac = PROBE_FRACS[pi];
             const pDist = stopDist * frac;
             const oDist = bSpeed * 0.6 * frac;
             if (
@@ -2177,7 +2269,7 @@ export class AmbientTraffic {
             const oldSlot = car.laneSlot;
             car.laneSlot = candSlot;
             const testOff = getTravelRightOffset(dr, car);
-            const curS = sampleRoad(dr, car.dist);
+            const curS = sampleRoad(dr, car.dist, _roadSample);
             const testX = curS.x + curS.nx * car.dir * testOff;
             const testZ = curS.z + curS.nz * car.dir * testOff;
             let laneFree = true;
@@ -2238,7 +2330,7 @@ export class AmbientTraffic {
           car.turnArc = undefined;
           dr = this.drivableRoads[car.roadIdx];
         } else {
-          const ev = evalCubicBezier(car.turnArc, car.turnArc.t);
+          const ev = evalCubicBezier(car.turnArc, car.turnArc.t, _bezierSample);
           poseX = ev.x;
           poseZ = ev.z;
           poseTx = ev.tx;
@@ -2304,7 +2396,7 @@ export class AmbientTraffic {
           }
         }
         if (!car.turnArc) {
-          const nextSample = sampleRoad(dr, car.dist);
+          const nextSample = sampleRoad(dr, car.dist, _roadSample);
           const nextLaneOffset = getTravelRightOffset(dr, car);
           const targetX = nextSample.x + nextSample.nx * car.dir * nextLaneOffset;
           const targetZ = nextSample.z + nextSample.nz * car.dir * nextLaneOffset;
@@ -2485,7 +2577,7 @@ export class AmbientTraffic {
       }
       let maxAvoid = finAlign > 0.35 ? 1.65 : 1.35;
       if (dr && !car.turnArc) {
-        const roadCenter = sampleRoad(dr, car.dist);
+        const roadCenter = sampleRoad(dr, car.dist, _roadSample);
         const curLatFromCenter = (poseX - roadCenter.x) * roadCenter.nx + (poseZ - roadCenter.z) * roadCenter.nz;
         const projOnRoadNormal = pf.rightX * roadCenter.nx + pf.rightZ * roadCenter.nz;
         const edgeMarginFactor = finAlign > 0.35 ? 0.35 : 0.75;
@@ -2622,7 +2714,7 @@ export class AmbientTraffic {
         }
         dr = this.drivableRoads[walker.roadIdx];
       }
-      const cur = sampleRoad(dr, walker.dist);
+      const cur = sampleRoad(dr, walker.dist, _roadSample);
       const vergeOffset = dr.road.widthM * 0.5 + 1.95;
       const wx = cur.x + cur.nx * walker.side * vergeOffset;
       const wz = cur.z + cur.nz * walker.side * vergeOffset;
@@ -2655,7 +2747,7 @@ export class AmbientTraffic {
         walker.dist = THREE.MathUtils.clamp(walker.dist, 3, dr.totalLen - 3);
       }
 
-      const next = sampleRoad(dr, walker.dist);
+      const next = sampleRoad(dr, walker.dist, _roadSample);
       const px = next.x + next.nx * walker.side * vergeOffset;
       const pz = next.z + next.nz * walker.side * vergeOffset;
       const py = groundAt?.(px, pz) ?? 0;
@@ -2682,9 +2774,11 @@ export class AmbientTraffic {
     roadWidthM = 7.0,
   ): { lateralShift: number; liftY: number } {
     if (!this.enabled || !this.drivableRoads.length) {
-      return { lateralShift: 0, liftY: 0 };
+      this.overtakePlanOut.lateralShift = 0;
+      this.overtakePlanOut.liftY = 0;
+      return this.overtakePlanOut;
     }
-    const pf = makePlayerFrame(playerPos, playerHeading);
+    const pf = makePlayerFrame(playerPos, playerHeading, _overtakePlayerFrame);
     let desiredShift = 0;
     let emergencyLiftY = 0;
 
@@ -2744,7 +2838,9 @@ export class AmbientTraffic {
       }
     }
 
-    return { lateralShift: desiredShift, liftY: emergencyLiftY };
+    this.overtakePlanOut.lateralShift = desiredShift;
+    this.overtakePlanOut.liftY = emergencyLiftY;
+    return this.overtakePlanOut;
   }
 
   dispose(): void {

@@ -390,9 +390,15 @@ export class PixarStage {
     this.quality = quality;
     const dpr = this.getTargetDpr();
     this.renderer.setPixelRatio(dpr);
-    this.composer.setPixelRatio(dpr);
     this.bloomPass.enabled = quality === 'ultra';
-    this.resize(this.curWidth, this.curHeight);
+    this.camera.aspect = this.curWidth / this.curHeight;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(this.curWidth, this.curHeight);
+    if (quality === 'ultra') {
+      this.composer.setPixelRatio(dpr);
+      this.composer.setSize(this.curWidth, this.curHeight);
+      this.applyBloomQuarterResolution();
+    }
   }
 
   resize(width: number, height: number): void {
@@ -401,8 +407,10 @@ export class PixarStage {
     this.camera.aspect = this.curWidth / this.curHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(this.curWidth, this.curHeight);
-    this.composer.setSize(this.curWidth, this.curHeight);
-    this.applyBloomQuarterResolution();
+    if (this.quality === 'ultra') {
+      this.composer.setSize(this.curWidth, this.curHeight);
+      this.applyBloomQuarterResolution();
+    }
   }
 
   render(): void {

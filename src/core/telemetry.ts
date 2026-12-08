@@ -90,6 +90,32 @@ export class TelemetryEngine {
   private forceTunnel = false;
   private tunnelBlend = 0;
 
+  private readonly demoSampleOut = { speedKmh: 0, turnRate: 0 };
+  private readonly frameOut: TelemetryFrame = {
+    source: 'demo',
+    gpsStatus: 'off',
+    speedKmh: 0,
+    rawSpeedKmh: 0,
+    acceleration: 0,
+    turnRate: 0,
+    headingDeg: 18,
+    latitude: DEFAULT_LAT,
+    longitude: DEFAULT_LON,
+    accuracyMeters: null,
+    northPoleDistanceKm: 0,
+    northPoleRelativeBearingDeg: 0,
+    isMoving: false,
+    isAccelerating: false,
+    isBraking: false,
+    isPlaidSpeed: false,
+    tripKm: 0,
+    tunnelBlend: 0,
+    inTunnel: false,
+    forceTunnel: false,
+    reindeerGearKey: 'park',
+    elapsedSec: 0,
+  };
+
   constructor(initialSource: DriveSource = 'demo') {
     this.setSource(initialSource);
   }
@@ -260,7 +286,9 @@ export class TelemetryEngine {
       turnRate = 0;
     }
 
-    return { speedKmh: Math.max(0, speedKmh), turnRate };
+    this.demoSampleOut.speedKmh = Math.max(0, speedKmh);
+    this.demoSampleOut.turnRate = turnRate;
+    return this.demoSampleOut;
   }
 
   update(dt: number): TelemetryFrame {
@@ -320,30 +348,30 @@ export class TelemetryEngine {
 
     const gearKey = this.computeReindeerGear(this.smoothedSpeedKmh);
 
-    return {
-      source: this.source,
-      gpsStatus: this.gpsStatus,
-      speedKmh: this.smoothedSpeedKmh,
-      rawSpeedKmh: this.rawSpeedKmh,
-      acceleration: this.smoothedAccel,
-      turnRate: this.smoothedTurnRate,
-      headingDeg: this.headingDeg,
-      latitude: this.latitude,
-      longitude: this.longitude,
-      accuracyMeters: this.accuracyMeters,
-      northPoleDistanceKm,
-      northPoleRelativeBearingDeg,
-      isMoving: this.smoothedSpeedKmh > 1.8,
-      isAccelerating: this.smoothedAccel > 0.65,
-      isBraking: this.smoothedAccel < -0.75,
-      isPlaidSpeed: this.smoothedSpeedKmh >= 85,
-      tripKm: this.tripKm,
-      tunnelBlend: this.tunnelBlend,
-      inTunnel: this.tunnelBlend > 0.35,
-      forceTunnel: this.forceTunnel,
-      reindeerGearKey: gearKey,
-      elapsedSec: this.totalElapsed,
-    };
+    const out = this.frameOut;
+    out.source = this.source;
+    out.gpsStatus = this.gpsStatus;
+    out.speedKmh = this.smoothedSpeedKmh;
+    out.rawSpeedKmh = this.rawSpeedKmh;
+    out.acceleration = this.smoothedAccel;
+    out.turnRate = this.smoothedTurnRate;
+    out.headingDeg = this.headingDeg;
+    out.latitude = this.latitude;
+    out.longitude = this.longitude;
+    out.accuracyMeters = this.accuracyMeters;
+    out.northPoleDistanceKm = northPoleDistanceKm;
+    out.northPoleRelativeBearingDeg = northPoleRelativeBearingDeg;
+    out.isMoving = this.smoothedSpeedKmh > 1.8;
+    out.isAccelerating = this.smoothedAccel > 0.65;
+    out.isBraking = this.smoothedAccel < -0.75;
+    out.isPlaidSpeed = this.smoothedSpeedKmh >= 85;
+    out.tripKm = this.tripKm;
+    out.tunnelBlend = this.tunnelBlend;
+    out.inTunnel = this.tunnelBlend > 0.35;
+    out.forceTunnel = this.forceTunnel;
+    out.reindeerGearKey = gearKey;
+    out.elapsedSec = this.totalElapsed;
+    return out;
   }
 
   private computeReindeerGear(kmh: number): TelemetryFrame['reindeerGearKey'] {

@@ -452,9 +452,10 @@ export class LiveSkyRig {
       const yaw = Math.atan2(rx - nextRx, 5);
       this.luciaGroup.position.set(rx - 8.6, 0.05, this.luciaZ);
       this.luciaGroup.rotation.y = yaw;
-      this.luciaGroup.children.forEach((child, idx) => {
-        child.position.y = Math.abs(Math.sin(time * 4.5 + idx * 0.9)) * 0.08;
-      });
+      const children = this.luciaGroup.children;
+      for (let idx = 0; idx < children.length; idx++) {
+        children[idx].position.y = Math.abs(Math.sin(time * 4.5 + idx * 0.9)) * 0.08;
+      }
     }
 
     // 5. Dec 24 Julafton OR Triggered Magic Fireworks over Mountains
@@ -609,6 +610,8 @@ export class LiveSkyRig {
         m.geometry?.dispose();
         if (Array.isArray(m.material)) m.material.forEach((mm) => mm.dispose());
         else m.material?.dispose();
+      } else if ((obj as THREE.Sprite).isSprite) {
+        (obj as THREE.Sprite).material?.dispose();
       }
     });
   }

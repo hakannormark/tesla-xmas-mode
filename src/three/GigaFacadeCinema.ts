@@ -76,6 +76,8 @@ export class GigaFacadeCinema {
 
   private readonly pool: SlotVisual[] = [];
   private activeSlotIds = new Set<string>();
+  private readonly scoredPool: Array<{ slot: GigaFacadeSlot; score: number }> = [];
+  private readonly scoredList: Array<{ slot: GigaFacadeSlot; score: number }> = [];
   private readonly screenMat: THREE.ShaderMaterial;
   private readonly bezelGeo = new THREE.BoxGeometry(1, 1, 0.2);
   private readonly accentGeo = new THREE.BoxGeometry(1, 0.08, 0.06);
@@ -173,9 +175,11 @@ export class GigaFacadeCinema {
 
     const fwdX = Math.sin(heading);
     const fwdZ = -Math.cos(heading);
-    const scored: Array<{ slot: GigaFacadeSlot; score: number }> = [];
+    const scored = this.scoredList;
+    scored.length = 0;
 
-    for (const slot of slots) {
+    for (let i = 0; i < slots.length; i++) {
+      const slot = slots[i];
       const dx = slot.x - center.x;
       const dz = slot.z - center.z;
       const ahead = dx * fwdX + dz * fwdZ;
@@ -190,7 +194,16 @@ export class GigaFacadeCinema {
       const mainBonus = slot.isMainFace ? -8 : 0;
       const stickyBonus = this.activeSlotIds.has(slot.id) ? -18 : 0;
       const score = dist + aheadBonus + mainBonus + stickyBonus - Math.min(20, slot.width * 1.1);
-      scored.push({ slot, score });
+      const idx = scored.length;
+      let entry = this.scoredPool[idx];
+      if (!entry) {
+        entry = { slot, score };
+        this.scoredPool[idx] = entry;
+      } else {
+        entry.slot = slot;
+        entry.score = score;
+      }
+      scored.push(entry);
     }
 
     scored.sort((a, b) => a.score - b.score);

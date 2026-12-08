@@ -684,7 +684,14 @@ async function fetchOsmMapJson(
     }
   }
   for (const e of elements) {
-    if (e.type === 'way' && e.nodes) e.geometry = e.nodes.flatMap(id => positions.get(id) ?? []);
+    if (e.type === 'way' && e.nodes) {
+      const geom: { lat: number; lon: number }[] = [];
+      for (let i = 0; i < e.nodes.length; i++) {
+        const pos = positions.get(e.nodes[i]);
+        if (pos) geom.push(pos);
+      }
+      e.geometry = geom;
+    }
   }
   const filtered = elements.filter(e => {
     const tags = e.tags;
@@ -797,6 +804,8 @@ export class OsmWorldDirector {
   private inflightAbort: AbortController | null = null;
   private pendingCacheTimer?: number;
   private pendingCacheIdle?: number;
+  private lastCacheCheckCell = '';
+  private lastCacheCheckMs = 0;
   private placeListeners = new Set<(state: OsmWorldState) => void>();
 
   constructor(liveOnly = false) {
@@ -826,6 +835,8 @@ export class OsmWorldDirector {
     this.inflightAbort?.abort();
     this.inflightAbort = null;
     this.lastFetchMs = 0;
+    this.lastCacheCheckCell = '';
+    this.lastCacheCheckMs = 0;
     this.isLiveOsm = false;
     this.countryCode = null;
     this.snapshotVersion++;
@@ -886,10 +897,15 @@ export class OsmWorldDirector {
 
     if (source === 'gps') {
       units.setGeoLocation(lat, lon, this.countryCode !== 'se' ? this.countryCode : null);
-      if (!this.isLiveOsm) {
-        this.tryHydrateFromCache(lat, lon);
-      }
       const now = Date.now();
+      if (!this.isLiveOsm) {
+        const cell = osmCellKey(lat, lon);
+        if (cell !== this.lastCacheCheckCell || now - this.lastCacheCheckMs >= 5000) {
+          this.lastCacheCheckCell = cell;
+          this.lastCacheCheckMs = now;
+          this.tryHydrateFromCache(lat, lon);
+        }
+      }
       const movedM =
         this.lastFetchMs === 0 ? 9999 : haversineMeters(this.lastFetchLat, this.lastFetchLon, lat, lon);
       const distFromOrigin = this.isLiveOsm
@@ -995,11 +1011,20 @@ export class OsmWorldDirector {
       }
     };
 
-    if (typeof window.requestIdleCallback === 'function') {
-      this.pendingCacheIdle = window.requestIdleCallback(writeCompact, { timeout: 1500 });
-    } else {
-      this.pendingCacheTimer = window.setTimeout(writeCompact, 800);
-    }
+    const scheduleIdleWrite = () => {
+      if (typeof window.requestIdleCallback === 'function') {
+        this.pendingCacheIdle = window.requestIdleCallback((deadline) => {
+          if (!deadline.didTimeout && deadline.timeRemaining() < 4) {
+            scheduleIdleWrite();
+            return;
+          }
+          writeCompact();
+        }, { timeout: 2500 });
+      } else {
+        this.pendingCacheTimer = window.setTimeout(writeCompact, 800);
+      }
+    };
+    scheduleIdleWrite();
   }
 
   private async fetchLiveOsm(lat: number, lon: number, speedKmh = 0, headingDeg = 0): Promise<void> {

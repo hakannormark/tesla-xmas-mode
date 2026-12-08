@@ -78,6 +78,22 @@ const RING_POOL_COUNT = 12;
 const ELON_CYCLE: ElonEventType[] = ['starlink', 'starship', 'starman', 'supercharger', 'cyberplow'];
 const ZERO_ELEV = () => 0;
 const MAGIC_STORAGE_KEY = 'tesla-xmas-magic-v1';
+const POWER_KEYS: readonly MagicPowerId[] = ['giftRain', 'superAurora', 'grandFinale'];
+const AUTO_SPECTACLES = ['starlink', 'convoy', 'starman', 'gift', 'starship'] as const;
+const FINALE_PALETTES = [
+  ['#ffd866', '#ff2e55', '#56f5b8'],
+  ['#6ff0ff', '#ffe278', '#ff477e'],
+];
+const PLOW_DISTANCES = [112, 88, 64, 48] as const;
+
+interface RoadMetrics {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  total: number;
+  segLens: Float32Array;
+}
 
 export type TrailStyle = 'classic' | 'aurora' | 'plaid' | 'candycane';
 export type MagicPowerId = 'giftRain' | 'superAurora' | 'grandFinale';
@@ -551,6 +567,7 @@ export class DriveFestivities {
   private previousFix?: { lat: number; lon: number };
 
   private magicState: JulmagiState = loadMagicState();
+  private lastSavedMagicJson = '';
   private readonly cosmeticListeners = new Set<(equipped: JulmagiState['equipped']) => void>();
   private readonly powerTimers: Record<MagicPowerId, number> = {
     giftRain: 0,
@@ -564,6 +581,12 @@ export class DriveFestivities {
   private readonly defaultBurstTint = new THREE.Color('#ff6a4d');
   private readonly defaultChimneyTint = new THREE.Color('#ff5436');
   private readonly goldStardustTint = new THREE.Color('#ffd966');
+  private readonly roadMetricsCache = new WeakMap<OsmRoadRibbon, RoadMetrics>();
+  private readonly roadSampleOut = { x: 0, z: 0, tx: 0, tz: 0, total: 0 };
+  private readonly advanceRoadOut = { onRoad: true as const, x: 0, z: 0, heading: 0, streetWidthM: 6 };
+  private readonly offRoadOut = { onRoad: false as const };
+  private lastTunnelHidden = true;
+  private prewarmStage = 0;
 
   private tunnelBlend = 0;
   private giftsDelivered = 0;
@@ -717,8 +740,8 @@ export class DriveFestivities {
       chColors[i * 3 + 2] = warmGold ? 0.38 : 0.32;
     }
     const chGeo = new THREE.BufferGeometry();
-    this.chimneyPosAttr = new THREE.BufferAttribute(this.chimneyPos, 3);
-    this.chimneyLifeAttr = new THREE.BufferAttribute(this.chimneyLife, 1);
+    this.chimneyPosAttr = new THREE.BufferAttribute(this.chimneyPos, 3).setUsage(THREE.DynamicDrawUsage);
+    this.chimneyLifeAttr = new THREE.BufferAttribute(this.chimneyLife, 1).setUsage(THREE.DynamicDrawUsage);
     chGeo.setAttribute('position', this.chimneyPosAttr);
     chGeo.setAttribute('aLife', this.chimneyLifeAttr);
     chGeo.setAttribute('aSize', new THREE.BufferAttribute(chSizes, 1));
@@ -755,8 +778,8 @@ export class DriveFestivities {
       burstColors[i * 3 + 2] = kind === 2 ? 1.0 : kind === 1 ? 0.42 : 0.45;
     }
     const burstGeo = new THREE.BufferGeometry();
-    this.burstPosAttr = new THREE.BufferAttribute(this.burstPos, 3);
-    this.burstLifeAttr = new THREE.BufferAttribute(this.burstLife, 1);
+    this.burstPosAttr = new THREE.BufferAttribute(this.burstPos, 3).setUsage(THREE.DynamicDrawUsage);
+    this.burstLifeAttr = new THREE.BufferAttribute(this.burstLife, 1).setUsage(THREE.DynamicDrawUsage);
     burstGeo.setAttribute('position', this.burstPosAttr);
     burstGeo.setAttribute('aLife', this.burstLifeAttr);
     burstGeo.setAttribute('aSize', new THREE.BufferAttribute(burstSizes, 1));
@@ -792,8 +815,8 @@ export class DriveFestivities {
       plowColors[i * 3 + 2] = 1.0;
     }
     const plowGeo = new THREE.BufferGeometry();
-    this.plowSprayPosAttr = new THREE.BufferAttribute(this.plowSprayPos, 3);
-    this.plowSprayLifeAttr = new THREE.BufferAttribute(this.plowSprayLife, 1);
+    this.plowSprayPosAttr = new THREE.BufferAttribute(this.plowSprayPos, 3).setUsage(THREE.DynamicDrawUsage);
+    this.plowSprayLifeAttr = new THREE.BufferAttribute(this.plowSprayLife, 1).setUsage(THREE.DynamicDrawUsage);
     plowGeo.setAttribute('position', this.plowSprayPosAttr);
     plowGeo.setAttribute('aLife', this.plowSprayLifeAttr);
     plowGeo.setAttribute('aSize', new THREE.BufferAttribute(plowSizes, 1));
@@ -1120,7 +1143,10 @@ export class DriveFestivities {
 
   private saveMagicState(): void {
     try {
-      localStorage.setItem(MAGIC_STORAGE_KEY, JSON.stringify(this.magicState));
+      const json = JSON.stringify(this.magicState);
+      if (json === this.lastSavedMagicJson) return;
+      this.lastSavedMagicJson = json;
+      localStorage.setItem(MAGIC_STORAGE_KEY, json);
     } catch {
       // Ignore storage quota or private-mode failures
     }
@@ -1398,12 +1424,13 @@ export class DriveFestivities {
     const vFwdX = Math.sin(vehHeading);
     const vFwdZ = -Math.cos(vehHeading);
     const desiredLat = -minLateralM;
-    const offsets = halfLen > 0 ? [-halfLen, 0, halfLen] : [0];
+    const offsetCount = halfLen > 0 ? 3 : 1;
 
     let worstShift = 0;
-    for (let i = 0; i < offsets.length; i++) {
-      const px = wx + vFwdX * offsets[i];
-      const pz = wz + vFwdZ * offsets[i];
+    for (let i = 0; i < offsetCount; i++) {
+      const off = offsetCount === 1 ? 0 : i === 0 ? -halfLen : i === 1 ? 0 : halfLen;
+      const px = wx + vFwdX * off;
+      const pz = wz + vFwdZ * off;
       const dx = px - center.x;
       const dz = pz - center.z;
       const fwd = dx * fwdX + dz * fwdZ;
@@ -1427,6 +1454,66 @@ export class DriveFestivities {
     };
   }
 
+  private getRoadMetrics(road: OsmRoadRibbon): RoadMetrics {
+    let cached = this.roadMetricsCache.get(road);
+    if (cached) return cached;
+    const pts = road.points;
+    const segCount = Math.max(0, pts.length - 1);
+    const segLens = new Float32Array(segCount);
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    let total = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.z < minZ) minZ = p.z;
+      if (p.z > maxZ) maxZ = p.z;
+      if (i > 0) {
+        const prev = pts[i - 1];
+        const len = Math.hypot(p.x - prev.x, p.z - prev.z);
+        segLens[i - 1] = len;
+        total += len;
+      }
+    }
+    cached = { minX, maxX, minZ, maxZ, total, segLens };
+    this.roadMetricsCache.set(road, cached);
+    return cached;
+  }
+
+  private sampleRoadAtAlong(road: OsmRoadRibbon, metrics: RoadMetrics, targetAlong: number) {
+    const out = this.roadSampleOut;
+    const total = metrics.total;
+    const clamped = THREE.MathUtils.clamp(targetAlong, 0, total);
+    const pts = road.points;
+    const segLens = metrics.segLens;
+    let acc = 0;
+    for (let i = 0; i < segLens.length; i++) {
+      const len = segLens[i];
+      if (len < 0.01) continue;
+      if (clamped <= acc + len || i === segLens.length - 1) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        const frac = THREE.MathUtils.clamp((clamped - acc) / len, 0, 1);
+        out.x = a.x + (b.x - a.x) * frac;
+        out.z = a.z + (b.z - a.z) * frac;
+        out.tx = (b.x - a.x) / len;
+        out.tz = (b.z - a.z) / len;
+        out.total = total;
+        return out;
+      }
+      acc += len;
+    }
+    const p0 = pts[0];
+    const p1 = pts[1];
+    const l = Math.hypot(p1.x - p0.x, p1.z - p0.z) || 1;
+    out.x = p0.x;
+    out.z = p0.z;
+    out.tx = (p1.x - p0.x) / l;
+    out.tz = (p1.z - p0.z) / l;
+    out.total = total;
+    return out;
+  }
+
   /**
    * Advances a vehicle strictly along mapped OSM roads (with smooth junction hops up to 6.5m).
    * Returns `{ onRoad: false }` when a road ends so vehicles never drive off-road into yards or forests.
@@ -1439,12 +1526,13 @@ export class DriveFestivities {
     stepMeters: number,
     isSemi: boolean
   ): { onRoad: true; x: number; z: number; heading: number; streetWidthM: number } | { onRoad: false } {
-    if (!snapshot || !snapshot.roads.length) return { onRoad: false };
+    if (!snapshot || !snapshot.roads.length) return this.offRoadOut;
     const tx = Math.sin(travelHeading);
     const tz = -Math.cos(travelHeading);
 
     let bestScore = Infinity;
     let bestRoad: OsmRoadRibbon | undefined;
+    let bestMetrics: RoadMetrics | undefined;
     let bestSegIdx = 0;
     let bestT = 0;
     let bestDir: 1 | -1 = 1;
@@ -1456,13 +1544,24 @@ export class DriveFestivities {
     for (let ri = 0; ri < snapshot.roads.length; ri++) {
       const r = snapshot.roads[ri];
       if (r.points.length < 2) continue;
+      const metrics = this.getRoadMetrics(r);
+      const maxSearchDist = Math.min(10.5, r.widthM * 0.5 + 4.5);
+      if (
+        worldX < metrics.minX - maxSearchDist ||
+        worldX > metrics.maxX + maxSearchDist ||
+        worldZ < metrics.minZ - maxSearchDist ||
+        worldZ > metrics.maxZ + maxSearchDist
+      ) {
+        continue;
+      }
+      const segLens = metrics.segLens;
       for (let si = 1; si < r.points.length; si++) {
+        const len = segLens[si - 1];
+        if (len < 0.5) continue;
         const a = r.points[si - 1];
         const b = r.points[si];
         const dx = b.x - a.x;
         const dz = b.z - a.z;
-        const len = Math.hypot(dx, dz);
-        if (len < 0.5) continue;
         const segTx = dx / len;
         const segTz = dz / len;
         const rawDot = segTx * tx + segTz * tz;
@@ -1474,12 +1573,13 @@ export class DriveFestivities {
         const cx = a.x + dx * t;
         const cz = a.z + dz * t;
         const dist = Math.hypot(worldX - cx, worldZ - cz);
-        if (dist > Math.min(10.5, r.widthM * 0.5 + 4.5)) continue;
+        if (dist > maxSearchDist) continue;
 
         const score = dist + (1 - dot) * 8 + (isSemi && r.widthM < 6.2 ? 6 : 0);
         if (score < bestScore) {
           bestScore = score;
           bestRoad = r;
+          bestMetrics = metrics;
           bestSegIdx = si - 1;
           bestT = t;
           bestDir = dir;
@@ -1491,52 +1591,15 @@ export class DriveFestivities {
       }
     }
 
-    if (!bestRoad) return { onRoad: false };
-
-    const sampleAtAlong = (road: OsmRoadRibbon, targetAlong: number) => {
-      let acc = 0;
-      let total = 0;
-      for (let si = 1; si < road.points.length; si++) {
-        const a = road.points[si - 1];
-        const b = road.points[si];
-        total += Math.hypot(b.x - a.x, b.z - a.z);
-      }
-      const clamped = THREE.MathUtils.clamp(targetAlong, 0, total);
-      for (let si = 1; si < road.points.length; si++) {
-        const a = road.points[si - 1];
-        const b = road.points[si];
-        const dx = b.x - a.x;
-        const dz = b.z - a.z;
-        const len = Math.hypot(dx, dz);
-        if (len < 0.01) continue;
-        if (clamped <= acc + len || si === road.points.length - 1) {
-          const frac = THREE.MathUtils.clamp((clamped - acc) / len, 0, 1);
-          return {
-            x: a.x + dx * frac,
-            z: a.z + dz * frac,
-            tx: dx / len,
-            tz: dz / len,
-            total,
-          };
-        }
-        acc += len;
-      }
-      const p0 = road.points[0];
-      const p1 = road.points[1];
-      const l = Math.hypot(p1.x - p0.x, p1.z - p0.z) || 1;
-      return { x: p0.x, z: p0.z, tx: (p1.x - p0.x) / l, tz: (p1.z - p0.z) / l, total };
-    };
+    if (!bestRoad || !bestMetrics) return this.offRoadOut;
 
     let along = 0;
-    let totalLen = 0;
-    for (let si = 1; si < bestRoad.points.length; si++) {
-      const a = bestRoad.points[si - 1];
-      const b = bestRoad.points[si];
-      const len = Math.hypot(b.x - a.x, b.z - a.z);
-      if (si - 1 < bestSegIdx) along += len;
-      else if (si - 1 === bestSegIdx) along += bestT * len;
-      totalLen += len;
+    const totalLen = bestMetrics.total;
+    const segLens = bestMetrics.segLens;
+    for (let i = 0; i < bestSegIdx; i++) {
+      along += segLens[i];
     }
+    along += bestT * segLens[bestSegIdx];
 
     const rightX = -bestSegTz;
     const rightZ = bestSegTx;
@@ -1548,74 +1611,76 @@ export class DriveFestivities {
 
     const nextAlong = along + bestDir * stepMeters;
     if (nextAlong >= 0 && nextAlong <= totalLen) {
-      const s = sampleAtAlong(bestRoad, nextAlong);
+      const s = this.sampleRoadAtAlong(bestRoad, bestMetrics, nextAlong);
       const rTx = s.tx * bestDir;
       const rTz = s.tz * bestDir;
       const rNx = -rTz;
       const rNz = rTx;
-      return {
-        onRoad: true,
-        x: s.x + rNx * latOff,
-        z: s.z + rNz * latOff,
-        heading: Math.atan2(rTx, -rTz),
-        streetWidthM: bestRoad.widthM,
-      };
+      this.advanceRoadOut.x = s.x + rNx * latOff;
+      this.advanceRoadOut.z = s.z + rNz * latOff;
+      this.advanceRoadOut.heading = Math.atan2(rTx, -rTz);
+      this.advanceRoadOut.streetWidthM = bestRoad.widthM;
+      return this.advanceRoadOut;
     }
 
     // Try seamless junction hop onto a connected road within 6.5m
     const overflow = nextAlong > totalLen ? nextAlong - totalLen : -nextAlong;
-    const endSample = sampleAtAlong(bestRoad, nextAlong > totalLen ? totalLen : 0);
+    const endSample = this.sampleRoadAtAlong(bestRoad, bestMetrics, nextAlong > totalLen ? totalLen : 0);
+    const endX = endSample.x;
+    const endZ = endSample.z;
     const endTx = endSample.tx * bestDir;
     const endTz = endSample.tz * bestDir;
 
     let hopScore = Infinity;
-    let hopRes: { x: number; z: number; heading: number; streetWidthM: number } | undefined;
+    let hopRoad: OsmRoadRibbon | undefined;
+    let hopMetrics: RoadMetrics | undefined;
+    let hopAlong = 0;
+    let hopDir: 1 | -1 = 1;
 
     for (let ri = 0; ri < snapshot.roads.length; ri++) {
       const nr = snapshot.roads[ri];
       if (nr === bestRoad || nr.points.length < 2) continue;
-      let nrTotal = 0;
-      for (let si = 1; si < nr.points.length; si++) {
-        nrTotal += Math.hypot(nr.points[si].x - nr.points[si - 1].x, nr.points[si].z - nr.points[si - 1].z);
+      const nrMetrics = this.getRoadMetrics(nr);
+      if (
+        endX < nrMetrics.minX - 6.5 ||
+        endX > nrMetrics.maxX + 6.5 ||
+        endZ < nrMetrics.minZ - 6.5 ||
+        endZ > nrMetrics.maxZ + 6.5
+      ) {
+        continue;
       }
+      const nrTotal = nrMetrics.total;
+      const nrSegLens = nrMetrics.segLens;
       let nrAcc = 0;
       for (let si = 1; si < nr.points.length; si++) {
-        const a = nr.points[si - 1];
-        const b = nr.points[si];
-        const dx = b.x - a.x;
-        const dz = b.z - a.z;
-        const len = Math.hypot(dx, dz);
-        if (len < 0.5) continue;
-        const t = THREE.MathUtils.clamp(((endSample.x - a.x) * dx + (endSample.z - a.z) * dz) / (len * len), 0, 1);
-        const cx = a.x + dx * t;
-        const cz = a.z + dz * t;
-        const d = Math.hypot(endSample.x - cx, endSample.z - cz);
-        if (d <= 6.5) {
-          const nTx = dx / len;
-          const nTz = dz / len;
-          const rawDot = nTx * endTx + nTz * endTz;
-          const nDir: 1 | -1 = nr.oneway === 1 ? 1 : nr.oneway === -1 ? -1 : rawDot >= 0 ? 1 : -1;
-          const dot = (nTx * nDir) * endTx + (nTz * nDir) * endTz;
-          if (dot > 0.25) {
-            const enterAlong = nrAcc + t * len + nDir * overflow;
-            const remain = nDir > 0 ? nrTotal - (nrAcc + t * len) : nrAcc + t * len;
-            if (remain >= 4 && enterAlong >= 0 && enterAlong <= nrTotal) {
-              const score = d + (1 - dot) * 6 + (isSemi && nr.widthM < 6.2 ? 8 : 0);
-              if (score < hopScore) {
-                hopScore = score;
-                const ns = sampleAtAlong(nr, enterAlong);
-                const rTx = ns.tx * nDir;
-                const rTz = ns.tz * nDir;
-                const rNx = -rTz;
-                const rNz = rTx;
-                const nMaxHalf = Math.max(1.2, nr.widthM * 0.5 - (isSemi ? 1.1 : 0.85));
-                const nLat = nr.oneway ? 0 : Math.min(Math.abs(this.oncomingLaneOffset(nr.widthM, isSemi ? 0.35 : 0.2)), nMaxHalf);
-                hopRes = {
-                  x: ns.x + rNx * nLat,
-                  z: ns.z + rNz * nLat,
-                  heading: Math.atan2(rTx, -rTz),
-                  streetWidthM: nr.widthM,
-                };
+        const len = nrSegLens[si - 1];
+        if (len >= 0.5) {
+          const a = nr.points[si - 1];
+          const b = nr.points[si];
+          const dx = b.x - a.x;
+          const dz = b.z - a.z;
+          const t = THREE.MathUtils.clamp(((endX - a.x) * dx + (endZ - a.z) * dz) / (len * len), 0, 1);
+          const cx = a.x + dx * t;
+          const cz = a.z + dz * t;
+          const d = Math.hypot(endX - cx, endZ - cz);
+          if (d <= 6.5) {
+            const nTx = dx / len;
+            const nTz = dz / len;
+            const rawDot = nTx * endTx + nTz * endTz;
+            const nDir: 1 | -1 = nr.oneway === 1 ? 1 : nr.oneway === -1 ? -1 : rawDot >= 0 ? 1 : -1;
+            const dot = (nTx * nDir) * endTx + (nTz * nDir) * endTz;
+            if (dot > 0.25) {
+              const enterAlong = nrAcc + t * len + nDir * overflow;
+              const remain = nDir > 0 ? nrTotal - (nrAcc + t * len) : nrAcc + t * len;
+              if (remain >= 4 && enterAlong >= 0 && enterAlong <= nrTotal) {
+                const score = d + (1 - dot) * 6 + (isSemi && nr.widthM < 6.2 ? 8 : 0);
+                if (score < hopScore) {
+                  hopScore = score;
+                  hopRoad = nr;
+                  hopMetrics = nrMetrics;
+                  hopAlong = enterAlong;
+                  hopDir = nDir;
+                }
               }
             }
           }
@@ -1624,10 +1689,21 @@ export class DriveFestivities {
       }
     }
 
-    if (hopRes) {
-      return { onRoad: true, ...hopRes };
+    if (hopRoad && hopMetrics) {
+      const ns = this.sampleRoadAtAlong(hopRoad, hopMetrics, hopAlong);
+      const rTx = ns.tx * hopDir;
+      const rTz = ns.tz * hopDir;
+      const rNx = -rTz;
+      const rNz = rTx;
+      const nMaxHalf = Math.max(1.2, hopRoad.widthM * 0.5 - (isSemi ? 1.1 : 0.85));
+      const nLat = hopRoad.oneway ? 0 : Math.min(Math.abs(this.oncomingLaneOffset(hopRoad.widthM, isSemi ? 0.35 : 0.2)), nMaxHalf);
+      this.advanceRoadOut.x = ns.x + rNx * nLat;
+      this.advanceRoadOut.z = ns.z + rNz * nLat;
+      this.advanceRoadOut.heading = Math.atan2(rTx, -rTz);
+      this.advanceRoadOut.streetWidthM = hopRoad.widthM;
+      return this.advanceRoadOut;
     }
-    return { onRoad: false };
+    return this.offRoadOut;
   }
 
   private checkMilestoneFireworks(): void {
@@ -2110,6 +2186,7 @@ export class DriveFestivities {
         slot.onLand = undefined;
       }
     }
+    slot.mesh.scale.setScalar(1);
     slot.mesh.position.copy(slot.start);
     slot.mesh.visible = true;
     this.audio.playGiftLaunch();
@@ -2223,7 +2300,8 @@ export class DriveFestivities {
     }
 
     // Active Julmagi Instant Power timers & choreographed spectacles
-    for (const key of ['giftRain', 'superAurora', 'grandFinale'] as const) {
+    for (let i = 0; i < POWER_KEYS.length; i++) {
+      const key = POWER_KEYS[i];
       if (this.powerTimers[key] > 0) {
         this.powerTimers[key] = Math.max(0, this.powerTimers[key] - dt);
       }
@@ -2255,11 +2333,7 @@ export class DriveFestivities {
         this.grandFinaleWaveTimer = 2.2;
         this.sky.triggerCelebrationFireworks(4.5, time);
         this.map.villageLights.startWave(time, center, heading);
-        const palettes = [
-          ['#ffd866', '#ff2e55', '#56f5b8'],
-          ['#6ff0ff', '#ffe278', '#ff477e'],
-        ];
-        this.spawnRingBurst(palettes[Math.floor(time) % palettes.length], 1.2);
+        this.spawnRingBurst(FINALE_PALETTES[Math.floor(time) % FINALE_PALETTES.length], 1.2);
       }
     }
 
@@ -2305,8 +2379,7 @@ export class DriveFestivities {
     }
     if (this.automatic && this.nextMagicMeters <= 0 && frame.isMoving && !this.director.getActiveEvent() && this.convoyTime <= 0) {
       this.nextMagicMeters = 165;
-      const spectacle = ['starlink', 'convoy', 'starman', 'gift', 'starship'] as const;
-      const next = spectacle[this.automaticStep++ % spectacle.length];
+      const next = AUTO_SPECTACLES[this.automaticStep++ % AUTO_SPECTACLES.length];
       if (next === 'convoy') {
         if (this.matchedStreet && pointAlongStreet(this.matchedStreet, center, heading, 42)) this.startConvoy();
         else this.director.trigger('starlink');
@@ -2396,11 +2469,17 @@ export class DriveFestivities {
     ) {
       this.cinemaCooldownSec = Math.max(0, this.cinemaCooldownSec - dt);
       const hasReliableHeading = frame.source !== 'gps' || this.hasDrivenSinceStart;
-      const nearSupercharger = Boolean(
-        mapSnapshot?.pois.some(
-          p => p.tesla && p.kind === 'charger' && Math.hypot(p.x - center.x, p.z - center.z) < 60
-        )
-      );
+      let nearSupercharger = false;
+      const pois = mapSnapshot?.pois;
+      if (pois) {
+        for (let i = 0; i < pois.length; i++) {
+          const p = pois[i];
+          if (p.tesla && p.kind === 'charger' && Math.hypot(p.x - center.x, p.z - center.z) < 60) {
+            nearSupercharger = true;
+            break;
+          }
+        }
+      }
       if (
         hasReliableHeading &&
         this.stoppedSec >= 8.5 &&
@@ -2471,8 +2550,17 @@ export class DriveFestivities {
     );
 
     // Elon Roadside / Celestial Events (zero-GC scratch vectors + gated matrixWorld update + continuous cyberplow)
-    const charger = event?.type === 'supercharger' && mapSnapshot?.pois.find(p =>
-      p.tesla && p.kind === 'charger' && Math.hypot(p.x - center.x, p.z - center.z) < 180);
+    let charger: NonNullable<typeof mapSnapshot>['pois'][number] | undefined;
+    if (event?.type === 'supercharger' && mapSnapshot) {
+      const pois = mapSnapshot.pois;
+      for (let i = 0; i < pois.length; i++) {
+        const p = pois[i];
+        if (p.tesla && p.kind === 'charger' && Math.hypot(p.x - center.x, p.z - center.z) < 180) {
+          charger = p;
+          break;
+        }
+      }
+    }
     if (event?.type === 'supercharger' && event.elapsed <= dt && !charger) {
       this.announce(i18n.t().drive.noSuperchargerToast);
     }
@@ -2549,9 +2637,14 @@ export class DriveFestivities {
         if (spawnSlot) {
           const sx = spawnSlot.x + Math.cos(spawnSlot.heading) * laneOffset;
           const sz = spawnSlot.z + Math.sin(spawnSlot.heading) * laneOffset;
-          const spawnCrowded = trafficObstacles.some(
-            ob => Math.hypot(ob.x - sx, ob.z - sz) < 24
-          );
+          let spawnCrowded = false;
+          for (let ti = 0; ti < trafficObstacles.length; ti++) {
+            const ob = trafficObstacles[ti];
+            if (Math.hypot(ob.x - sx, ob.z - sz) < 24) {
+              spawnCrowded = true;
+              break;
+            }
+          }
           if (spawnCrowded) {
             entry.root.visible = false;
             continue;
@@ -2631,6 +2724,7 @@ export class DriveFestivities {
 
       const ty = groundAt(safeConvoy.x, safeConvoy.z) + 0.05;
       entry.root.visible = true;
+      entry.root.scale.setScalar(1);
       entry.root.position.set(safeConvoy.x, ty, safeConvoy.z);
       entry.root.rotation.y = -entry.heading;
       if (entry.handle.group.visible) {
@@ -2666,6 +2760,7 @@ export class DriveFestivities {
     }
     if (this.optimusAnchorPos && this.optimusAnchorPos.distanceTo(center) < 30) {
       this.redLightOptimus.group.visible = true;
+      this.redLightOptimus.group.scale.setScalar(1.32);
       this.redLightOptimus.group.position.copy(this.optimusAnchorPos);
       this.redLightOptimus.group.rotation.y = this.optimusAnchorYaw;
       this.redLightOptimus.update(time);
@@ -2675,7 +2770,16 @@ export class DriveFestivities {
 
     // Red-Light Oncoming Plow cameo strictly on mapped two-way roads
     if (!this.plowActive && this.stoppedSec > 3.8 && this.plowCooldown <= 0 && hasActiveWorld) {
-      const startD = street && !street.oneway ? [112, 88, 64, 48].find(d => pointAlongStreet(street, center, heading, d)) : undefined;
+      let startD: number | undefined;
+      if (street && !street.oneway) {
+        for (let di = 0; di < PLOW_DISTANCES.length; di++) {
+          const d = PLOW_DISTANCES[di];
+          if (pointAlongStreet(street, center, heading, d)) {
+            startD = d;
+            break;
+          }
+        }
+      }
       if (street && startD !== undefined) {
         const spawnSpot = pointAlongStreet(street, center, heading, startD);
         if (spawnSpot) {
@@ -2721,6 +2825,7 @@ export class DriveFestivities {
       } else {
         const py = groundAt(safePlow.x, safePlow.z) + 0.02;
         this.redLightPlow.group.visible = true;
+        this.redLightPlow.group.scale.setScalar(0.84);
         this.redLightPlow.group.position.set(safePlow.x, py, safePlow.z);
         this.redLightPlow.group.rotation.y = -this.plowHeading;
         this.redLightPlow.update(time * 12, time);
@@ -2800,7 +2905,8 @@ export class DriveFestivities {
 
     const fwdX = Math.sin(heading), fwdZ = -Math.cos(heading);
     const rightX = Math.cos(heading), rightZ = Math.sin(heading);
-    for (const [idx, star] of this.wishStars.entries()) {
+    for (let idx = 0; idx < this.wishStars.length; idx++) {
+      const star = this.wishStars[idx];
       if (!star.active) {
         star.respawnTimer -= dt;
         if (star.respawnTimer <= 0) {
@@ -2918,8 +3024,12 @@ export class DriveFestivities {
 
     const enteredTunnel = frame.forceTunnel || street?.tunnel;
     this.tunnelBlend = THREE.MathUtils.lerp(this.tunnelBlend, enteredTunnel ? 1 : 0, 1 - Math.exp(-dt * 3.5));
-    this.tunnelCanvas.hidden = this.tunnelBlend <= 0.01;
-    if (!this.tunnelCanvas.hidden) {
+    const hideTunnel = this.tunnelBlend <= 0.01;
+    if (hideTunnel !== this.lastTunnelHidden) {
+      this.lastTunnelHidden = hideTunnel;
+      this.tunnelCanvas.hidden = hideTunnel;
+    }
+    if (!hideTunnel) {
       const { width, height } = this.tunnelCanvas;
       this.tunnelContext.clearRect(0, 0, width, height);
       Object.assign(this.tunnelFrame, frame);
@@ -2927,11 +3037,82 @@ export class DriveFestivities {
       this.tunnel.render(this.tunnelContext, width, height, dt, this.tunnelFrame);
     }
 
+    // Restore any prior prewarm slots before checking next prewarm stage
+    if (this.prewarmStage > 0 && this.prewarmStage < 9) {
+      if (!this.rings[0].active) {
+        this.rings[0].mesh.visible = false;
+        this.rings[0].mesh.scale.setScalar(1);
+      }
+      if (!this.giftPool[0].active) {
+        this.giftPool[0].mesh.visible = false;
+        this.giftPool[0].mesh.scale.setScalar(1);
+      }
+      if (!this.snowballPool[0].active) {
+        this.snowballPool[0].mesh.visible = false;
+        this.snowballPool[0].mesh.scale.setScalar(1);
+      }
+      if (!this.optimusAnchorPos) {
+        this.redLightOptimus.group.visible = false;
+        this.redLightOptimus.group.scale.setScalar(1.32);
+      }
+      if (!this.plowActive) {
+        this.redLightPlow.group.visible = false;
+        this.redLightPlow.group.scale.setScalar(0.84);
+      }
+      if (!this.convoy[0].active) {
+        this.convoy[0].root.visible = false;
+        this.convoy[0].root.scale.setScalar(1);
+      }
+      if (!this.convoy[1].active) {
+        this.convoy[1].root.visible = false;
+        this.convoy[1].root.scale.setScalar(1);
+      }
+    }
+    if (this.prewarmStage < 8) {
+      const stage = this.prewarmStage++;
+      if (stage === 0) {
+        this.chimneyPts.visible = true;
+        this.burstPts.visible = true;
+        this.plowSprayPts.visible = true;
+      } else if (stage === 1 && !this.rings[0].active) {
+        this.rings[0].mesh.visible = true;
+        this.rings[0].mesh.scale.setScalar(0.00001);
+        this.rings[0].mesh.position.set(center.x + fwdX * 12, center.y - 5, center.z + fwdZ * 12);
+      } else if (stage === 2 && !this.giftPool[0].active) {
+        this.giftPool[0].mesh.visible = true;
+        this.giftPool[0].mesh.scale.setScalar(0.00001);
+        this.giftPool[0].mesh.position.set(center.x + fwdX * 12, center.y - 5, center.z + fwdZ * 12);
+      } else if (stage === 3 && !this.snowballPool[0].active) {
+        this.snowballPool[0].mesh.visible = true;
+        this.snowballPool[0].mesh.scale.setScalar(0.00001);
+        this.snowballPool[0].mesh.position.set(center.x + fwdX * 12, center.y - 5, center.z + fwdZ * 12);
+      } else if (stage === 4 && !this.redLightOptimus.group.visible) {
+        this.redLightOptimus.group.visible = true;
+        this.redLightOptimus.group.scale.setScalar(0.00001);
+        this.redLightOptimus.group.position.set(center.x + fwdX * 12, center.y - 5, center.z + fwdZ * 12);
+      } else if (stage === 5 && !this.redLightPlow.group.visible) {
+        this.redLightPlow.group.visible = true;
+        this.redLightPlow.group.scale.setScalar(0.00001);
+        this.redLightPlow.group.position.set(center.x + fwdX * 12, center.y - 5, center.z + fwdZ * 12);
+      } else if (stage === 6 && !this.convoy[0].active) {
+        this.convoy[0].root.visible = true;
+        this.convoy[0].root.scale.setScalar(0.00001);
+        this.convoy[0].root.position.set(center.x + fwdX * 12, center.y - 5, center.z + fwdZ * 12);
+      } else if (stage === 7 && !this.convoy[1].active) {
+        this.convoy[1].root.visible = true;
+        this.convoy[1].root.scale.setScalar(0.00001);
+        this.convoy[1].root.position.set(center.x + fwdX * 12, center.y - 5, center.z + fwdZ * 12);
+      }
+    } else if (this.prewarmStage === 8) {
+      this.prewarmStage = 9;
+    }
+
     return env;
   }
 
   dispose(): void {
     this.ringGeo.dispose();
+    this.timeline.dispose();
     this.livingWorld.dispose();
     this.sky.dispose();
     this.skyCinema.dispose();

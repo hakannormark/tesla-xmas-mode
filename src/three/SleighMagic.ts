@@ -263,8 +263,11 @@ export class SleighMagic {
       this.writeTrailColor(i, 0, i, false);
     }
     this.trailPosAttr = new THREE.BufferAttribute(this.trailPos, 3);
+    this.trailPosAttr.setUsage(THREE.DynamicDrawUsage);
     this.trailLifeAttr = new THREE.BufferAttribute(this.trailLife, 1);
+    this.trailLifeAttr.setUsage(THREE.DynamicDrawUsage);
     this.trailColorAttr = new THREE.BufferAttribute(this.trailColors, 3);
+    this.trailColorAttr.setUsage(THREE.DynamicDrawUsage);
     trailGeo.setAttribute('position', this.trailPosAttr);
     trailGeo.setAttribute('aLife', this.trailLifeAttr);
     trailGeo.setAttribute('aSize', new THREE.BufferAttribute(this.trailSize, 1));
@@ -300,7 +303,9 @@ export class SleighMagic {
       sprayColors[i * 3 + 2] = 1.0;
     }
     this.sprayPosAttr = new THREE.BufferAttribute(this.sprayPos, 3);
+    this.sprayPosAttr.setUsage(THREE.DynamicDrawUsage);
     this.sprayLifeAttr = new THREE.BufferAttribute(this.sprayLife, 1);
+    this.sprayLifeAttr.setUsage(THREE.DynamicDrawUsage);
     sprayGeo.setAttribute('position', this.sprayPosAttr);
     sprayGeo.setAttribute('aLife', this.sprayLifeAttr);
     sprayGeo.setAttribute('aSize', new THREE.BufferAttribute(this.spraySize, 1));
@@ -333,6 +338,7 @@ export class SleighMagic {
       toneMapped: false,
     });
     this.streakInst = new THREE.InstancedMesh(this.streakGeo, this.streakMat, STREAK_COUNT);
+    this.streakInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.streakInst.frustumCulled = false;
     this.streakInst.visible = false;
     for (let i = 0; i < STREAK_COUNT; i++) {
@@ -358,6 +364,7 @@ export class SleighMagic {
       this.cloudMat,
       CLOUD_COUNT * CLOUD_PUFFS_PER_CLOUD
     );
+    this.cloudInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.cloudInst.frustumCulled = false;
     this.cloudInst.visible = false;
     for (let i = 0; i < CLOUD_COUNT; i++) {

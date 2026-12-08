@@ -14,6 +14,7 @@ export class DriveTimeline {
   private needsPortal = false;
   private anchor?: { latitude: number; longitude: number; heading: number };
   private slot?: RoadsideMilestoneSlot;
+  private readonly slotCache = new Map<string, RoadsideMilestoneSlot>();
   private readonly card: HTMLElement;
 
   constructor(root: HTMLElement, private readonly scene: THREE.Scene) {
@@ -38,10 +39,32 @@ export class DriveTimeline {
   private clearPortal(): void {
     if (this.slot) {
       this.scene.remove(this.slot.root);
-      disposeTimelineGroup(this.slot.root);
     }
     this.slot = this.anchor = undefined;
     this.needsPortal = false;
+  }
+
+  private getOrCreateSlot(index: number, chosenSide: -1 | 1): RoadsideMilestoneSlot {
+    const key = `${index}:${i18n.getLocale()}`;
+    let slot = this.slotCache.get(key);
+    if (!slot) {
+      slot = createRoadsideMilestoneEvent(index, 0, () => 0, 11.5, chosenSide);
+      this.slotCache.set(key, slot);
+    } else {
+      slot.side = chosenSide;
+      slot.announced = false;
+      slot.root.scale.set(1, 1, 1);
+      slot.setSide?.(chosenSide, 11.5);
+    }
+    return slot;
+  }
+
+  dispose(): void {
+    this.clearPortal();
+    for (const slot of this.slotCache.values()) {
+      disposeTimelineGroup(slot.root);
+    }
+    this.slotCache.clear();
   }
 
   private renderCardText(): void {
@@ -107,12 +130,17 @@ export class DriveTimeline {
             showStage = false;
           }
         }
-        this.slot = createRoadsideMilestoneEvent(this.index, 0, () => 0, 11.5, chosenSide);
-        if (!this.slot.isOverhead && !showStage) {
-          this.slot.spectacle.visible = false;
-        }
+        this.slot = this.getOrCreateSlot(this.index, chosenSide);
+        this.slot.spectacle.visible = this.slot.isOverhead || showStage;
         this.scene.add(this.slot.root);
         this.needsPortal = false;
+      }
+    } else if (!this.needsPortal && this.nextTime < 12) {
+      const nextIdx = (this.index + 1) % ELON_MILESTONES.length;
+      const nextKey = `${nextIdx}:${i18n.getLocale()}`;
+      if (!this.slotCache.has(nextKey)) {
+        const nextSide: -1 | 1 = nextIdx % 2 === 0 ? -1 : 1;
+        this.slotCache.set(nextKey, createRoadsideMilestoneEvent(nextIdx, 0, () => 0, 11.5, nextSide));
       }
     }
     if (this.slot && this.anchor && snapshot) {
@@ -124,8 +152,8 @@ export class DriveTimeline {
       if (this.slot.root.visible) {
         const approach = THREE.MathUtils.clamp(1 - distance / 130, 0, 1);
         this.slot.updater?.(time, dt, approach);
+        this.slot.root.scale.y = 1 + Math.sin(time*1.2)*0.015;
       }
-      this.slot.root.scale.y = 1 + Math.sin(time*1.2)*0.015;
     }
   }
 }

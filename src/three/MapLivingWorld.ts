@@ -42,6 +42,11 @@ const WILDLIFE_CULL_DIST_SQ = 110 * 110;
 const WILDLIFE_CULL_BEHIND = -18;
 const _tmpBulbMat = new THREE.Matrix4();
 const _tmpBulbCol = new THREE.Color();
+const HOLIDAY_ROSTER: readonly WildlifeKind[] = [
+  'rudolf', 'elf', 'reindeer', 'elf', 'reindeer', 'elf', 'rudolf', 'elf', 'reindeer', 'elf',
+];
+const WILD_ROSTER: readonly WildlifeKind[] = ['stag', 'fox', 'owl', 'rabbit', 'stag', 'fox'];
+const HOLIDAY_POOL_SIZE = 24;
 
 function dampAngle(current: number, target: number, lambda: number, dt: number): number {
   const delta = Math.atan2(Math.sin(target - current), Math.cos(target - current));
@@ -98,6 +103,12 @@ export class MapLivingWorld {
   private builtVersion?: number;
   private builtOriginLat?: number;
   private builtOriginLon?: number;
+  private readonly scratchCandPt: OsmPoint2D = { x: 0, z: 0 };
+  private readonly scratchHolidaySpots: OsmPoint2D[] = [];
+  private readonly scratchWildSpots: OsmPoint2D[] = [];
+  private lastSignKm = -1;
+  private lastSignPlace = '';
+  private lastSignRoad = '';
 
   // 3. Swooping White Snowy Owl (sculpted feathered wings, enabled on all quality tiers)
   private readonly owlGroup = new THREE.Group();
@@ -563,30 +574,38 @@ export class MapLivingWorld {
     this.group.add(this.magicalSign.group);
   }
 
-  private ensureWildlifePooled(): void {
+  private warmWildlifePoolStep(maxPerStep: number): void {
     if (this.wildlifePooled) return;
-    this.wildlifePooled = true;
-    const holidayRoster: WildlifeKind[] = [
-      'rudolf', 'elf', 'reindeer', 'elf', 'reindeer', 'elf', 'rudolf', 'elf', 'reindeer', 'elf',
-    ];
-    for (let idx = 0; idx < 24; idx++) {
-      const kind = holidayRoster[idx % holidayRoster.length];
+    let built = 0;
+    while (this.holidayPool.length < HOLIDAY_POOL_SIZE && built < maxPerStep) {
+      const idx = this.holidayPool.length;
+      const kind = HOLIDAY_ROSTER[idx % HOLIDAY_ROSTER.length];
       const critter = createPixarForestAnimal(kind, idx + 11);
       critter.group.scale.setScalar(kind === 'elf' ? 1.18 : 1.16);
       critter.group.visible = false;
       this.wildlifeGroup.add(critter.group);
       this.holidayPool.push(critter);
+      built++;
     }
-    const kinds: WildlifeKind[] = ['stag', 'fox', 'owl', 'rabbit', 'stag', 'fox'];
-    for (let idx = 0; idx < kinds.length; idx++) {
-      const kind = kinds[idx];
+    while (this.wildPool.length < WILD_ROSTER.length && built < maxPerStep) {
+      const idx = this.wildPool.length;
+      const kind = WILD_ROSTER[idx];
       const animal = createPixarForestAnimal(kind, idx + 1);
       const scale = kind === 'stag' ? 1.15 : kind === 'fox' || kind === 'owl' ? 1.25 : 1.35;
       animal.group.scale.setScalar(scale);
       animal.group.visible = false;
       this.wildlifeGroup.add(animal.group);
       this.wildPool.push(animal);
+      built++;
     }
+    if (this.holidayPool.length >= HOLIDAY_POOL_SIZE && this.wildPool.length >= WILD_ROSTER.length) {
+      this.wildlifePooled = true;
+    }
+  }
+
+  private ensureWildlifePooled(): void {
+    if (this.wildlifePooled) return;
+    this.warmWildlifePoolStep(HOLIDAY_POOL_SIZE + WILD_ROSTER.length);
   }
 
   private clearWildlife(): void {
@@ -691,11 +710,18 @@ export class MapLivingWorld {
     }
 
     // 2A. Roaming Pixar Reindeer (incl. glowing-nose Rudolfs!) & Santa's Holiday Elves across yards, parks & verges
-    const holidaySpots: OsmPoint2D[] = [];
+    const holidaySpots = this.scratchHolidaySpots;
+    holidaySpots.length = 0;
+    const candPt = this.scratchCandPt;
     const tryAddHolidaySpot = (x: number, z: number, minGap = 11) => {
       if (holidaySpots.length >= this.holidayPool.length || Math.hypot(x, z) > 260) return;
-      if (clearance && !clearance.clear({ x, z }, 1.25)) return;
-      if (holidaySpots.some(p => Math.hypot(p.x - x, p.z - z) < minGap)) return;
+      candPt.x = x;
+      candPt.z = z;
+      if (clearance && !clearance.clear(candPt, 1.25)) return;
+      for (let k = 0; k < holidaySpots.length; k++) {
+        const p = holidaySpots[k];
+        if (Math.hypot(p.x - x, p.z - z) < minGap) return;
+      }
       holidaySpots.push({ x, z });
     };
 
@@ -752,15 +778,20 @@ export class MapLivingWorld {
     });
 
     // 2B. Woodland Wildlife & Ornament Moose
-    const spots: OsmPoint2D[] = [...mapData.woodlands];
+    const spots = this.scratchWildSpots;
+    spots.length = 0;
+    for (let i = 0; i < mapData.woodlands.length; i++) {
+      spots.push(mapData.woodlands[i]);
+    }
     if (spots.length < 3 && (snap.biome === 'forest' || snap.biome === 'open') && road && clearance) {
       for (let i = 0; i < 6; i++) {
         const pt = pointAlongStreet(road, center, heading, 24 + i * 22);
         if (!pt) continue;
         const side = i % 2 === 0 ? 1 : -1;
         const lat = road.widthM * 0.5 + 6.5 + (i % 3) * 2.5;
-        const cand = { x: pt.x + Math.cos(pt.heading) * side * lat, z: pt.z + Math.sin(pt.heading) * side * lat };
-        if (clearance.clear(cand, 2.0)) spots.push(cand);
+        candPt.x = pt.x + Math.cos(pt.heading) * side * lat;
+        candPt.z = pt.z + Math.sin(pt.heading) * side * lat;
+        if (clearance.clear(candPt, 2.0)) spots.push({ x: candPt.x, z: candPt.z });
       }
     }
 
@@ -923,6 +954,9 @@ export class MapLivingWorld {
     _quality: GraphicsQuality,
     sleighAlert: number
   ): void {
+    if (!this.wildlifePooled) {
+      this.warmWildlifePoolStep(2);
+    }
     this.rebuildForSnapshot(mapData, road, center, heading);
     const east = Math.sin(heading), north = Math.cos(heading);
     const aheadDist = (p: THREE.Vector3) => (p.x - center.x) * east - (p.z - center.z) * north;
@@ -1095,7 +1129,8 @@ export class MapLivingWorld {
     }
 
     // 5. Interactive Crownable Snowmen
-    for (const [idx, sm] of this.snowmen.entries()) {
+    for (let idx = 0; idx < this.snowmen.length; idx++) {
+      const sm = this.snowmen[idx];
       if (sm.placed && (aheadDist(sm.group.position) < -20 || sm.group.position.distanceTo(center) > 150)) {
         sm.placed = false;
       }
@@ -1123,7 +1158,13 @@ export class MapLivingWorld {
     // 6. Rarer Levitating Aurora-Crystal Magical Sign (no cluttering oversized street posts)
     const roadLabel = road?.name || osm.roadName || 'Vinterväg';
     const placeLabel = osm.placeName || 'Vintervärlden';
-    this.magicalSign.setDirections(frame.northPoleDistanceKm, placeLabel, roadLabel);
+    const npRounded = Math.round(frame.northPoleDistanceKm);
+    if (npRounded !== this.lastSignKm || placeLabel !== this.lastSignPlace || roadLabel !== this.lastSignRoad) {
+      this.lastSignKm = npRounded;
+      this.lastSignPlace = placeLabel;
+      this.lastSignRoad = roadLabel;
+      this.magicalSign.setDirections(frame.northPoleDistanceKm, placeLabel, roadLabel);
+    }
 
     const movedStep = Math.hypot(center.x - this.lastSignPos.x, center.z - this.lastSignPos.z);
     if (movedStep < 50 && this.lastSignPos.lengthSq() > 0.01) {

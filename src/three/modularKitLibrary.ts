@@ -83,6 +83,24 @@ const loader = new GLTFLoader();
 const sharedMaterials = new Map<string, THREE.Material>();
 const loadedStyles = new Map<ModularStyleId, LoadedModularStyle>();
 const loadQueue: Array<() => void> = [];
+const extractQueue: Array<() => void> = [];
+let extractScheduled = false;
+
+function scheduleExtract(task: () => void): void {
+  extractQueue.push(task);
+  if (extractScheduled) return;
+  extractScheduled = true;
+  const drainOne = () => {
+    const next = extractQueue.shift();
+    if (next) next();
+    if (extractQueue.length > 0) {
+      setTimeout(drainOne, 0);
+    } else {
+      extractScheduled = false;
+    }
+  };
+  setTimeout(drainOne, 0);
+}
 
 let globalWindowGlowMat: THREE.MeshStandardMaterial | null = null;
 const windowEmissiveWarm = new THREE.Color('#ff9e3d');
@@ -184,7 +202,9 @@ function loadStyle(style: ModularStyleId): void {
           loader.load(
             url,
             (gltf) => {
-              resolve([modName, extractModuleParts(style, gltf.scene)]);
+              scheduleExtract(() => {
+                resolve([modName, extractModuleParts(style, gltf.scene)]);
+              });
             },
             undefined,
             (err) => {
@@ -266,6 +286,56 @@ const xformQuat = new THREE.Quaternion();
 const xformEuler = new THREE.Euler();
 const xformScale = new THREE.Vector3();
 const xformMat = new THREE.Matrix4();
+const xformNormalMat = new THREE.Matrix3();
+const xformTmpVec = new THREE.Vector3();
+const xformTmpNorm = new THREE.Vector3();
+
+export function appendTransformedModularPart(
+  source: THREE.BufferGeometry,
+  outPos: number[],
+  outNorm: number[],
+  x: number,
+  y: number,
+  z: number,
+  yaw: number,
+  scaleX = 1,
+  widthM = 0,
+  startHalfTurn = 0,
+  endHalfTurn = 0
+): void {
+  const posAttr = source.attributes.position;
+  if (!posAttr || posAttr.count === 0) return;
+  const normAttr = source.attributes.normal;
+
+  xformPos.set(x, y, z);
+  xformEuler.set(0, yaw, 0, 'YXZ');
+  xformQuat.setFromEuler(xformEuler);
+  xformScale.set(scaleX, 1, 1);
+  xformMat.compose(xformPos, xformQuat, xformScale);
+  xformNormalMat.getNormalMatrix(xformMat);
+
+  const hasMiter = widthM > 0 && (startHalfTurn !== 0 || endHalfTurn !== 0);
+  const invScaleX = scaleX > 0.05 ? 1 / scaleX : 1;
+
+  for (let i = 0; i < posAttr.count; i++) {
+    let lx = posAttr.getX(i);
+    const ly = posAttr.getY(i);
+    const lz = posAttr.getZ(i);
+    if (hasMiter) {
+      const t = Math.min(1, Math.max(0, lx / widthM + 0.5));
+      lx += lz * invScaleX * (t * endHalfTurn - (1 - t) * startHalfTurn);
+    }
+    xformTmpVec.set(lx, ly, lz).applyMatrix4(xformMat);
+    outPos.push(xformTmpVec.x, xformTmpVec.y, xformTmpVec.z);
+
+    if (normAttr) {
+      xformTmpNorm.set(normAttr.getX(i), normAttr.getY(i), normAttr.getZ(i)).applyMatrix3(xformNormalMat).normalize();
+      outNorm.push(xformTmpNorm.x, xformTmpNorm.y, xformTmpNorm.z);
+    } else {
+      outNorm.push(0, 1, 0);
+    }
+  }
+}
 
 export function transformModularPart(
   source: THREE.BufferGeometry,

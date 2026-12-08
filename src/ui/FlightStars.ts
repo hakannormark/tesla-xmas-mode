@@ -13,10 +13,23 @@ const shortAirport = (a?: Airport) =>
 
 const cleanRouteCity = (label: string) => label.split(' · ')[0].trim();
 
+interface FlightButtonEntry {
+  button: HTMLButtonElement;
+  span: HTMLSpanElement | null;
+  label: string;
+  isStarman: boolean;
+  badgeText: string;
+  hidden: boolean;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 export class FlightStars {
   private root = document.createElement('div');
   private panel = document.createElement('section');
-  private buttons = new Map<string, HTMLButtonElement>();
+  private buttons = new Map<string, FlightButtonEntry>();
   private flights = new Map<string, LiveFlight>();
   private selected = '';
   private routes = new Map<string, { routeText: string; airline?: string }>();
@@ -37,12 +50,12 @@ export class FlightStars {
     void this.show(id);
   }
 
-  private button(id: string, label: string, badgeLabel?: string): HTMLButtonElement {
-    let button = this.buttons.get(id);
-    if (!button) {
-      button = document.createElement('button');
+  private button(id: string, label: string, badgeLabel?: string): FlightButtonEntry {
+    let entry = this.buttons.get(id);
+    if (!entry) {
+      const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'flight-star';
+      button.className = id === 'pole' ? 'flight-star pole-star' : 'flight-star';
       button.textContent = id === 'pole' ? '✧ N' : `✈ ${badgeLabel ?? label}`;
       button.addEventListener('pointerdown', e => {
         e.stopPropagation();
@@ -54,11 +67,26 @@ export class FlightStars {
         void this.show(id);
       };
       this.root.append(button);
-      this.buttons.set(id, button);
+      entry = {
+        button,
+        span: null,
+        label: '',
+        isStarman: false,
+        badgeText: '',
+        hidden: false,
+        left: NaN,
+        top: NaN,
+        width: NaN,
+        height: NaN,
+      };
+      this.buttons.set(id, entry);
     }
-    button.setAttribute('aria-label', label);
-    button.title = label;
-    return button;
+    if (entry.label !== label) {
+      entry.label = label;
+      entry.button.setAttribute('aria-label', label);
+      entry.button.title = label;
+    }
+    return entry;
   }
 
   private async show(id: string): Promise<void> {
@@ -74,7 +102,7 @@ export class FlightStars {
     close.onclick = () => {
       this.selected = '';
       this.panel.hidden = true;
-      this.buttons.get(id)?.focus();
+      this.buttons.get(id)?.button.focus();
     };
 
     const title = document.createElement('strong');
@@ -144,40 +172,90 @@ export class FlightStars {
     this.flights.clear();
     const isEn = i18n.getLocale() === 'en';
     const pole = this.button('pole', isEn ? 'Show North Pole' : 'Visa Nordpolen');
-    pole.classList.add('pole-star');
-    pole.hidden = !!project;
+    const poleHidden = !!project;
+    if (pole.hidden !== poleHidden) {
+      pole.hidden = poleHidden;
+      pole.button.hidden = poleHidden;
+    }
 
-    for (const f of flights) {
+    for (let i = 0; i < flights.length; i++) {
+      const f = flights[i];
       const id = f.hex || f.callsign;
       this.flights.set(id, f);
-      const button = this.button(id, isEn ? `Show flight ${f.callsign}` : `Visa flyg ${f.callsign}`, f.callsign);
+      const entry = this.button(id, isEn ? `Show flight ${f.callsign}` : `Visa flyg ${f.callsign}`, f.callsign);
+      const btn = entry.button;
       if (project) {
-        button.classList.add('starman-marker');
-        let label = button.querySelector('span');
-        if (!label) {
-          label = document.createElement('span');
-          button.replaceChildren(label);
+        if (!entry.isStarman) {
+          entry.isStarman = true;
+          btn.classList.add('starman-marker');
+        }
+        if (!entry.span) {
+          entry.span = document.createElement('span');
+          btn.replaceChildren(entry.span);
         }
         const badgeText = `🚀 ${f.callsign}`;
-        if (label.textContent !== badgeText) label.textContent = badgeText;
+        if (entry.badgeText !== badgeText) {
+          entry.badgeText = badgeText;
+          entry.span.textContent = badgeText;
+        }
         const p = project(f);
-        button.hidden = !p.visible;
-        button.style.left = Math.max(8, Math.min(92, p.x)) + '%';
-        button.style.top = Math.max(11, Math.min(72, p.y)) + '%';
-        if (p.width !== undefined) button.style.width = Math.max(7.5, p.width) + '%';
-        if (p.height !== undefined) button.style.height = Math.max(6.2, p.height) + '%';
+        const hidden = !p.visible;
+        if (entry.hidden !== hidden) {
+          entry.hidden = hidden;
+          btn.hidden = hidden;
+        }
+        if (!hidden) {
+          const left = Math.max(8, Math.min(92, p.x));
+          const top = Math.max(11, Math.min(72, p.y));
+          if (!(Math.abs(left - entry.left) < 0.05)) {
+            entry.left = left;
+            btn.style.left = left + '%';
+          }
+          if (!(Math.abs(top - entry.top) < 0.05)) {
+            entry.top = top;
+            btn.style.top = top + '%';
+          }
+          if (p.width !== undefined) {
+            const width = Math.max(7.5, p.width);
+            if (!(Math.abs(width - entry.width) < 0.05)) {
+              entry.width = width;
+              btn.style.width = width + '%';
+            }
+          }
+          if (p.height !== undefined) {
+            const height = Math.max(6.2, p.height);
+            if (!(Math.abs(height - entry.height) < 0.05)) {
+              entry.height = height;
+              btn.style.height = height + '%';
+            }
+          }
+        }
         continue;
       }
       const angle = f.isLive ? ((f.bearingDeg - car.headingDeg + 540) % 360) - 180 : ((f.bearingDeg + 180) % 360) - 180;
-      button.hidden = Math.abs(angle) > 85;
-      button.style.left = 50 + angle * 0.54 + '%';
-      const elevation = Math.atan2(f.altitudeM, Math.max(1, f.distanceKm * 1000));
-      button.style.top = Math.max(12, 35 - elevation * 30) + '%';
+      const hidden = Math.abs(angle) > 85;
+      if (entry.hidden !== hidden) {
+        entry.hidden = hidden;
+        btn.hidden = hidden;
+      }
+      if (!hidden) {
+        const left = 50 + angle * 0.54;
+        const elevation = Math.atan2(f.altitudeM, Math.max(1, f.distanceKm * 1000));
+        const top = Math.max(12, 35 - elevation * 30);
+        if (!(Math.abs(left - entry.left) < 0.05)) {
+          entry.left = left;
+          btn.style.left = left + '%';
+        }
+        if (!(Math.abs(top - entry.top) < 0.05)) {
+          entry.top = top;
+          btn.style.top = top + '%';
+        }
+      }
     }
 
-    for (const [id, button] of this.buttons) {
+    for (const [id, entry] of this.buttons) {
       if (id === 'pole' || this.flights.has(id)) continue;
-      button.remove();
+      entry.button.remove();
       this.buttons.delete(id);
       if (this.selected === id) {
         this.panel.hidden = true;
@@ -190,9 +268,9 @@ export class FlightStars {
     this.flights.clear();
     this.selected = '';
     this.panel.hidden = true;
-    for (const [id, button] of this.buttons) {
+    for (const [id, entry] of this.buttons) {
       if (id === 'pole') continue;
-      button.remove();
+      entry.button.remove();
       this.buttons.delete(id);
     }
   }

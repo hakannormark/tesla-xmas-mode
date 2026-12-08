@@ -20,13 +20,20 @@ function latLonToTileFloat(lat: number, lon: number): { fx: number; fy: number }
   return { fx, fy };
 }
 
+let sharedDecodeCanvas: HTMLCanvasElement | null = null;
+let sharedDecodeCtx: CanvasRenderingContext2D | null = null;
+
 function decodeTerrariumTile(img: ImageBitmap | HTMLImageElement): Float32Array | null {
   try {
-    const canvas = document.createElement('canvas');
-    canvas.width = TILE_PX;
-    canvas.height = TILE_PX;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!sharedDecodeCanvas) {
+      sharedDecodeCanvas = document.createElement('canvas');
+      sharedDecodeCanvas.width = TILE_PX;
+      sharedDecodeCanvas.height = TILE_PX;
+      sharedDecodeCtx = sharedDecodeCanvas.getContext('2d', { willReadFrequently: true });
+    }
+    const ctx = sharedDecodeCtx;
     if (!ctx) return null;
+    ctx.clearRect(0, 0, TILE_PX, TILE_PX);
     ctx.drawImage(img, 0, 0, TILE_PX, TILE_PX);
     const { data } = ctx.getImageData(0, 0, TILE_PX, TILE_PX);
     const heights = new Float32Array(TILE_PX * TILE_PX);
@@ -43,6 +50,13 @@ const GRID_N = 129;
 const GRID_HALF_M = 760;
 const GRID_STEP_M = (GRID_HALF_M * 2) / (GRID_N - 1); // 11.875m
 
+const scratchFxCenter = new Float64Array(GRID_N);
+const scratchFxMinus = new Float64Array(GRID_N);
+const scratchFxPlus = new Float64Array(GRID_N);
+const scratchFyCenter = new Float64Array(GRID_N);
+const scratchFyMinus = new Float64Array(GRID_N);
+const scratchFyPlus = new Float64Array(GRID_N);
+
 export class LiveElevationManager {
   private readonly cache = new Map<string, TileEntry>();
   private version = 0;
@@ -52,6 +66,16 @@ export class LiveElevationManager {
   private notifyTimer?: number;
   private cachedSamplerKey = '';
   private cachedSamplerFn?: (x: number, z: number) => number;
+  private cacheEvictionGen = 0;
+  private recentBounds: Array<{
+    tx: number;
+    ty: number;
+    minTx: number;
+    maxTx: number;
+    minTy: number;
+    maxTy: number;
+    evictGen: number;
+  }> = [];
 
   getVersion(): number {
     return this.version;
@@ -63,8 +87,6 @@ export class LiveElevationManager {
     const tx = Math.floor(fx);
     const ty = Math.floor(fy);
 
-    // Fetch center tile first + every tile intersecting +-GRID_HALF_M around (lat, lon)
-    this.ensureTile(tx, ty);
     const lonScale = METERS_PER_DEG_LON_EQ * Math.max(0.15, Math.cos((lat * Math.PI) / 180));
     const dLat = (GRID_HALF_M + 20) / METERS_PER_DEG_LAT;
     const dLon = (GRID_HALF_M + 20) / lonScale;
@@ -74,12 +96,43 @@ export class LiveElevationManager {
     const maxTx = Math.min(tx + 2, Math.floor(maxTile.fx));
     const minTy = Math.max(ty - 2, Math.floor(minTile.fy));
     const maxTy = Math.min(ty + 2, Math.floor(maxTile.fy));
+
+    for (let i = 0; i < this.recentBounds.length; i++) {
+      const b = this.recentBounds[i];
+      if (
+        b.evictGen === this.cacheEvictionGen &&
+        b.tx === tx &&
+        b.ty === ty &&
+        b.minTx === minTx &&
+        b.maxTx === maxTx &&
+        b.minTy === minTy &&
+        b.maxTy === maxTy
+      ) {
+        return;
+      }
+    }
+
+    // Fetch center tile first + every tile intersecting +-GRID_HALF_M around (lat, lon)
+    this.ensureTile(tx, ty);
     for (let y = minTy; y <= maxTy; y++) {
       for (let x = minTx; x <= maxTx; x++) {
         if (x === tx && y === ty) continue;
         this.ensureTile(x, y);
       }
     }
+
+    if (this.recentBounds.length >= 2) {
+      this.recentBounds.shift();
+    }
+    this.recentBounds.push({
+      tx,
+      ty,
+      minTx,
+      maxTx,
+      minTy,
+      maxTy,
+      evictGen: this.cacheEvictionGen,
+    });
   }
 
   private flushVersionUpdate(): void {
@@ -118,7 +171,10 @@ export class LiveElevationManager {
 
     if (this.cache.size >= MAX_CACHED_TILES) {
       const oldest = this.cache.keys().next().value;
-      if (oldest !== undefined) this.cache.delete(oldest);
+      if (oldest !== undefined) {
+        this.cache.delete(oldest);
+        this.cacheEvictionGen++;
+      }
     }
 
     const entry: TileEntry = { status: 'loading' };
@@ -302,12 +358,12 @@ export class LiveElevationManager {
 
     const lonScale = METERS_PER_DEG_LON_EQ * Math.max(0.15, Math.cos((originLat * Math.PI) / 180));
     const d = 4.5;
-    const fxCenter = new Float64Array(GRID_N);
-    const fxMinus = new Float64Array(GRID_N);
-    const fxPlus = new Float64Array(GRID_N);
-    const fyCenter = new Float64Array(GRID_N);
-    const fyMinus = new Float64Array(GRID_N);
-    const fyPlus = new Float64Array(GRID_N);
+    const fxCenter = scratchFxCenter;
+    const fxMinus = scratchFxMinus;
+    const fxPlus = scratchFxPlus;
+    const fyCenter = scratchFyCenter;
+    const fyMinus = scratchFyMinus;
+    const fyPlus = scratchFyPlus;
 
     for (let i = 0; i < GRID_N; i++) {
       const coord = -GRID_HALF_M + i * GRID_STEP_M;

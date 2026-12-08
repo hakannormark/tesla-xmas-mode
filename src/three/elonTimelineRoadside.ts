@@ -20,9 +20,30 @@ let sharedGoldMat: THREE.MeshStandardMaterial | null = null;
 let sharedSteelMat: THREE.MeshPhysicalMaterial | null = null;
 let sharedBulbMat: THREE.MeshBasicMaterial | null = null;
 let sharedSnowApronMat: THREE.MeshPhysicalMaterial | null = null;
+const sharedGeos = new Map<string, THREE.BufferGeometry>();
+const sharedAccentMats = new Map<string, THREE.Material>();
 
 function markShared<T extends THREE.Material>(m: T): T {
   m.userData.shared = true;
+  return m;
+}
+
+function sharedGeo<T extends THREE.BufferGeometry>(key: string, create: () => T): T {
+  let g = sharedGeos.get(key) as T | undefined;
+  if (!g) {
+    g = create();
+    g.userData.shared = true;
+    sharedGeos.set(key, g);
+  }
+  return g;
+}
+
+function sharedAccentMat<T extends THREE.Material>(key: string, create: () => T): T {
+  let m = sharedAccentMats.get(key) as T | undefined;
+  if (!m) {
+    m = markShared(create());
+    sharedAccentMats.set(key, m);
+  }
   return m;
 }
 
@@ -80,7 +101,7 @@ export function createTimelineSignPlane(
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.userData.ownedByTimeline = true;
   return new THREE.Mesh(
-    new THREE.PlaneGeometry(worldWidth, (worldWidth * h) / w),
+    sharedGeo(`sign:${worldWidth}:${w}:${h}`, () => new THREE.PlaneGeometry(worldWidth, (worldWidth * h) / w)),
     new THREE.MeshBasicMaterial({
       map: tex,
       transparent: true,
@@ -99,6 +120,7 @@ export interface RoadsideMilestoneSlot {
   zOffset: number;
   announced: boolean;
   updater?: (time: number, dt: number, approachProgress: number) => void;
+  setSide?: (side: -1 | 1, lateralOffset?: number) => void;
 }
 
 export function disposeTimelineGroup(group: THREE.Group): void {
@@ -147,20 +169,26 @@ export function createRoadsideMilestoneEvent(
   // 1. Wide Sparkling Golden Holiday Archway Portal straddling the highway cleanly
   const portalRadius = 5.2;
   const archGroup = new THREE.Group();
-  const torus = new THREE.Mesh(new THREE.TorusGeometry(portalRadius, 0.17, 10, 30, Math.PI), mats.gold);
+  const torus = new THREE.Mesh(
+    sharedGeo('arch-torus', () => new THREE.TorusGeometry(portalRadius, 0.17, 10, 30, Math.PI)),
+    mats.gold
+  );
   torus.position.y = 1.65;
   archGroup.add(torus);
 
+  const plinthGeo = sharedGeo('arch-plinth', () => new THREE.CylinderGeometry(0.42, 0.54, 0.5, 10));
+  const colGeo = sharedGeo('arch-col', () => new THREE.CylinderGeometry(0.22, 0.28, 1.85, 8));
   for (const px of [-portalRadius, portalRadius]) {
-    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.54, 0.5, 10), mats.snow);
+    const plinth = new THREE.Mesh(plinthGeo, mats.snow);
     plinth.position.set(px, 0.24, 0);
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 1.85, 8), mats.gold);
+    const col = new THREE.Mesh(colGeo, mats.gold);
     col.position.set(px, 0.9, 0);
     archGroup.add(plinth, col);
   }
+  const bulbGeo = sharedGeo('arch-bulb', () => new THREE.SphereGeometry(0.15, 6, 6));
   for (let b = 0; b <= 10; b++) {
     const ang = (b / 10) * Math.PI;
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.15, 6, 6), mats.bulb);
+    const bulb = new THREE.Mesh(bulbGeo, mats.bulb);
     bulb.position.set(Math.cos(ang) * portalRadius, 1.65 + Math.sin(ang) * portalRadius, 0.14);
     archGroup.add(bulb);
   }
@@ -191,7 +219,7 @@ export function createRoadsideMilestoneEvent(
 
     // Pillowy Pixar snow mound apron with soft colored holiday rim glow
     const mound = new THREE.Mesh(
-      new THREE.SphereGeometry(5.2, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      sharedGeo('stage-mound', () => new THREE.SphereGeometry(5.2, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5)),
       mats.snow
     );
     mound.scale.set(1.0, 0.08, 1.0);
@@ -199,14 +227,16 @@ export function createRoadsideMilestoneEvent(
     spec.add(mound);
 
     const glowRing = new THREE.Mesh(
-      new THREE.RingGeometry(4.6, 5.15, 28),
-      new THREE.MeshBasicMaterial({
-        color: m.accentHex,
-        transparent: true,
-        opacity: 0.62,
-        side: THREE.DoubleSide,
-        toneMapped: false,
-      })
+      sharedGeo('stage-ring', () => new THREE.RingGeometry(4.6, 5.15, 28)),
+      sharedAccentMat(`ring:${m.accentHex}`, () =>
+        new THREE.MeshBasicMaterial({
+          color: m.accentHex,
+          transparent: true,
+          opacity: 0.62,
+          side: THREE.DoubleSide,
+          toneMapped: false,
+        })
+      )
     );
     glowRing.rotation.x = -Math.PI * 0.5;
     glowRing.position.y = 0.06;
@@ -214,8 +244,8 @@ export function createRoadsideMilestoneEvent(
 
     // Tall skyward volumetric spotlight beacon visible from 160m down the highway!
     const beaconBeam = new THREE.Mesh(
-      new THREE.ConeGeometry(3.4, 24, 16, 1, true),
-      createVolumetricBeamMaterial(m.accentHex, 0.18)
+      sharedGeo('stage-beacon', () => new THREE.ConeGeometry(3.4, 24, 16, 1, true)),
+      sharedAccentMat(`beam:${m.accentHex}`, () => createVolumetricBeamMaterial(m.accentHex, 0.18))
     );
     beaconBeam.rotation.x = Math.PI;
     beaconBeam.position.set(0, 12.2, 0);
@@ -223,8 +253,9 @@ export function createRoadsideMilestoneEvent(
 
     // Tall Illuminated Roadside Monument Billboard next to stage for instant readability ahead
     const postMat = mats.gold;
+    const postGeo = sharedGeo('stage-post', () => new THREE.CylinderGeometry(0.1, 0.12, 4.6, 8));
     for (const bx of [-1.8, 1.8]) {
-      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 4.6, 8), postMat);
+      const p = new THREE.Mesh(postGeo, postMat);
       p.position.set(bx, 2.3, -2.9);
       spec.add(p);
     }
@@ -240,6 +271,7 @@ export function createRoadsideMilestoneEvent(
     spec.add(monumentBoard);
   }
 
+  let setSide: ((nextSide: -1 | 1, nextLat?: number) => void) | undefined;
   const kind: TimelineDioramaKind = m.diorama;
   if (kind === 'masterplan') {
     const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.72, 3.2, 16), mats.gold);
@@ -272,6 +304,11 @@ export function createRoadsideMilestoneEvent(
     sc.group.rotation.y = side > 0 ? -Math.PI * 0.25 : Math.PI * 0.25;
     spec.add(sc.group);
     updater = (t) => sc.update(t);
+    setSide = (nextSide, nextLat = lateralOffset) => {
+      spec.position.set(nextSide * nextLat, 0, 0);
+      spec.rotation.y = nextSide > 0 ? -0.45 : 0.45;
+      sc.group.rotation.y = nextSide > 0 ? -Math.PI * 0.25 : Math.PI * 0.25;
+    };
   } else if (kind === 'falcon_landing') {
     const lzPad = createTimelineSignPlane('LZ-1', '#1a2236', '#6edcff', 256, 128, 3.6);
     lzPad.rotation.x = -Math.PI * 0.5;
@@ -285,12 +322,11 @@ export function createRoadsideMilestoneEvent(
     );
     interstage.position.y = 4.8;
     rocketGroup.add(body, interstage);
+    const legGeo = sharedGeo('falcon-leg', () => new THREE.BoxGeometry(0.14, 1.25, 0.18));
+    const legMat = sharedAccentMat('falcon-leg', () => new THREE.MeshStandardMaterial({ color: '#1b202e' }));
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2;
-      const leg = new THREE.Mesh(
-        new THREE.BoxGeometry(0.14, 1.25, 0.18),
-        new THREE.MeshStandardMaterial({ color: '#1b202e' })
-      );
+      const leg = new THREE.Mesh(legGeo, legMat);
       leg.position.set(Math.cos(a) * 0.72, 0.45, Math.sin(a) * 0.72);
       leg.rotation.z = Math.cos(a) * -0.55;
       leg.rotation.x = Math.sin(a) * 0.55;
@@ -317,8 +353,9 @@ export function createRoadsideMilestoneEvent(
     ring.position.y = 2.8;
     const cutter = new THREE.Group();
     cutter.position.y = 2.8;
+    const bladeGeo = sharedGeo('boring-blade', () => new THREE.BoxGeometry(0.32, 4.6, 0.24));
     for (let i = 0; i < 6; i++) {
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.32, 4.6, 0.24), mats.gold);
+      const blade = new THREE.Mesh(bladeGeo, mats.gold);
       blade.rotation.z = (i / 6) * Math.PI;
       cutter.add(blade);
     }
@@ -397,11 +434,15 @@ export function createRoadsideMilestoneEvent(
     capsule.rotation.z = -0.35;
     const train = new THREE.Group();
     train.position.set(0, 10.2, 0);
+    const satGeo = sharedGeo('dragon-sat', () => new THREE.BoxGeometry(0.45, 0.1, 0.25));
+    const satGoldMat = sharedAccentMat('dragon-sat-gold', () =>
+      new THREE.MeshBasicMaterial({ color: '#ffe082', toneMapped: false })
+    );
+    const satCyanMat = sharedAccentMat('dragon-sat-cyan', () =>
+      new THREE.MeshBasicMaterial({ color: '#9ee8ff', toneMapped: false })
+    );
     for (let i = 0; i < 16; i++) {
-      const sat = new THREE.Mesh(
-        new THREE.BoxGeometry(0.45, 0.1, 0.25),
-        new THREE.MeshBasicMaterial({ color: i % 3 === 0 ? '#ffe082' : '#9ee8ff', toneMapped: false })
-      );
+      const sat = new THREE.Mesh(satGeo, i % 3 === 0 ? satGoldMat : satCyanMat);
       sat.position.set(-9 + i * 1.25, Math.sin(i * 0.45) * 0.65, 0);
       train.add(sat);
     }
@@ -413,10 +454,11 @@ export function createRoadsideMilestoneEvent(
     const semi = createAccurateTeslaSemi('coca_cola');
     semi.group.scale.setScalar(0.62);
     semi.group.position.set(-0.4, 0.08, -0.4);
-    const xMat = new THREE.MeshBasicMaterial({ color: '#eef6ff', toneMapped: false });
-    const x1 = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.2, 0.32), xMat);
+    const xMat = sharedAccentMat('semi-x', () => new THREE.MeshBasicMaterial({ color: '#eef6ff', toneMapped: false }));
+    const xGeo = sharedGeo('semi-x', () => new THREE.BoxGeometry(0.32, 3.2, 0.32));
+    const x1 = new THREE.Mesh(xGeo, xMat);
     x1.rotation.z = 0.72;
-    const x2 = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.2, 0.32), xMat);
+    const x2 = new THREE.Mesh(xGeo, xMat);
     x2.rotation.z = -0.72;
     const xGroup = new THREE.Group();
     xGroup.add(x1, x2);
@@ -439,8 +481,9 @@ export function createRoadsideMilestoneEvent(
     const towerMat = new THREE.MeshStandardMaterial({ color: '#2b3242', metalness: 0.7, roughness: 0.4 });
     const tower = new THREE.Mesh(new THREE.BoxGeometry(1.15, 7.6, 1.15), towerMat);
     tower.position.set(-1.9, 3.8, 0);
-    const armL = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.24, 0.28), mats.gold);
-    const armR = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.24, 0.28), mats.gold);
+    const armGeo = sharedGeo('mechazilla-arm', () => new THREE.BoxGeometry(2.6, 0.24, 0.28));
+    const armL = new THREE.Mesh(armGeo, mats.gold);
+    const armR = new THREE.Mesh(armGeo, mats.gold);
     armL.position.set(-0.3, 6.0, -0.58);
     armR.position.set(-0.3, 6.0, 0.58);
     const booster = createAccurateStarshipStack();
@@ -471,6 +514,13 @@ export function createRoadsideMilestoneEvent(
     updater = (t) => opt.update(t);
   }
 
+  if (!setSide && !isOverhead) {
+    setSide = (nextSide, nextLat = lateralOffset) => {
+      spec.position.set(nextSide * nextLat, 0, 0);
+      spec.rotation.y = nextSide > 0 ? -0.45 : 0.45;
+    };
+  }
+
   root.add(spec);
   root.position.set(getRoadX(zOffset), 0, zOffset);
 
@@ -483,5 +533,6 @@ export function createRoadsideMilestoneEvent(
     zOffset,
     announced: false,
     updater,
+    setSide,
   };
 }

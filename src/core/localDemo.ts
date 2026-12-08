@@ -447,6 +447,24 @@ export class LocalDemoDrive {
     this.map = buildWindowSnapshot(this.windowCenterX, this.windowCenterZ, this.windowVersion);
   }
 
+  seekTo(pathIndex: number, offsetM = 0): void {
+    const safeIdx = Math.max(0, Math.min(path.length - 2, Math.floor(pathIndex)));
+    this.index = safeIdx;
+    this.offset = Math.max(0, offsetM);
+    this.previousHeading = undefined;
+    const a = path[safeIdx];
+    const b = path[safeIdx + 1];
+    const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    const t = Math.min(1, this.offset / len);
+    const curX = a.x + (b.x - a.x) * t;
+    const curZ = a.z + (b.z - a.z) * t;
+    const headingRad = Math.atan2(b.x - a.x, a.z - b.z);
+    this.windowCenterX = curX + Math.sin(headingRad) * 65;
+    this.windowCenterZ = curZ - Math.cos(headingRad) * 65;
+    this.windowVersion -= 1;
+    this.map = buildWindowSnapshot(this.windowCenterX, this.windowCenterZ, this.windowVersion);
+  }
+
   advance(frame: TelemetryFrame, dt: number): void {
     const step = (frame.speedKmh / 3.6) * dt;
     this.offset += step;

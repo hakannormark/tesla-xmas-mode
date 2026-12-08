@@ -353,6 +353,13 @@ export function createAlpineHorizon(): AlpineHorizonHandle {
   const waxLitColor = new THREE.Color('#fff3d4');
   const waxUnlitColor = new THREE.Color('#e6dfd2');
   const waxWorkColor = new THREE.Color();
+  const chaletCyberColor = new THREE.Color('#5ceeff');
+  const chaletWarmAltColor = new THREE.Color('#ffd886');
+  const chaletWarmColor = new THREE.Color('#ffb85c');
+  const prevMistA = new THREE.Color();
+  const prevMistB = new THREE.Color();
+  let lastMistOpacity = -1;
+  let lastChaletCyber: boolean | null = null;
   let fogInitialized = false;
 
   return {
@@ -406,20 +413,33 @@ export function createAlpineHorizon(): AlpineHorizonHandle {
         mistA.copy(fogSmoothed).lerp(horizonTarget, 0.48);
         mistB.copy(fogSmoothed).lerp(d > 0.55 ? mistAccentDay : mistAccentNight, 0.32);
       }
-      for (let idx = 0; idx < mistMats.length; idx++) {
-        const m = mistMats[idx];
-        m.opacity = mistOpacity;
-        m.color.copy(idx % 2 === 0 ? mistA : mistB);
+      if (
+        Math.abs(mistOpacity - lastMistOpacity) > 1e-4 ||
+        !mistA.equals(prevMistA) ||
+        !mistB.equals(prevMistB)
+      ) {
+        lastMistOpacity = mistOpacity;
+        prevMistA.copy(mistA);
+        prevMistB.copy(mistB);
+        for (let idx = 0; idx < mistMats.length; idx++) {
+          const m = mistMats[idx];
+          m.opacity = mistOpacity;
+          m.color.copy(idx % 2 === 0 ? mistA : mistB);
+        }
       }
 
       // Distant hillside chalet lights fade gracefully out in daylight and haze
       const nightVis = THREE.MathUtils.clamp(1 - d * 1.18, 0.0, 1.0);
       const hazeAtten = 0.72 - b * 0.14;
-      for (const ch of chalets) {
+      const cyberChanged = lastChaletCyber !== isCyber;
+      lastChaletCyber = isCyber;
+      for (let i = 0; i < chalets.length; i++) {
+        const ch = chalets[i];
         const tw = 0.76 + 0.24 * Math.sin(time * 2.1 + ch.phase);
         ch.mat.opacity = ch.baseOpacity * tw * nightVis * hazeAtten;
-        if (isCyber) ch.mat.color.set('#5ceeff');
-        else ch.mat.color.set(ch.warmAlt ? '#ffd886' : '#ffb85c');
+        if (cyberChanged) {
+          ch.mat.color.copy(isCyber ? chaletCyberColor : ch.warmAlt ? chaletWarmAltColor : chaletWarmColor);
+        }
       }
 
       // Horizon Alpine Advent Candles (1..4) lit left-to-right with diagonal burn-down staircase

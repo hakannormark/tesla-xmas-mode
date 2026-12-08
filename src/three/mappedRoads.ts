@@ -256,34 +256,45 @@ export function getEffectiveLanes(road: OsmRoadRibbon): number {
   return road.widthM >= 11.5 ? Math.max(4, Math.round(road.widthM / 3.2)) : 2;
 }
 
+const laneCentersCache = new WeakMap<OsmRoadRibbon, number[]>();
+
 /**
  * Signed lateral lane-center offsets (meters) along the travel-right normal, ordered left-to-right.
  */
-export function getTravelLaneCenters(road: OsmRoadRibbon): number[] {
+export function getTravelLaneCenters(road: OsmRoadRibbon): readonly number[] {
+  const cached = laneCentersCache.get(road);
+  if (cached) return cached;
+
   const isOneway = road.oneway === 1 || road.oneway === -1;
   const lanes = getEffectiveLanes(road);
+  let out: number[];
   if (isOneway) {
-    if (lanes <= 1) return [0];
-    const usableWidth = Math.min(Math.max(3.2, road.widthM - 1.4), lanes * 3.4);
-    const out: number[] = [];
-    for (let i = 0; i < lanes; i++) {
-      out.push(((i + 0.5) / lanes - 0.5) * usableWidth);
+    if (lanes <= 1) {
+      out = [0];
+    } else {
+      const usableWidth = Math.min(Math.max(3.2, road.widthM - 1.4), lanes * 3.4);
+      out = new Array<number>(lanes);
+      for (let i = 0; i < lanes; i++) {
+        out[i] = ((i + 0.5) / lanes - 0.5) * usableWidth;
+      }
     }
-    return out;
+  } else {
+    const lanesPerDir = Math.max(1, Math.floor(lanes / 2));
+    const halfRoad = road.widthM * 0.5;
+    if (lanesPerDir >= 2 && road.widthM >= 10.5) {
+      const innerEdge = 0.45;
+      const outerEdge = Math.max(innerEdge + 2.4, halfRoad - 1.05);
+      out = new Array<number>(lanesPerDir);
+      for (let i = 0; i < lanesPerDir; i++) {
+        out[i] = innerEdge + ((i + 0.5) / lanesPerDir) * (outerEdge - innerEdge);
+      }
+    } else {
+      out = [road.widthM >= 5.2 ? Math.min(2.05, road.widthM * 0.24) : 0];
+    }
   }
 
-  const lanesPerDir = Math.max(1, Math.floor(lanes / 2));
-  const halfRoad = road.widthM * 0.5;
-  if (lanesPerDir >= 2 && road.widthM >= 10.5) {
-    const innerEdge = 0.45;
-    const outerEdge = Math.max(innerEdge + 2.4, halfRoad - 1.05);
-    const out: number[] = [];
-    for (let i = 0; i < lanesPerDir; i++) {
-      out.push(innerEdge + ((i + 0.5) / lanesPerDir) * (outerEdge - innerEdge));
-    }
-    return out;
-  }
-  return [road.widthM >= 5.2 ? Math.min(2.05, road.widthM * 0.24) : 0];
+  laneCentersCache.set(road, out);
+  return out;
 }
 
 export interface RoadProjection {
@@ -302,16 +313,28 @@ export interface RoadProjection {
 export function projectOntoRoad(
   snapshot: OsmMapSnapshot,
   pos: { x: number; z: number },
-  headingDeg: number
+  headingDeg: number,
+  out?: RoadProjection
 ): RoadProjection | undefined {
   const angle = (headingDeg * Math.PI) / 180;
   const carFwdX = Math.sin(angle);
   const carFwdZ = -Math.cos(angle);
   let bestScore = Infinity;
-  let match: RoadProjection | undefined;
-  for (const road of snapshot.roads) {
-    for (let i = 1; i < road.points.length; i++) {
-      const a = road.points[i - 1], b = road.points[i];
+  let bestRoad: OsmRoadRibbon | undefined;
+  let bestCx = 0;
+  let bestCz = 0;
+  let bestTx = 0;
+  let bestTz = 0;
+  let bestDist = 0;
+  let bestAlign = 0;
+
+  const roads = snapshot.roads;
+  for (let r = 0; r < roads.length; r++) {
+    const road = roads[r];
+    const pts = road.points;
+    const maxDist = road.widthM * 0.5 + 11.5;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
       const dx = b.x - a.x, dz = b.z - a.z;
       const length = Math.hypot(dx, dz);
       if (!length) continue;
@@ -319,7 +342,7 @@ export function projectOntoRoad(
       const cx = a.x + t * dx;
       const cz = a.z + t * dz;
       const distance = Math.hypot(cx - pos.x, cz - pos.z);
-      if (distance > road.widthM * 0.5 + 11.5) continue;
+      if (distance > maxDist) continue;
       const segTx = dx / length;
       const segTz = dz / length;
       const rawDot = segTx * carFwdX + segTz * carFwdZ;
@@ -330,16 +353,45 @@ export function projectOntoRoad(
       if (score < bestScore) {
         bestScore = score;
         const sign = rawDot >= 0 ? 1 : -1;
-        const tx = segTx * sign;
-        const tz = segTz * sign;
-        const rightX = -tz;
-        const rightZ = tx;
-        const signedLateral = (pos.x - cx) * rightX + (pos.z - cz) * rightZ;
-        match = { road, centerX: cx, centerZ: cz, tx, tz, rightX, rightZ, distance, signedLateral, alignment };
+        bestRoad = road;
+        bestCx = cx;
+        bestCz = cz;
+        bestTx = segTx * sign;
+        bestTz = segTz * sign;
+        bestDist = distance;
+        bestAlign = alignment;
       }
     }
   }
-  return match;
+  if (!bestRoad) return undefined;
+  const rightX = -bestTz;
+  const rightZ = bestTx;
+  const signedLateral = (pos.x - bestCx) * rightX + (pos.z - bestCz) * rightZ;
+  if (out) {
+    out.road = bestRoad;
+    out.centerX = bestCx;
+    out.centerZ = bestCz;
+    out.tx = bestTx;
+    out.tz = bestTz;
+    out.rightX = rightX;
+    out.rightZ = rightZ;
+    out.distance = bestDist;
+    out.signedLateral = signedLateral;
+    out.alignment = bestAlign;
+    return out;
+  }
+  return {
+    road: bestRoad,
+    centerX: bestCx,
+    centerZ: bestCz,
+    tx: bestTx,
+    tz: bestTz,
+    rightX,
+    rightZ,
+    distance: bestDist,
+    signedLateral,
+    alignment: bestAlign,
+  };
 }
 
 export function streetAtCar(snapshot: OsmMapSnapshot, car: TelemetryFrame): OsmRoadRibbon | undefined {
@@ -347,31 +399,112 @@ export function streetAtCar(snapshot: OsmMapSnapshot, car: TelemetryFrame): OsmR
   return projectOntoRoad(snapshot, pos, car.headingDeg)?.road;
 }
 
+export interface StreetPoint {
+  x: number;
+  z: number;
+  heading: number;
+}
+
+export interface StreetProjection {
+  progress: number;
+  direction: 1 | -1;
+  totalLength: number;
+}
+
+export function projectAlongStreet(
+  road: OsmRoadRibbon,
+  car: { x: number; z: number },
+  heading: number,
+  out?: StreetProjection
+): StreetProjection | undefined {
+  const pts = road.points;
+  let nearest = Infinity;
+  let progress = 0;
+  let direction: 1 | -1 = 1;
+  let length = 0;
+  const sinH = Math.sin(heading);
+  const cosH = Math.cos(heading);
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const meters = Math.hypot(dx, dz);
+    if (!meters) continue;
+    const proj = THREE.MathUtils.clamp(((car.x - a.x) * dx + (car.z - a.z) * dz) / (meters * meters), 0, 1);
+    const distance = Math.hypot(car.x - a.x - proj * dx, car.z - a.z - proj * dz);
+    if (distance < nearest) {
+      nearest = distance;
+      progress = length + proj * meters;
+      direction = dx * sinH - dz * cosH >= 0 ? 1 : -1;
+    }
+    length += meters;
+  }
+  if (length <= 0) return undefined;
+  if (out) {
+    out.progress = progress;
+    out.direction = direction;
+    out.totalLength = length;
+    return out;
+  }
+  return { progress, direction, totalLength: length };
+}
+
 // Project onto the current OSM way and walk its actual vertices, without extrapolating past its ends.
-export function pointAlongStreet(road: OsmRoadRibbon, car: {x: number; z: number}, heading: number, ahead: number) {
+export function pointAlongStreet(
+  road: OsmRoadRibbon,
+  car: { x: number; z: number },
+  heading: number,
+  ahead: number,
+  out?: StreetPoint
+): StreetPoint | undefined {
+  const pts = road.points;
   let nearest = Infinity;
   let progress = 0;
   let direction = 1;
   let length = 0;
-  const segments = road.points.slice(1).flatMap((b,i) => {
-    const a = road.points[i];
-    const dx = b.x-a.x, dz = b.z-a.z, meters = Math.hypot(dx,dz);
-    if (!meters) return [];
-    const project = THREE.MathUtils.clamp(((car.x-a.x)*dx+(car.z-a.z)*dz)/(meters*meters),0,1);
-    const distance = Math.hypot(car.x-a.x-project*dx,car.z-a.z-project*dz);
+  const sinH = Math.sin(heading);
+  const cosH = Math.cos(heading);
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const meters = Math.hypot(dx, dz);
+    if (!meters) continue;
+    const project = THREE.MathUtils.clamp(((car.x - a.x) * dx + (car.z - a.z) * dz) / (meters * meters), 0, 1);
+    const distance = Math.hypot(car.x - a.x - project * dx, car.z - a.z - project * dz);
     if (distance < nearest) {
       nearest = distance;
-      progress = length + project*meters;
-      direction = dx*Math.sin(heading)-dz*Math.cos(heading) >= 0 ? 1 : -1;
+      progress = length + project * meters;
+      direction = dx * sinH - dz * cosH >= 0 ? 1 : -1;
     }
     length += meters;
-    return [{a,dx,dz,meters,end:length}];
-  });
-  const target = progress + ahead*direction;
+  }
+  const target = progress + ahead * direction;
   if (target < 0 || target > length) return undefined;
-  const segment = segments.find(s => s.end >= target);
-  if (!segment) return undefined;
-  const {a,dx,dz,meters,end} = segment;
-  const t = 1 - (end-target)/meters;
-  return {x:a.x+t*dx, z:a.z+t*dz, heading:Math.atan2(direction*dx,-direction*dz)};
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const meters = Math.hypot(dx, dz);
+    if (!meters) continue;
+    acc += meters;
+    if (acc >= target) {
+      const t = 1 - (acc - target) / meters;
+      const x = a.x + t * dx;
+      const z = a.z + t * dz;
+      const h = Math.atan2(direction * dx, -direction * dz);
+      if (out) {
+        out.x = x;
+        out.z = z;
+        out.heading = h;
+        return out;
+      }
+      return { x, z, heading: h };
+    }
+  }
+  return undefined;
 }

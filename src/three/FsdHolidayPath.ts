@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { EnvironmentState } from '../core/environment';
 import type { OsmRoadRibbon } from '../core/osmWorld';
 import type { TelemetryFrame } from '../core/telemetry';
-import { pointAlongStreet } from './mappedRoads';
+import { projectAlongStreet, type StreetProjection } from './mappedRoads';
 
 const SEGMENTS = 28;
 
@@ -15,6 +15,7 @@ export class FsdHolidayPath {
     { length: SEGMENTS },
     () => ({ x: 0, y: 0, z: 0 })
   );
+  private readonly streetProj: StreetProjection = { progress: 0, direction: 1, totalLength: 0 };
   private scroll = 0;
   private enabled = true;
 
@@ -141,16 +142,94 @@ export class FsdHolidayPath {
     let lastHeading = heading;
     let prevDist = 0;
 
+    const proj = road ? projectAlongStreet(road, center, heading, this.streetProj) : undefined;
+    const pts = road?.points;
+    const laneOff = road && road.widthM >= 5.2 ? Math.min(2.05, road.widthM * 0.24) : 0;
+
+    let segIdx = 0;
+    let segStart = 0;
+    let segEnd = 0;
+    if (proj && pts && pts.length >= 2) {
+      if (proj.direction === 1) {
+        segIdx = 1;
+        while (segIdx < pts.length) {
+          const m = Math.hypot(pts[segIdx].x - pts[segIdx - 1].x, pts[segIdx].z - pts[segIdx - 1].z);
+          if (m > 0) {
+            segEnd = segStart + m;
+            break;
+          }
+          segIdx++;
+        }
+      } else {
+        segIdx = pts.length - 1;
+        segStart = proj.totalLength;
+        while (segIdx >= 1) {
+          const m = Math.hypot(pts[segIdx].x - pts[segIdx - 1].x, pts[segIdx].z - pts[segIdx - 1].z);
+          if (m > 0) {
+            segEnd = segStart;
+            segStart = segEnd - m;
+            break;
+          }
+          segIdx--;
+        }
+      }
+    }
+
     for (let i = 0; i < SEGMENTS; i++) {
       const u = i / (SEGMENTS - 1);
       const dist = minAhead + u * pathLen;
-      const mapped = road ? pointAlongStreet(road, center, heading, dist) : undefined;
-      if (mapped) {
-        const laneOff = road && road.widthM >= 5.2 ? Math.min(2.05, road.widthM * 0.24) : 0;
-        lastX = mapped.x + Math.cos(mapped.heading) * laneOff;
-        lastZ = mapped.z + Math.sin(mapped.heading) * laneOff;
-        lastHeading = mapped.heading;
-      } else {
+      let mappedOk = false;
+
+      if (proj && pts && segIdx >= 1 && segIdx < pts.length) {
+        const target = proj.progress + dist * proj.direction;
+        if (target >= 0 && target <= proj.totalLength) {
+          if (proj.direction === 1) {
+            while (segIdx < pts.length && segEnd < target) {
+              segIdx++;
+              while (segIdx < pts.length) {
+                const m = Math.hypot(pts[segIdx].x - pts[segIdx - 1].x, pts[segIdx].z - pts[segIdx - 1].z);
+                if (m > 0) {
+                  segStart = segEnd;
+                  segEnd = segStart + m;
+                  break;
+                }
+                segIdx++;
+              }
+            }
+          } else {
+            while (segIdx >= 1 && segStart > target) {
+              segIdx--;
+              while (segIdx >= 1) {
+                const m = Math.hypot(pts[segIdx].x - pts[segIdx - 1].x, pts[segIdx].z - pts[segIdx - 1].z);
+                if (m > 0) {
+                  segEnd = segStart;
+                  segStart = segEnd - m;
+                  break;
+                }
+                segIdx--;
+              }
+            }
+          }
+
+          if (segIdx >= 1 && segIdx < pts.length && target >= segStart && target <= segEnd) {
+            const a = pts[segIdx - 1];
+            const b = pts[segIdx];
+            const dx = b.x - a.x;
+            const dz = b.z - a.z;
+            const meters = segEnd - segStart;
+            const t = meters > 0 ? (target - segStart) / meters : 0;
+            const mx = a.x + t * dx;
+            const mz = a.z + t * dz;
+            const mh = Math.atan2(proj.direction * dx, -proj.direction * dz);
+            lastX = mx + Math.cos(mh) * laneOff;
+            lastZ = mz + Math.sin(mh) * laneOff;
+            lastHeading = mh;
+            mappedOk = true;
+          }
+        }
+      }
+
+      if (!mappedOk) {
         const step = dist - prevDist;
         lastHeading += frame.turnRate * 0.028 * step;
         lastX += Math.sin(lastHeading) * step;

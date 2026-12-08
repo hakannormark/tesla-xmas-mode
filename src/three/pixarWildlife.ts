@@ -311,10 +311,10 @@ export function createPixarForestAnimal(kind: WildlifeKind, seed = 0): PixarAnim
       update(dt: number, time: number, sleighAlert: number): void {
         if (joyTimer > 0) joyTimer = Math.max(0, joyTimer - dt);
         const trot = Math.sin(time * (4.6 + sleighAlert * 3.0) + seed);
-        legs.forEach((leg, i) => {
+        for (let i = 0; i < legs.length; i++) {
           const swing = (i === 0 || i === 3 ? 1 : -1) * trot * 0.32;
-          leg.rotation.x = swing;
-        });
+          legs[i].rotation.x = swing;
+        }
         headPivot.rotation.x = Math.sin(time * 2.1 + seed) * 0.14;
         headPivot.rotation.y = Math.sin(time * 1.2 + seed) * 0.28;
         bell.rotation.z = Math.sin(time * 8 + seed) * 0.25;
@@ -580,10 +580,10 @@ export function createPixarForestAnimal(kind: WildlifeKind, seed = 0): PixarAnim
         headPivot.rotation.x = (1 - alert) * (0.18 + graze * 0.38) - alert * 0.12;
         headPivot.rotation.y = Math.sin(time * 0.55 + seed) * 0.22 * (0.4 + alert * 0.6);
         legUpperFl.rotation.x = alert > 0.35 ? Math.max(0, Math.sin(time * 4.5 + seed)) * 0.32 : 0;
-        ears.forEach((ear, i) => {
+        for (let i = 0; i < ears.length; i++) {
           const s = i === 0 ? -1 : 1;
-          ear.rotation.z = s * (1.15 - alert * 0.35);
-        });
+          ears[i].rotation.z = s * (1.15 - alert * 0.35);
+        }
 
         blinkT -= dt;
         if (blinkT <= 0) {
@@ -846,9 +846,9 @@ export function createPixarForestAnimal(kind: WildlifeKind, seed = 0): PixarAnim
       bunnyPivot.position.y = hopPhase * 0.34;
       bunnyPivot.scale.set(1 + squash * 0.16, 1 - squash * 0.2 + hopPhase * 0.1, 1 + squash * 0.16);
       bHead.rotation.x = -hopPhase * 0.22 + squash * 0.15;
-      rEars.forEach((ear, i) => {
-        ear.rotation.x = -0.18 - hopPhase * 0.28 + Math.sin(time * 5 + i + seed) * 0.08;
-      });
+      for (let i = 0; i < rEars.length; i++) {
+        rEars[i].rotation.x = -0.18 - hopPhase * 0.28 + Math.sin(time * 5 + i + seed) * 0.08;
+      }
     },
   };
 }

@@ -67,10 +67,29 @@ const loader = new GLTFLoader();
 const templateCache = new Map<string, HouseTemplate>();
 const pendingLoads = new Map<string, Promise<HouseTemplate | null>>();
 const loadQueue: Array<() => void> = [];
+const normalizeQueue: Array<() => void> = [];
+let normalizeScheduled = false;
 let activeLoads = 0;
 let preloaded = false;
 let preloadedExtended = false;
 const instTmpMat = new THREE.Matrix4();
+const placementMatPool: THREE.Matrix4[] = [];
+
+function scheduleNormalize(task: () => void): void {
+  normalizeQueue.push(task);
+  if (normalizeScheduled) return;
+  normalizeScheduled = true;
+  const drainOne = () => {
+    const next = normalizeQueue.shift();
+    if (next) next();
+    if (normalizeQueue.length > 0) {
+      setTimeout(drainOne, 0);
+    } else {
+      normalizeScheduled = false;
+    }
+  };
+  setTimeout(drainOne, 0);
+}
 
 function scheduleLoad<T>(task: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -324,9 +343,11 @@ function loadHouseTemplateByFile(file: string): Promise<HouseTemplate | null> {
         loader.load(
           url,
           (gltf) => {
-            const tpl = normalizeTemplate(gltf.scene);
-            templateCache.set(file, tpl);
-            resolve(tpl);
+            scheduleNormalize(() => {
+              const tpl = normalizeTemplate(gltf.scene);
+              templateCache.set(file, tpl);
+              resolve(tpl);
+            });
           },
           undefined,
           (err) => {
@@ -459,7 +480,9 @@ export function mountInstancedHouseGroup(
   const buildFromTemplate = (tpl: HouseTemplate) => {
     if (parent.userData?.disposed === true) return;
 
-    const placementMats: THREE.Matrix4[] = new Array(placements.length);
+    while (placementMatPool.length < placements.length) {
+      placementMatPool.push(new THREE.Matrix4());
+    }
     for (let i = 0; i < placements.length; i++) {
       const p = placements[i];
       const fit = THREE.MathUtils.clamp(
@@ -471,7 +494,7 @@ export function mountInstancedHouseGroup(
       batchPlaceObj.rotation.set(0, p.yaw, 0);
       batchPlaceObj.scale.setScalar(fit);
       batchPlaceObj.updateMatrix();
-      placementMats[i] = batchPlaceObj.matrix.clone();
+      placementMatPool[i].copy(batchPlaceObj.matrix);
       p.onMounted?.(tpl.sizeY * fit);
     }
 
@@ -487,7 +510,7 @@ export function mountInstancedHouseGroup(
         const flat = new THREE.InstancedMesh(inst.geometry, inst.material, total);
         let cursor = 0;
         for (let i = 0; i < placements.length; i++) {
-          batchChildMat.multiplyMatrices(placementMats[i], child.matrix);
+          batchChildMat.multiplyMatrices(placementMatPool[i], child.matrix);
           for (let j = 0; j < inst.count; j++) {
             inst.getMatrixAt(j, batchSubMat);
             batchFinalMat.multiplyMatrices(batchChildMat, batchSubMat);
@@ -507,7 +530,7 @@ export function mountInstancedHouseGroup(
       if (!Array.isArray(mesh.material)) {
         const mergedInst = new THREE.InstancedMesh(mesh.geometry, mesh.material, placements.length);
         for (let i = 0; i < placements.length; i++) {
-          batchFinalMat.multiplyMatrices(placementMats[i], child.matrix);
+          batchFinalMat.multiplyMatrices(placementMatPool[i], child.matrix);
           mergedInst.setMatrixAt(i, batchFinalMat);
         }
         mergedInst.instanceMatrix.needsUpdate = true;
@@ -522,7 +545,7 @@ export function mountInstancedHouseGroup(
 
       for (let i = 0; i < placements.length; i++) {
         const clone = mesh.clone();
-        clone.applyMatrix4(placementMats[i]);
+        clone.applyMatrix4(placementMatPool[i]);
         clone.castShadow = false;
         clone.receiveShadow = true;
         parent.add(clone);
@@ -545,13 +568,21 @@ export function mountFixedScaleGlbByFile(
   file: string,
   container: THREE.Group,
   scale = 1,
-  onMounted?: (topHeightM: number) => void
+  onMounted?: (topHeightM: number) => void,
+  instanceBag?: THREE.InstancedMesh[]
 ): void {
   const attach = (tpl: HouseTemplate) => {
     if (!container.parent || container.userData?.disposed === true) return;
     const instance = tpl.scene.clone(true);
     instance.scale.setScalar(scale);
     container.add(instance);
+    if (instanceBag) {
+      instance.traverse((obj) => {
+        if ((obj as THREE.InstancedMesh).isInstancedMesh) {
+          instanceBag.push(obj as THREE.InstancedMesh);
+        }
+      });
+    }
     onMounted?.(tpl.sizeY * scale);
   };
 

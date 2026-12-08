@@ -92,21 +92,35 @@ const MAX_HISTORY_IDS = 120;
 let cachedLibrary: readonly SkyCinemaClip[] = SKY_CINEMA_TEST_CLIPS;
 let loadPromise: Promise<readonly SkyCinemaClip[]> | null = null;
 const recentSources: string[] = [];
+let cachedHistory: string[] | null = null;
 
 function loadHistory(): string[] {
+  if (cachedHistory) return cachedHistory;
   try {
     const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
-    if (!raw) return [];
+    if (!raw) {
+      cachedHistory = [];
+      return cachedHistory;
+    }
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    cachedHistory = Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    return cachedHistory;
   } catch {
-    return [];
+    cachedHistory = [];
+    return cachedHistory;
   }
 }
 
 function saveHistory(ids: string[]): void {
+  const trimmed = ids.slice(-MAX_HISTORY_IDS);
+  const unchanged =
+    cachedHistory !== null &&
+    cachedHistory.length === trimmed.length &&
+    cachedHistory.every((v, i) => v === trimmed[i]);
+  cachedHistory = trimmed;
+  if (unchanged) return;
   try {
-    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(ids.slice(-MAX_HISTORY_IDS)));
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(trimmed));
   } catch {
     // Ignore storage errors
   }

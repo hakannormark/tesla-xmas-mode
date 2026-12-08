@@ -223,6 +223,15 @@ const HOLIDAY_MEDLEY: HolidaySong[] = [
 ];
 
 const DEFAULT_PAD_CHORD = C_MAJ.map(midiToHz);
+const CRYSTAL_POOL = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
+const BELL_PITCHES = [1318.51, 1567.98, 1760.0, 2093.0, 2349.32, 2637.02];
+const CHORD_HZ = [146.83, 185.0, 220.0]; // D3-F#3-A3 warm air-horn triad
+const CHURCH_BELLS = [329.63, 392.0, 293.66, 261.63]; // E4 - G4 - D4 - C4 carillon
+const CHURCH_PARTIALS = [
+  { mult: 1.0, amp: 0.11, decay: 2.1 },
+  { mult: 2.0, amp: 0.045, decay: 1.4 },
+  { mult: 2.756, amp: 0.025, decay: 0.85 },
+];
 
 function createNoiseBuffer(ctx: AudioContext, durationSec: number, pink = false): AudioBuffer {
   const length = Math.floor(ctx.sampleRate * durationSec);
@@ -345,11 +354,25 @@ export class HolidayAudioEngine {
 
   private ambientBus: GainNode | null = null;
   private ambientReverbSend: GainNode | null = null;
+  private bellBus: BiquadFilterNode | null = null;
+  private bellDryTap: GainNode | null = null;
+  private bellRevTap: GainNode | null = null;
+  private stardustDryTap: GainNode | null = null;
+  private stardustRevTap: GainNode | null = null;
   private windGain: GainNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
   private windPanner: StereoPannerNode | null = null;
   private plaidFilter: BiquadFilterNode | null = null;
   private plaidGain: GainNode | null = null;
+
+  private paramUpdateAccum = 0.05;
+  private lastPadCutoff = -1;
+  private lastWindFreq = -1;
+  private lastWindQ = -1;
+  private lastWindGain = -1;
+  private lastWindPan = 99;
+  private lastPlaidFreq = -1;
+  private lastPlaidGain = -1;
 
   private whiteNoiseBuf: AudioBuffer | null = null;
 
@@ -420,6 +443,10 @@ export class HolidayAudioEngine {
 
   getRouting(): AudioRouting {
     return this.routing;
+  }
+
+  getCaptureAudioStream(): MediaStream | null {
+    return this.mediaDest?.stream ?? null;
   }
 
   setRouting(route: AudioRouting): void {
@@ -682,6 +709,30 @@ export class HolidayAudioEngine {
     this.ambientReverbSend.gain.value = 0.75;
     this.ambientBus.connect(this.ambientReverbSend);
     this.ambientReverbSend.connect(this.reverbBus);
+
+    // Persistent shared sub-buses for sleigh bells and stardust glimmers (avoids per-trigger filter/gain allocation)
+    this.bellBus = this.ctx.createBiquadFilter();
+    this.bellBus.type = 'lowpass';
+    this.bellBus.frequency.value = 6400;
+    this.bellBus.Q.value = 0.6;
+
+    this.bellDryTap = this.ctx.createGain();
+    this.bellDryTap.gain.value = 0.88 * (this.speechDucking ? 0.35 : 1.0);
+    this.bellBus.connect(this.bellDryTap);
+    this.bellDryTap.connect(this.dryBus);
+
+    this.bellRevTap = this.ctx.createGain();
+    this.bellRevTap.gain.value = 0.95 * (this.speechDucking ? 0.35 : 1.0);
+    this.bellBus.connect(this.bellRevTap);
+    this.bellRevTap.connect(this.reverbBus);
+
+    this.stardustDryTap = this.ctx.createGain();
+    this.stardustDryTap.gain.value = 0.75;
+    this.stardustDryTap.connect(this.ambientBus);
+
+    this.stardustRevTap = this.ctx.createGain();
+    this.stardustRevTap.gain.value = this.speechDucking ? 0.20 : 1.0;
+    this.stardustRevTap.connect(this.reverbBus);
   }
 
   private setupWindBed(): void {
@@ -749,6 +800,16 @@ export class HolidayAudioEngine {
       const modeScale = this.mixMode === 'muted' ? 0 : this.mixMode === 'full' ? 0.65 : 1.0;
       this.ambientBus.gain.setTargetAtTime(modeScale * duck, now, 0.22);
     }
+    const bellDuck = this.speechDucking ? 0.35 : 1.0;
+    if (this.bellDryTap) {
+      this.bellDryTap.gain.setTargetAtTime(0.88 * bellDuck, now, 0.08);
+    }
+    if (this.bellRevTap) {
+      this.bellRevTap.gain.setTargetAtTime(0.95 * bellDuck, now, 0.08);
+    }
+    if (this.stardustRevTap) {
+      this.stardustRevTap.gain.setTargetAtTime(duck, now, 0.08);
+    }
   }
 
   update(dt: number, telemetry: TelemetryFrame, activeEventType: string | null): void {
@@ -770,11 +831,21 @@ export class HolidayAudioEngine {
 
     const now = this.ctx.currentTime;
     const speedRatio = Math.min(1, telemetry.speedKmh / 120);
+    this.paramUpdateAccum += dt;
+    const shouldUpdateParams = this.paramUpdateAccum >= 0.05;
+    if (shouldUpdateParams) {
+      this.paramUpdateAccum = 0;
+    }
 
     // 1. Dynamic Orchestral Holiday Medley: Harmony Pad + Melody Celesta + Plucked Bass + Harp (Full Mix)
     if (this.mixMode === 'full' && this.padVoice && this.padFilter) {
-      const targetCutoff = 480 + speedRatio * 780 + (telemetry.inTunnel ? -120 : 0);
-      this.padFilter.frequency.setTargetAtTime(Math.max(260, targetCutoff), now, 0.25);
+      if (shouldUpdateParams) {
+        const targetCutoff = Math.max(260, 480 + speedRatio * 780 + (telemetry.inTunnel ? -120 : 0));
+        if (Math.abs(targetCutoff - this.lastPadCutoff) > 6) {
+          this.lastPadCutoff = targetCutoff;
+          this.padFilter.frequency.setTargetAtTime(targetCutoff, now, 0.25);
+        }
+      }
 
       this.stepWaitSec -= dt;
       if (this.stepWaitSec <= 0) {
@@ -787,10 +858,11 @@ export class HolidayAudioEngine {
         this.beatPulse = Math.max(this.beatPulse, step.bass ? 0.95 : 0.62);
 
         if (step.chord) {
-          const chordHz = step.chord.map(midiToHz);
-          this.padVoice.oscs.forEach((osc, idx) => {
-            osc.frequency.setTargetAtTime(chordHz[idx % chordHz.length], now, 0.18);
-          });
+          const oscs = this.padVoice.oscs;
+          const clen = step.chord.length;
+          for (let idx = 0; idx < oscs.length; idx++) {
+            oscs[idx].frequency.setTargetAtTime(midiToHz(step.chord[idx % clen]), now, 0.18);
+          }
         }
 
         if (step.bass) {
@@ -802,15 +874,10 @@ export class HolidayAudioEngine {
         // Celesta lead melody note with sparkling harmonic shimmer
         this.playCelestaNote(midiToHz(step.lead), (0.11 + speedRatio * 0.025) * melodyDuck, Math.max(0.32, durSec * 1.15));
 
-        // Gentle off-beat harp twinkle inside sustained melody notes
+        // Gentle off-beat harp twinkle inside sustained melody notes (sample-accurate scheduling)
         if (step.beats >= 1.5 && step.chord) {
           const midNote = midiToHz(step.chord[2] + 12);
-          const halfMs = Math.round(durSec * 500);
-          setTimeout(() => {
-            if (this.ctx && this.ctx.state === 'running' && this.mixMode === 'full') {
-              this.playCelestaNote(midNote, 0.055 * (this.speechDucking ? 0.18 : 1.0), 0.55);
-            }
-          }, halfMs);
+          this.playCelestaNote(midNote, 0.055 * melodyDuck, 0.55, undefined, now + durSec * 0.5);
         }
 
         this.stepIdx++;
@@ -826,13 +893,15 @@ export class HolidayAudioEngine {
     const plaidBlend = Math.min(1, Math.max(0, (telemetry.speedKmh - 35) / 65));
 
     // 2. Dynamic Winter Wind & Speed/Steering Swish + Plaid Shimmer
-    if (this.windFilter && this.windGain) {
-      const windFreq =
+    if (shouldUpdateParams && this.windFilter && this.windGain) {
+      const windFreq = Math.min(
+        2400,
         260 +
-        speedRatio * 1060 +
-        posAccel * 380 +
-        Math.abs(telemetry.turnRate) * 320 +
-        telemetry.tunnelBlend * 140;
+          speedRatio * 1060 +
+          posAccel * 380 +
+          Math.abs(telemetry.turnRate) * 320 +
+          telemetry.tunnelBlend * 140
+      );
       const windQ = 1.55 + telemetry.tunnelBlend * 0.85;
       const windGainTarget =
         0.045 +
@@ -841,22 +910,41 @@ export class HolidayAudioEngine {
         Math.abs(telemetry.turnRate) * moveBlend * 0.11 +
         telemetry.tunnelBlend * 0.12;
 
-      this.windFilter.frequency.setTargetAtTime(Math.min(2400, windFreq), now, 0.14);
-      this.windFilter.Q.setTargetAtTime(windQ, now, 0.18);
-      this.windGain.gain.setTargetAtTime(windGainTarget, now, 0.14);
+      if (Math.abs(windFreq - this.lastWindFreq) > 5) {
+        this.lastWindFreq = windFreq;
+        this.windFilter.frequency.setTargetAtTime(windFreq, now, 0.14);
+      }
+      if (Math.abs(windQ - this.lastWindQ) > 0.02) {
+        this.lastWindQ = windQ;
+        this.windFilter.Q.setTargetAtTime(windQ, now, 0.18);
+      }
+      if (Math.abs(windGainTarget - this.lastWindGain) > 0.003) {
+        this.lastWindGain = windGainTarget;
+        this.windGain.gain.setTargetAtTime(windGainTarget, now, 0.14);
+      }
       if (this.windPanner) {
-        this.windPanner.pan.setTargetAtTime(Math.max(-0.55, Math.min(0.55, telemetry.turnRate * 0.48)), now, 0.12);
+        const pan = Math.max(-0.55, Math.min(0.55, telemetry.turnRate * 0.48));
+        if (Math.abs(pan - this.lastWindPan) > 0.01) {
+          this.lastWindPan = pan;
+          this.windPanner.pan.setTargetAtTime(pan, now, 0.12);
+        }
       }
     }
 
-    if (this.plaidFilter && this.plaidGain) {
+    if (shouldUpdateParams && this.plaidFilter && this.plaidGain) {
       const plaidFreq = 1400 + plaidBlend * 1350 + posAccel * 340;
       const plaidGainTarget = Math.max(
         0.0001,
         plaidBlend * 0.24 + (telemetry.isPlaidSpeed ? 0.08 : 0) + posAccel * moveBlend * 0.1
       );
-      this.plaidFilter.frequency.setTargetAtTime(plaidFreq, now, 0.18);
-      this.plaidGain.gain.setTargetAtTime(plaidGainTarget, now, 0.22);
+      if (Math.abs(plaidFreq - this.lastPlaidFreq) > 10) {
+        this.lastPlaidFreq = plaidFreq;
+        this.plaidFilter.frequency.setTargetAtTime(plaidFreq, now, 0.18);
+      }
+      if (Math.abs(plaidGainTarget - this.lastPlaidGain) > 0.002) {
+        this.lastPlaidGain = plaidGainTarget;
+        this.plaidGain.gain.setTargetAtTime(plaidGainTarget, now, 0.22);
+      }
     }
 
     // 3. Sparse Stardust Glimmers (SFX mode only, non-rhythmic)
@@ -904,16 +992,22 @@ export class HolidayAudioEngine {
     }
   }
 
-  private playCelestaNote(freq: number, level: number, duration: number, destOverride?: AudioNode): void {
+  private playCelestaNote(
+    freq: number,
+    level: number,
+    duration: number,
+    destOverride?: AudioNode,
+    startTimeSec?: number
+  ): void {
     if (!this.ctx) return;
-    const now = this.ctx.currentTime;
+    const now = startTimeSec ?? this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const harm = this.ctx.createOscillator();
     const isCyber = this.musicStyle === 'cyber2099' && !destOverride;
     osc.type = isCyber ? 'sawtooth' : 'sine';
     harm.type = isCyber ? 'square' : 'triangle';
-    osc.frequency.value = freq;
-    harm.frequency.value = isCyber ? freq * 0.5 : freq * 2;
+    osc.frequency.setValueAtTime(freq, now);
+    harm.frequency.setValueAtTime(isCyber ? freq * 0.5 : freq * 2, now);
 
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
@@ -973,7 +1067,6 @@ export class HolidayAudioEngine {
   private playStardustGlimmer(speedRatio: number): void {
     if (!this.ctx || !this.ambientBus || this.ctx.state !== 'running' || this.mixMode !== 'sfx') return;
 
-    const CRYSTAL_POOL = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
     const baseIdx = Math.floor(Math.random() * CRYSTAL_POOL.length);
 
     const spawnTone = (freq: number, delaySec: number, peakGain: number, pan: number) => {
@@ -1008,17 +1101,13 @@ export class HolidayAudioEngine {
         out = panner;
       }
 
-      // Send sparsely to ambient dry and deeper to hall reverb, still respecting ambientBus ducking
-      const dryTap = this.ctx.createGain();
-      dryTap.gain.value = 0.75;
-      out.connect(dryTap);
-      dryTap.connect(this.ambientBus);
-
-      if (this.reverbBus) {
-        const revTap = this.ctx.createGain();
-        revTap.gain.value = 1.0 * (this.speechDucking ? 0.20 : 1.0);
-        out.connect(revTap);
-        revTap.connect(this.reverbBus);
+      if (this.stardustDryTap) {
+        out.connect(this.stardustDryTap);
+      } else {
+        out.connect(this.ambientBus);
+      }
+      if (this.stardustRevTap) {
+        out.connect(this.stardustRevTap);
       }
 
       osc.start(t);
@@ -1038,34 +1127,31 @@ export class HolidayAudioEngine {
     }
   }
 
-  private triggerSleighBell(intensity: number, pan = 0, destOverride?: AudioNode, clusterCount = 4): void {
+  private triggerSleighBell(
+    intensity: number,
+    pan = 0,
+    destOverride?: AudioNode,
+    clusterCount = 4,
+    startTimeSec?: number
+  ): void {
     if (!this.ctx) return;
-    const now = this.ctx.currentTime;
+    const now = startTimeSec ?? this.ctx.currentTime;
     const count = Math.max(2, Math.min(6, clusterCount));
-    const BELL_PITCHES = [1318.51, 1567.98, 1760.0, 2093.0, 2349.32, 2637.02];
 
-    const clusterFilter = this.ctx.createBiquadFilter();
-    clusterFilter.type = 'lowpass';
-    clusterFilter.frequency.value = 6400;
-    clusterFilter.Q.value = 0.6;
-
+    let targetNode: AudioNode | null = null;
     if (destOverride) {
+      const clusterFilter = this.ctx.createBiquadFilter();
+      clusterFilter.type = 'lowpass';
+      clusterFilter.frequency.value = 6400;
+      clusterFilter.Q.value = 0.6;
       clusterFilter.connect(destOverride);
-    } else {
-      const duck = this.speechDucking ? 0.35 : 1.0;
-      if (this.dryBus) {
-        const dryTap = this.ctx.createGain();
-        dryTap.gain.value = 0.88 * duck;
-        clusterFilter.connect(dryTap);
-        dryTap.connect(this.dryBus);
-      }
-      if (this.reverbBus) {
-        const revTap = this.ctx.createGain();
-        revTap.gain.value = 0.95 * duck;
-        clusterFilter.connect(revTap);
-        revTap.connect(this.reverbBus);
-      }
+      targetNode = clusterFilter;
+    } else if (this.bellBus) {
+      targetNode = this.bellBus;
+    } else if (this.dryBus) {
+      targetNode = this.dryBus;
     }
+    if (!targetNode) return;
 
     let offsetSec = 0;
     const baseAmp = Math.min(0.24, Math.max(0.06, intensity * 0.185)) / Math.sqrt(count * 0.5);
@@ -1119,10 +1205,10 @@ export class HolidayAudioEngine {
         panner.pan.setValueAtTime(bellPan, t);
         bellEnv.connect(panner);
         shimmerEnv.connect(panner);
-        panner.connect(clusterFilter);
+        panner.connect(targetNode);
       } else {
-        bellEnv.connect(clusterFilter);
-        shimmerEnv.connect(clusterFilter);
+        bellEnv.connect(targetNode);
+        shimmerEnv.connect(targetNode);
       }
 
       mod.start(t);
@@ -1137,57 +1223,44 @@ export class HolidayAudioEngine {
   playSkyCinemaChime(): void {
     this.unlock();
     if (!this.ctx || this.mixMode === 'muted') return;
+    const now = this.ctx.currentTime;
     const notes = [392.0, 587.33, 739.99, 987.77, 1174.66];
-    notes.forEach((hz, idx) => {
-      setTimeout(() => {
-        if (this.ctx && this.ctx.state === 'running' && this.mixMode !== 'muted') {
-          this.playCelestaNote(hz, 0.085, 1.35);
-        }
-      }, idx * 80);
-    });
+    for (let idx = 0; idx < notes.length; idx++) {
+      this.playCelestaNote(notes[idx], 0.085, 1.35, undefined, now + idx * 0.08);
+    }
   }
 
   playSparkleChime(): void {
     this.unlock();
     if (!this.ctx || this.mixMode === 'muted') return;
+    const now = this.ctx.currentTime;
     const notes = [523.25, 659.25, 783.99, 987.77, 1174.66, 1567.98];
-    notes.forEach((n, idx) => {
-      setTimeout(() => {
-        if (this.ctx && this.ctx.state === 'running') {
-          this.playCelestaNote(n, 0.095, 0.9);
-        }
-      }, idx * 65);
-    });
+    for (let idx = 0; idx < notes.length; idx++) {
+      this.playCelestaNote(notes[idx], 0.095, 0.9, undefined, now + idx * 0.065);
+    }
   }
 
   playLightWaveChime(): void {
     this.unlock();
     if (!this.ctx || this.mixMode === 'muted') return;
+    const now = this.ctx.currentTime;
     // Cascading 10-note Tesla Holiday Light Show arpeggio + syncopated sleigh bells
     const notes = [392.0, 493.88, 587.33, 739.99, 783.99, 987.77, 1174.66, 1479.98, 1567.98, 1975.53];
-    notes.forEach((n, idx) => {
-      setTimeout(() => {
-        if (this.ctx && this.ctx.state === 'running' && this.mixMode !== 'muted') {
-          this.playCelestaNote(n, 0.11, 1.15);
-        }
-      }, idx * 85);
-    });
-    [0, 170, 340, 510, 680, 920].forEach((ms, idx) => {
-      setTimeout(() => {
-        if (this.ctx && this.ctx.state === 'running' && this.mixMode !== 'muted') {
-          this.triggerSleighBell(0.75, (idx % 2 === 0 ? -1 : 1) * 0.45);
-        }
-      }, ms);
-    });
+    for (let idx = 0; idx < notes.length; idx++) {
+      this.playCelestaNote(notes[idx], 0.11, 1.15, undefined, now + idx * 0.085);
+    }
+    const bellMs = [0, 170, 340, 510, 680, 920];
+    for (let idx = 0; idx < bellMs.length; idx++) {
+      this.triggerSleighBell(0.75, (idx % 2 === 0 ? -1 : 1) * 0.45, undefined, 4, now + bellMs[idx] * 0.001);
+    }
   }
 
   playGlobeShake(): void {
     this.unlock();
     if (!this.ctx || this.mixMode === 'muted') return;
+    const now = this.ctx.currentTime;
     for (let i = 0; i < 4; i++) {
-      setTimeout(() => {
-        this.triggerSleighBell(0.75 - i * 0.12, (i % 2 === 0 ? -1 : 1) * 0.4);
-      }, i * 85);
+      this.triggerSleighBell(0.75 - i * 0.12, (i % 2 === 0 ? -1 : 1) * 0.4, undefined, 4, now + i * 0.085);
     }
     this.playSparkleChime();
   }
@@ -1198,12 +1271,9 @@ export class HolidayAudioEngine {
     if (nowMs - this.lastBrakeJingleMs < 2200) return;
     this.lastBrakeJingleMs = nowMs;
 
-    this.triggerSleighBell(0.72, -0.24, undefined, 5);
-    setTimeout(() => {
-      if (this.ctx && this.ctx.state === 'running' && this.mixMode !== 'muted') {
-        this.triggerSleighBell(0.52, 0.24, undefined, 4);
-      }
-    }, 130);
+    const now = this.ctx.currentTime;
+    this.triggerSleighBell(0.72, -0.24, undefined, 5, now);
+    this.triggerSleighBell(0.52, 0.24, undefined, 4, now + 0.13);
   }
 
   private speakHoHoHoFallback(): void {
@@ -1244,21 +1314,17 @@ export class HolidayAudioEngine {
     }
 
     // Rhythmic sleigh-bell jingles & sparkling C-major holiday celesta chord underneath Santa's booming voice
-    [0, 260, 520, 780].forEach((ms, idx) => {
-      setTimeout(() => {
-        if (this.ctx && this.ctx.state === 'running' && this.mixMode !== 'muted') {
-          this.triggerSleighBell(0.76, (idx % 2 === 0 ? -1 : 1) * 0.35);
-        }
-      }, ms);
-    });
-    const holidayChord = [523.25, 659.25, 783.99, 1046.5];
-    holidayChord.forEach((freq, idx) => {
-      setTimeout(() => {
-        if (this.ctx && this.ctx.state === 'running' && this.mixMode !== 'muted') {
-          this.playCelestaNote(freq, 0.085, 1.15);
-        }
-      }, 120 + idx * 45);
-    });
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      const bellOffsets = [0, 0.26, 0.52, 0.78];
+      for (let idx = 0; idx < bellOffsets.length; idx++) {
+        this.triggerSleighBell(0.76, (idx % 2 === 0 ? -1 : 1) * 0.35, undefined, 4, now + bellOffsets[idx]);
+      }
+      const holidayChord = [523.25, 659.25, 783.99, 1046.5];
+      for (let idx = 0; idx < holidayChord.length; idx++) {
+        this.playCelestaNote(holidayChord[idx], 0.085, 1.15, undefined, now + 0.12 + idx * 0.045);
+      }
+    }
   }
 
   playSnowballSplat(): void {
@@ -1331,14 +1397,12 @@ export class HolidayAudioEngine {
   playChimneyPop(): void {
     this.unlock();
     if (!this.ctx || this.ctx.state !== 'running' || this.mixMode === 'muted') return;
-    [523.25, 659.25, 783.99, 1046.5].forEach((hz, i) => {
-      setTimeout(() => {
-        if (this.ctx && this.ctx.state === 'running') {
-          this.playCelestaNote(hz, 0.1, 0.42);
-        }
-      }, i * 35);
-    });
-    this.triggerSleighBell(0.7, 0.2);
+    const now = this.ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    for (let i = 0; i < notes.length; i++) {
+      this.playCelestaNote(notes[i], 0.1, 0.42, undefined, now + i * 0.035);
+    }
+    this.triggerSleighBell(0.7, 0.2, undefined, 4, now);
   }
 
   playIceScrape(): void {
@@ -1373,7 +1437,6 @@ export class HolidayAudioEngine {
       { start: 0.0, dur: 0.34, gain: 0.22 },
       { start: 0.42, dur: 0.72, gain: 0.26 },
     ];
-    const chordHz = [146.83, 185.0, 220.0]; // D3-F#3-A3 warm air-horn triad
 
     for (const blast of blasts) {
       const lp = this.ctx.createBiquadFilter();
@@ -1392,7 +1455,7 @@ export class HolidayAudioEngine {
       lp.connect(env);
       env.connect(bus);
 
-      for (const hz of chordHz) {
+      for (const hz of CHORD_HZ) {
         const osc = this.ctx.createOscillator();
         osc.type = 'sawtooth';
         osc.frequency.setValueAtTime(hz, now + blast.start);
@@ -1413,17 +1476,12 @@ export class HolidayAudioEngine {
 
     const bus = this.dryBus ?? this.ctx.destination;
     const now = this.ctx.currentTime;
-    const bells = [329.63, 392.0, 293.66, 261.63]; // E4 - G4 - D4 - C4 carillon
 
-    bells.forEach((baseHz, idx) => {
-      if (!this.ctx) return;
+    for (let idx = 0; idx < CHURCH_BELLS.length; idx++) {
+      const baseHz = CHURCH_BELLS[idx];
       const t = now + idx * 0.52;
-      const partials = [
-        { mult: 1.0, amp: 0.11, decay: 2.1 },
-        { mult: 2.0, amp: 0.045, decay: 1.4 },
-        { mult: 2.756, amp: 0.025, decay: 0.85 },
-      ];
-      for (const p of partials) {
+      for (let pi = 0; pi < CHURCH_PARTIALS.length; pi++) {
+        const p = CHURCH_PARTIALS[pi];
         const osc = this.ctx.createOscillator();
         osc.type = 'sine';
         osc.frequency.setValueAtTime(baseHz * p.mult, t);
@@ -1436,39 +1494,35 @@ export class HolidayAudioEngine {
         osc.start(t);
         osc.stop(t + p.decay + 0.05);
       }
-    });
+    }
   }
 
   /** Ascending celebratory celesta arpeggio for Gift Cannon combos & town tree/star bonuses */
   playComboFanfare(combo: number): void {
     if (!this.ctx || this.ctx.state !== 'running' || this.mixMode === 'muted') return;
+    const now = this.ctx.currentTime;
     const pitchScale = 1 + Math.min(4, Math.max(0, combo - 2)) * 0.06;
-    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((hz, idx) => {
-      setTimeout(() => {
-        if (this.ctx && this.ctx.state === 'running') {
-          this.playCelestaNote(hz * pitchScale, 0.13, 0.45);
-        }
-      }, idx * 45);
-    });
-    this.triggerSleighBell(0.82, 0.18);
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    for (let idx = 0; idx < notes.length; idx++) {
+      this.playCelestaNote(notes[idx] * pitchScale, 0.13, 0.45, undefined, now + idx * 0.045);
+    }
+    this.triggerSleighBell(0.82, 0.18, undefined, 4, now);
   }
 
   /** Rising musical sparkle chime scaled by Julmagi tap combo (1..4) */
   playComboChime(combo: number): void {
     this.unlock();
     if (!this.ctx || this.mixMode === 'muted') return;
+    const now = this.ctx.currentTime;
     const level = Math.max(1, Math.min(4, Math.round(combo)));
     const transpose = Math.pow(2, ((level - 1) * 2) / 12);
-    const notes = [587.33, 739.99, 880.0, 1174.66, 1479.98].slice(0, Math.min(5, 2 + level));
-    notes.forEach((hz, idx) => {
-      setTimeout(() => {
-        if (this.ctx && this.ctx.state === 'running' && this.mixMode !== 'muted') {
-          this.playCelestaNote(hz * transpose, 0.095 + level * 0.012, 0.58);
-        }
-      }, idx * 44);
-    });
+    const notes = [587.33, 739.99, 880.0, 1174.66, 1479.98];
+    const count = Math.min(5, 2 + level);
+    for (let idx = 0; idx < count; idx++) {
+      this.playCelestaNote(notes[idx] * transpose, 0.095 + level * 0.012, 0.58, undefined, now + idx * 0.044);
+    }
     if (level >= 2) {
-      this.triggerSleighBell(0.45 + level * 0.1, level % 2 === 0 ? -0.26 : 0.26);
+      this.triggerSleighBell(0.45 + level * 0.1, level % 2 === 0 ? -0.26 : 0.26, undefined, 4, now);
     }
   }
 
@@ -1506,33 +1560,25 @@ export class HolidayAudioEngine {
     });
 
     const fanfareNotes = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.51, 1567.98];
-    fanfareNotes.forEach((hz, idx) => {
-      setTimeout(() => {
-        if (this.ctx && this.ctx.state === 'running' && this.mixMode !== 'muted') {
-          this.playCelestaNote(hz, 0.12, 0.92);
-        }
-      }, idx * 54);
-    });
+    for (let idx = 0; idx < fanfareNotes.length; idx++) {
+      this.playCelestaNote(fanfareNotes[idx], 0.12, 0.92, undefined, now + idx * 0.054);
+    }
 
-    this.triggerSleighBell(0.82, -0.35);
-    setTimeout(() => {
-      if (this.ctx && this.ctx.state === 'running' && this.mixMode !== 'muted') {
-        this.triggerSleighBell(0.82, 0.35);
-      }
-    }, 220);
+    this.triggerSleighBell(0.82, -0.35, undefined, 4, now);
+    this.triggerSleighBell(0.82, 0.35, undefined, 4, now + 0.22);
   }
 
   // --- Tesla 3-Button Sound Check ---
   testDirect(): void {
     this.unlock();
     if (!this.ctx) return;
+    const now = this.ctx.currentTime;
     const dest = this.ctx.destination;
-    [523.25, 659.25, 783.99, 1046.5].forEach((n, idx) => {
-      setTimeout(() => {
-        if (this.ctx) this.playCelestaNote(n, 0.16, 0.7, dest);
-      }, idx * 80);
-    });
-    this.triggerSleighBell(0.85, 0, dest);
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    for (let idx = 0; idx < notes.length; idx++) {
+      this.playCelestaNote(notes[idx], 0.16, 0.7, dest, now + idx * 0.08);
+    }
+    this.triggerSleighBell(0.85, 0, dest, 4, now);
   }
 
   testMedia(): void {
@@ -1549,13 +1595,13 @@ export class HolidayAudioEngine {
       this.mediaAudioEl = el;
     }
     this.mediaAudioEl?.play().catch(() => {});
+    const now = this.ctx.currentTime;
     const dest = this.mediaDest ?? this.ctx.destination;
-    [587.33, 739.99, 880.0, 1174.66].forEach((n, idx) => {
-      setTimeout(() => {
-        if (this.ctx) this.playCelestaNote(n, 0.16, 0.7, dest);
-      }, idx * 80);
-    });
-    this.triggerSleighBell(0.85, 0, dest);
+    const notes = [587.33, 739.99, 880.0, 1174.66];
+    for (let idx = 0; idx < notes.length; idx++) {
+      this.playCelestaNote(notes[idx], 0.16, 0.7, dest, now + idx * 0.08);
+    }
+    this.triggerSleighBell(0.85, 0, dest, 4, now);
   }
 
   testAudioFile(): void {
@@ -1600,6 +1646,11 @@ export class HolidayAudioEngine {
     }
     this.ambientBus = null;
     this.ambientReverbSend = null;
+    this.bellBus = null;
+    this.bellDryTap = null;
+    this.bellRevTap = null;
+    this.stardustDryTap = null;
+    this.stardustRevTap = null;
     this.windGain = null;
     this.windFilter = null;
     this.windPanner = null;

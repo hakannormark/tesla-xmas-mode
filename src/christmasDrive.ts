@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import './styles/christmasDrive.css';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -17,7 +18,7 @@ import { AmbientTraffic } from './three/AmbientTraffic';
 import { ChristmasMap, updateChristmasMapAtmosphere } from './three/ChristmasMap';
 import { DriveFestivities, type JulmagiState } from './three/DriveFestivities';
 import { FsdHolidayPath } from './three/FsdHolidayPath';
-import { getTravelLaneCenters, projectOntoRoad } from './three/mappedRoads';
+import { getTravelLaneCenters, projectOntoRoad, type RoadProjection } from './three/mappedRoads';
 import { createBokehSnowField, createPixarSkyDome, getSoftGlowTexture } from './three/pixarMaterials';
 import { createPixarSantaSleigh } from './three/pixarModels';
 import { createPixarStageOrFallback } from './three/pixarRenderer';
@@ -213,6 +214,14 @@ if (!stage) {
     glbReady: boolean;
   }
   const skyFlightVisuals = new Map<string, SkyFlightVisual>();
+  const skyFlightPool: SkyFlightVisual[] = [];
+  const activeFlightIds = new Set<string>();
+
+  function syncSkyFlightVisual(vis: SkyFlightVisual): void {
+    const showSkyGlb = useGlbVehicles && vis.glbReady;
+    vis.classic.visible = !showSkyGlb;
+    vis.glbSlot.visible = showSkyGlb;
+  }
 
   function syncPlayerAndSkyVehicles(): void {
     const showSemiGlb = useGlbVehicles && semiGlbReady;
@@ -231,9 +240,10 @@ if (!stage) {
     cybercabGlbSlot.visible = cybercabGlbReady;
 
     for (const vis of skyFlightVisuals.values()) {
-      const showSkyGlb = useGlbVehicles && vis.glbReady;
-      vis.classic.visible = !showSkyGlb;
-      vis.glbSlot.visible = showSkyGlb;
+      syncSkyFlightVisual(vis);
+    }
+    for (let i = 0; i < skyFlightPool.length; i++) {
+      syncSkyFlightVisual(skyFlightPool[i]);
     }
 
     ambientTraffic.setUseGlbVehicles(useGlbVehicles);
@@ -309,6 +319,8 @@ if (!stage) {
   ground.receiveShadow = true;
 
   const liveReliefGeo = new THREE.PlaneGeometry(1520, 1520, 128, 128).rotateX(-Math.PI / 2);
+  const liveReliefPosAttr = liveReliefGeo.attributes.position as THREE.BufferAttribute;
+  liveReliefPosAttr.setUsage(THREE.DynamicDrawUsage);
   const liveRelief = new THREE.Mesh(liveReliefGeo, groundMaterial);
   liveRelief.receiveShadow = true;
   liveRelief.visible = false;
@@ -320,11 +332,13 @@ if (!stage) {
   function updateLiveTerrainMesh(sampler: (x: number, z: number) => number, key: string): void {
     if (key === lastTerrainKey) return;
     lastTerrainKey = key;
-    const attr = liveReliefGeo.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < attr.count; i++) {
-      attr.setY(i, sampler(attr.getX(i), attr.getZ(i)) - 0.14);
+    const pos = liveReliefPosAttr.array as Float32Array;
+    const count = liveReliefPosAttr.count;
+    for (let i = 0; i < count; i++) {
+      const idx = i * 3;
+      pos[idx + 1] = sampler(pos[idx], pos[idx + 2]) - 0.14;
     }
-    attr.needsUpdate = true;
+    liveReliefPosAttr.needsUpdate = true;
     liveReliefGeo.computeVertexNormals();
   }
 
@@ -542,8 +556,11 @@ if (!stage) {
 
   function clearActiveFlights(lat?: number, lon?: number): void {
     live.resetLocation(lat, lon);
-    for (const model of aircraftModels.values()) {
-      flightsRoot.remove(model);
+    for (const [id, vis] of skyFlightVisuals) {
+      vis.root.visible = false;
+      delete vis.root.userData.flightRel;
+      skyFlightPool.push(vis);
+      skyFlightVisuals.delete(id);
     }
     aircraftModels.clear();
     activeFlights = [];
@@ -737,29 +754,34 @@ if (!stage) {
       visible,
     };
   }
+  const flightProjOut = { x: 0, y: 0, width: 0, height: 0, visible: false };
   function projectFlight(flight: LiveFlight) {
     const model = aircraftModels.get(flight.hex || flight.callsign)!;
     projection.copy(model.position).project(camera);
     if (!(projection.z > -1 && projection.z < 1) || Math.abs(projection.x) > 1.4 || Math.abs(projection.y) > 1.4) {
       model.visible = false;
-      return { x: 0, y: 0, width: 0, height: 0, visible: false };
+      flightProjOut.x = 0;
+      flightProjOut.y = 0;
+      flightProjOut.width = 0;
+      flightProjOut.height = 0;
+      flightProjOut.visible = false;
+      return flightProjOut;
     }
     model.updateMatrix();
     let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
-    for (const corner of corners) {
-      projection.copy(corner).applyMatrix4(model.matrix).project(camera);
+    for (let i = 0; i < corners.length; i++) {
+      projection.copy(corners[i]).applyMatrix4(model.matrix).project(camera);
       const x = (1 + projection.x) * 50, y = (1 - projection.y) * 50;
       left = Math.min(left, x); right = Math.max(right, x);
       top = Math.min(top, y); bottom = Math.max(bottom, y);
     }
     model.visible = right > 0 && left < 100 && bottom > 0 && top < 100;
-    return {
-      x: (left + right) / 2,
-      y: (top + bottom) / 2,
-      width: Math.min(35, Math.max(7.5, right - left + 2.2)),
-      height: Math.min(40, Math.max(6.2, bottom - top + 2.6)),
-      visible: model.visible,
-    };
+    flightProjOut.x = (left + right) / 2;
+    flightProjOut.y = (top + bottom) / 2;
+    flightProjOut.width = Math.min(35, Math.max(7.5, right - left + 2.2));
+    flightProjOut.height = Math.min(40, Math.max(6.2, bottom - top + 2.6));
+    flightProjOut.visible = model.visible;
+    return flightProjOut;
   }
 
   const AUTO_RECENTER_MS = 5000;
@@ -899,6 +921,12 @@ if (!stage) {
     festivities.startSkyCinema(0, true);
   }
 
+  const demoFrameScratch = {} as TelemetryFrame;
+  const roadProjScratch = {} as RoadProjection;
+  const originShiftOffset = new THREE.Vector3();
+  const snappedPosScratch = { x: 0, z: 0 };
+  let snowColorIsBase = false;
+
   function stepDemoFrame(base: TelemetryFrame, dt: number): TelemetryFrame {
     const activeDemo = demo ?? routeDemo;
     if (!activeDemo) return base;
@@ -909,19 +937,18 @@ if (!stage) {
     demoBrakeHold = Math.max(0, demoBrakeHold - dt);
     const isMoving = demoSpeedKmh > 1.8;
     const isBraking = demoBrakeHold > 0 || demoSpeedKmh < 1.8;
-    const synth: TelemetryFrame = {
-      ...base,
-      source: 'demo',
-      gpsStatus: 'active',
-      speedKmh: demoSpeedKmh,
-      rawSpeedKmh: demoSpeedKmh,
-      headingDeg: demoHasInit ? demoPrevHeading : base.headingDeg,
-      isMoving,
-      isAccelerating: false,
-      isBraking,
-      isPlaidSpeed: demoSpeedKmh >= 85,
-      reindeerGearKey: demoSpeedKmh < 2 ? 'park' : demoSpeedKmh < 22 ? 'trot' : demoSpeedKmh < 45 ? 'dash' : demoSpeedKmh < 68 ? 'prance' : demoSpeedKmh < 88 ? 'comet' : 'plaid',
-    };
+    const synth = Object.assign(demoFrameScratch, base);
+    synth.source = 'demo';
+    synth.gpsStatus = 'active';
+    synth.speedKmh = demoSpeedKmh;
+    synth.rawSpeedKmh = demoSpeedKmh;
+    synth.headingDeg = demoHasInit ? demoPrevHeading : base.headingDeg;
+    synth.isMoving = isMoving;
+    synth.isAccelerating = false;
+    synth.isBraking = isBraking;
+    synth.isPlaidSpeed = demoSpeedKmh >= 85;
+    synth.reindeerGearKey =
+      demoSpeedKmh < 2 ? 'park' : demoSpeedKmh < 22 ? 'trot' : demoSpeedKmh < 45 ? 'dash' : demoSpeedKmh < 68 ? 'prance' : demoSpeedKmh < 88 ? 'comet' : 'plaid';
     activeDemo.advance(synth, dt);
     demoPrevHeading = synth.headingDeg;
     demoHasInit = true;
@@ -998,7 +1025,7 @@ if (!stage) {
     const rawPosition = snapshot
       ? geoDeltaMeters(snapshot.originLat, snapshot.originLon, frame.latitude, frame.longitude)
       : { x: 0, z: 0 };
-    const roadProj = snapshot && !trial ? projectOntoRoad(snapshot, rawPosition, frame.headingDeg) : undefined;
+    const roadProj = snapshot && !trial ? projectOntoRoad(snapshot, rawPosition, frame.headingDeg, roadProjScratch) : undefined;
     matchedRoad = roadProj?.road;
 
     let position = rawPosition;
@@ -1012,13 +1039,13 @@ if (!stage) {
       if (priorMapOrigin && (priorMapOrigin.lat !== snapshot.originLat || priorMapOrigin.lon !== snapshot.originLon)) {
         originShifted = true;
         const shift = geoDeltaMeters(snapshot.originLat, snapshot.originLon, priorMapOrigin.lat, priorMapOrigin.lon);
-        const offset = new THREE.Vector3(shift.x, 0, shift.z);
-        avatar.position.add(offset);
-        camera.position.add(offset);
-        orbit.target.add(offset);
-        map.shiftActiveContent(offset);
-        magic.shift(offset);
-        festivities.shift(offset);
+        originShiftOffset.set(shift.x, 0, shift.z);
+        avatar.position.add(originShiftOffset);
+        camera.position.add(originShiftOffset);
+        orbit.target.add(originShiftOffset);
+        map.shiftActiveContent(originShiftOffset);
+        magic.shift(originShiftOffset);
+        festivities.shift(originShiftOffset);
         lastTerrainKey = '';
       }
       priorMapOrigin = { lat: snapshot.originLat, lon: snapshot.originLon };
@@ -1167,10 +1194,9 @@ if (!stage) {
 
       const snapX = roadProj.centerX + roadProj.rightX * snapFinalLat;
       const snapZ = roadProj.centerZ + roadProj.rightZ * snapFinalLat;
-      position = {
-        x: THREE.MathUtils.lerp(rawPosition.x, snapX, roadSnapBlend),
-        z: THREE.MathUtils.lerp(rawPosition.z, snapZ, roadSnapBlend),
-      };
+      snappedPosScratch.x = THREE.MathUtils.lerp(rawPosition.x, snapX, roadSnapBlend);
+      snappedPosScratch.z = THREE.MathUtils.lerp(rawPosition.z, snapZ, roadSnapBlend);
+      position = snappedPosScratch;
     } else {
       playerOvertakeLat = THREE.MathUtils.damp(playerOvertakeLat, 0, 4.8, dt);
       playerOvertakeLiftY = THREE.MathUtils.damp(playerOvertakeLiftY, 0, 5.5, dt);
@@ -1414,7 +1440,7 @@ if (!stage) {
       ground.visible = false;
       liveRelief.visible = true;
       outerSkirt.visible = true;
-      updateLiveTerrainMesh(activeElevation, `${snapshot.version}:${elevVersion}`);
+      updateLiveTerrainMesh(activeElevation, `${snapshot.originLat}:${snapshot.originLon}:${elevVersion}`);
     } else {
       liveRelief.visible = false;
       outerSkirt.visible = false;
@@ -1451,14 +1477,21 @@ if (!stage) {
       else if (p < 2) snowWorkColor.copy(snowAuroraViolet).lerp(snowAuroraGold, p - 1);
       else snowWorkColor.copy(snowAuroraGold).lerp(snowAuroraMint, p - 2);
       snowWorkColor.lerp(snowBaseColor, 1 - superAurora * 0.72);
-    } else {
-      snowWorkColor.copy(snowBaseColor);
-    }
-    for (const child of snowfall.group.children) {
-      const mat = (child as THREE.Points).material;
-      if (mat && 'color' in mat && mat.color instanceof THREE.Color) {
-        mat.color.copy(snowWorkColor);
+      for (let i = 0; i < snowfall.group.children.length; i++) {
+        const mat = (snowfall.group.children[i] as THREE.Points).material;
+        if (mat && 'color' in mat && mat.color instanceof THREE.Color) {
+          mat.color.copy(snowWorkColor);
+        }
       }
+      snowColorIsBase = false;
+    } else if (!snowColorIsBase) {
+      for (let i = 0; i < snowfall.group.children.length; i++) {
+        const mat = (snowfall.group.children[i] as THREE.Points).material;
+        if (mat && 'color' in mat && mat.color instanceof THREE.Color) {
+          mat.color.copy(snowBaseColor);
+        }
+      }
+      snowColorIsBase = true;
     }
     const slipstream = flying ? Math.min(13, flightSpeed / 3.6) * 0.75 : 0;
     const windRad = (env.windDirDeg * Math.PI) / 180;
@@ -1482,44 +1515,51 @@ if (!stage) {
         hud.trialElevationEl.textContent = `${units.formatElevation(avatar.position.y + terrainDatum)} ${d.trialMasl} · ${inclination}% ${d.trialGrade}`;
         if (trial.complete) hud.trialPauseBtn.textContent = d.trialReplay;
       }
-      const ids = new Set(activeFlights.map(f => f.hex || f.callsign));
-      for (const [id, model] of aircraftModels) {
-        if (!ids.has(id)) {
-          const vis = skyFlightVisuals.get(id);
-          if (vis) {
-            vis.glbSlot.userData.disposed = true;
-            skyFlightVisuals.delete(id);
-          }
-          flightsRoot.remove(model);
+      activeFlightIds.clear();
+      for (let i = 0; i < activeFlights.length; i++) {
+        const f = activeFlights[i];
+        activeFlightIds.add(f.hex || f.callsign);
+      }
+      for (const [id, vis] of skyFlightVisuals) {
+        if (!activeFlightIds.has(id)) {
+          vis.root.visible = false;
+          delete vis.root.userData.flightRel;
+          skyFlightVisuals.delete(id);
           aircraftModels.delete(id);
+          skyFlightPool.push(vis);
         }
       }
-      for (const id of ids) {
+      for (const id of activeFlightIds) {
         if (aircraftModels.has(id)) continue;
-        const rootModel = new THREE.Group();
-        const classicModel = flightTemplate.clone();
-        const glbSlot = new THREE.Group();
-        glbSlot.visible = false;
-        rootModel.add(classicModel, glbSlot);
-        const vis: SkyFlightVisual = {
-          root: rootModel,
-          classic: classicModel,
-          glbSlot,
-          glbReady: false,
-        };
+        let vis = skyFlightPool.pop();
+        if (vis) {
+          vis.root.visible = true;
+          syncSkyFlightVisual(vis);
+        } else {
+          const rootModel = new THREE.Group();
+          const classicModel = flightTemplate.clone();
+          const glbSlot = new THREE.Group();
+          glbSlot.visible = false;
+          rootModel.add(classicModel, glbSlot);
+          const created: SkyFlightVisual = {
+            root: rootModel,
+            classic: classicModel,
+            glbSlot,
+            glbReady: false,
+          };
+          vis = created;
+          flightsRoot.add(rootModel);
+          mountVehicleGlb('flying_roadster', glbSlot, {
+            rotationY: Math.PI / 2,
+            scale: 1.0,
+            onMounted: () => {
+              created.glbReady = true;
+              syncSkyFlightVisual(created);
+            },
+          });
+        }
         skyFlightVisuals.set(id, vis);
-        aircraftModels.set(id, rootModel);
-        flightsRoot.add(rootModel);
-        mountVehicleGlb('flying_roadster', glbSlot, {
-          rotationY: Math.PI / 2,
-          scale: 1.0,
-          onMounted: () => {
-            vis.glbReady = true;
-            const showSkyGlb = useGlbVehicles;
-            vis.classic.visible = !showSkyGlb;
-            vis.glbSlot.visible = showSkyGlb;
-          },
-        });
+        aircraftModels.set(id, vis.root);
       }
       const d = i18n.t().drive;
       const ahead = matchedRoad && map.nextStreet(matchedRoad, position, direction);
@@ -1599,7 +1639,235 @@ if (!stage) {
 
     flightStars.update(activeFlights, frame, projectFlight);
     stage!.render();
+    if (import.meta.env.DEV && promoFrameCallback) {
+      promoFrameCallback();
+    }
     requestAnimationFrame(update);
+  }
+
+  let promoFrameCallback: (() => void) | null = null;
+  if (import.meta.env.DEV) {
+    let promoCaptureCanvas: HTMLCanvasElement | null = null;
+    let promoStyleEl: HTMLStyleElement | null = null;
+    const postBlob = async (url: string, blob: Blob): Promise<void> => {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': blob.type || 'application/octet-stream' },
+        body: blob,
+      });
+      if (!res.ok) {
+        throw new Error(`Upload failed: HTTP ${res.status}`);
+      }
+    };
+    (window as unknown as Record<string, unknown>).__PROMO__ = {
+      setCleanMode(enabled: boolean): void {
+        if (enabled && !promoStyleEl) {
+          promoStyleEl = document.createElement('style');
+          promoStyleEl.id = 'promo-clean-style';
+          promoStyleEl.textContent = `
+            body.promo-clean .drive-header,
+            body.promo-clean .drive-footer,
+            body.promo-clean .street-board,
+            body.promo-clean .drive-drawer,
+            body.promo-clean .drawer-backdrop,
+            body.promo-clean .launch-overlay,
+            body.promo-clean .magic-popover,
+            body.promo-clean .magic-backdrop,
+            body.promo-clean .festive-toast,
+            body.promo-clean .cinema-bar,
+            body.promo-clean .osm-credit,
+            body.promo-clean .creator-bar,
+            body.promo-clean .drive-timeline,
+            body.promo-clean .terrain-trial,
+            body.promo-clean .demo-pill,
+            body.promo-clean .demo-modal-backdrop,
+            body.promo-clean .flight-stars-layer,
+            body.promo-clean .frost-canvas {
+              display: none !important;
+            }
+            body.promo-clean .drive-world > :not(.scene-canvas):not(.drive-tunnel) {
+              display: none !important;
+            }
+          `;
+          document.head.appendChild(promoStyleEl);
+        }
+        document.body.classList.toggle('promo-clean', enabled);
+      },
+      startDefaultDemo(speedKmh = 36): void {
+        hud.dismissLaunchOverlay();
+        demoSpeedKmh = speedKmh;
+        setDemo(true);
+      },
+      seekDemo(pathIndex: number, offsetM = 0): void {
+        if (demo) {
+          demo.seekTo(pathIndex, offsetM);
+          resetTrackState();
+          follow();
+        }
+      },
+      setTrafficEnabled(enabled: boolean): void {
+        ambientTraffic.setEnabled(enabled);
+      },
+      setSpeed(kmh: number): void {
+        demoSpeedKmh = kmh;
+      },
+      setVehicle(v: VehicleKind): void {
+        selectVehicle(v);
+      },
+      setCamera(mode: CameraMode): void {
+        setCameraMode(mode);
+      },
+      setTheme(theme: 'classic' | 'nordic' | 'cyber2099'): void {
+        festivities.environment.setTheme(theme);
+      },
+      setSkyMood(mood: 'midnight' | 'twilight' | 'daylight' | 'auto'): void {
+        festivities.environment.setSkyMood(mood);
+      },
+      setFrost(enabled: boolean): void {
+        festivities.environment.setFrostEnabled(enabled);
+      },
+      setGoldenSleigh(golden: boolean, cyberReindeer: boolean): void {
+        (sleigh as { setStyle?: (o: { goldenSleigh: boolean; cyberReindeer: boolean }) => void }).setStyle?.({
+          goldenSleigh: golden,
+          cyberReindeer,
+        });
+      },
+      triggerGift(side = 0.35): void {
+        festivities.interact(side);
+      },
+      triggerSnowball(side = 0.65): void {
+        festivities.triggerSnowball(side);
+      },
+      triggerHoHoHo(): void {
+        festivities.triggerHoHoHo();
+      },
+      activatePower(id: 'giftRain' | 'superAurora' | 'grandFinale'): void {
+        festivities.activatePower(id);
+      },
+      triggerEvent(type: 'starlink' | 'starship' | 'starman' | 'supercharger' | 'cyberplow'): void {
+        festivities.triggerEvent(type);
+      },
+      startConvoy(): void {
+        festivities.startConvoy();
+      },
+      startSkyCinema(clipIndex = 0, mode: 'skyvault' | 'aurora' | 'oblique' | 'classic' = 'skyvault'): void {
+        festivities.setSkyCinemaSurface('sky');
+        festivities.setSkyCinemaMode(mode);
+        festivities.startSkyCinema(clipIndex, true);
+      },
+      stopSkyCinema(): void {
+        festivities.stopSkyCinema();
+      },
+      setTunnel(on: boolean): void {
+        telemetry.setForceTunnel(on);
+      },
+      isReady() {
+        return {
+          hasPosition,
+          glbVehicles: {
+            semi: semiGlbReady,
+            truck: truckGlbReady,
+            starman: starmanGlbReady,
+            cybercab: cybercabGlbReady,
+          },
+          skyCinemaActive: festivities.getSkyCinemaIntensity() > 0.25,
+          mapIdle: map.isBuildIdle(),
+        };
+      },
+      recordClip(uploadUrl: string, durationMs: number, fps = 60): Promise<{ bytes: number; mimeType: string }> {
+        return new Promise((resolve, reject) => {
+          if (!promoCaptureCanvas) {
+            promoCaptureCanvas = document.createElement('canvas');
+            promoCaptureCanvas.width = 1920;
+            promoCaptureCanvas.height = 1080;
+          }
+          const ctx = promoCaptureCanvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Failed to get 2D context for capture canvas'));
+            return;
+          }
+          const drawComposite = () => {
+            ctx.drawImage(renderer.domElement, 0, 0, 1920, 1080);
+            const tunnelEl = hud.worldEl.querySelector('canvas.drive-tunnel') as HTMLCanvasElement | null;
+            if (tunnelEl && !tunnelEl.hidden && tunnelEl.width > 0 && tunnelEl.height > 0) {
+              ctx.drawImage(tunnelEl, 0, 0, 1920, 1080);
+            }
+          };
+          drawComposite();
+          promoFrameCallback = drawComposite;
+
+          const stream = promoCaptureCanvas.captureStream(fps);
+          const mimeCandidates = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+          const mimeType = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) ?? '';
+          const recorder = mimeType
+            ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 18_000_000 })
+            : new MediaRecorder(stream, { videoBitsPerSecond: 18_000_000 });
+          const chunks: BlobPart[] = [];
+          recorder.ondataavailable = (ev) => {
+            if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+          };
+          recorder.onerror = (ev) => {
+            promoFrameCallback = null;
+            reject(new Error(`MediaRecorder error: ${String((ev as { error?: unknown }).error ?? ev)}`));
+          };
+          recorder.onstop = async () => {
+            promoFrameCallback = null;
+            stream.getTracks().forEach((t) => t.stop());
+            try {
+              const blob = new Blob(chunks, { type: recorder.mimeType || mimeType || 'video/webm' });
+              await postBlob(uploadUrl, blob);
+              resolve({ bytes: blob.size, mimeType: blob.type });
+            } catch (err) {
+              reject(err);
+            }
+          };
+          recorder.start(250);
+          window.setTimeout(() => {
+            if (recorder.state !== 'inactive') recorder.stop();
+          }, durationMs);
+        });
+      },
+      recordHolidayAudio(uploadUrl: string, durationMs: number): Promise<{ bytes: number; mimeType: string }> {
+        return new Promise((resolve, reject) => {
+          festivities.audio.setRouting('media');
+          festivities.audio.setVolume(0.88);
+          festivities.audio.setMixMode('full');
+          festivities.audio.unlock();
+          const stream = festivities.audio.getCaptureAudioStream();
+          if (!stream) {
+            reject(new Error('No capture audio stream available'));
+            return;
+          }
+          const mimeCandidates = ['audio/webm;codecs=opus', 'audio/webm'];
+          const mimeType = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) ?? '';
+          const recorder = mimeType
+            ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 192_000 })
+            : new MediaRecorder(stream, { audioBitsPerSecond: 192_000 });
+          const chunks: BlobPart[] = [];
+          recorder.ondataavailable = (ev) => {
+            if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+          };
+          recorder.onerror = (ev) => {
+            festivities.audio.setMixMode('muted');
+            reject(new Error(`Audio MediaRecorder error: ${String((ev as { error?: unknown }).error ?? ev)}`));
+          };
+          recorder.onstop = async () => {
+            festivities.audio.setMixMode('muted');
+            try {
+              const blob = new Blob(chunks, { type: recorder.mimeType || mimeType || 'audio/webm' });
+              await postBlob(uploadUrl, blob);
+              resolve({ bytes: blob.size, mimeType: blob.type });
+            } catch (err) {
+              reject(err);
+            }
+          };
+          recorder.start(250);
+          window.setTimeout(() => {
+            if (recorder.state !== 'inactive') recorder.stop();
+          }, durationMs);
+        });
+      },
+    };
   }
 
   new ResizeObserver(() => {

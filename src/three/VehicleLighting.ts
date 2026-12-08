@@ -241,8 +241,11 @@ export class VehicleLighting {
     this.headlightPoolMat.uniforms.uOpacity.value =
       (0.54 * nightFactor + lightShow * (0.28 + 0.2 * showWave)) * groundLiftAtten;
 
-    this.roadLight.visible = env.quality === 'ultra' && (env.daylightFactor < 0.72 || lightShow > 0.05);
-    this.roadLight.intensity = 6.5 * nightFactor + lightShow * (8.5 + 4.5 * Math.sin(time * 12));
+    const roadLightActive = env.quality === 'ultra' && (env.daylightFactor < 0.72 || lightShow > 0.05);
+    this.roadLight.visible = true;
+    this.roadLight.intensity = roadLightActive
+      ? 6.5 * nightFactor + lightShow * (8.5 + 4.5 * Math.sin(time * 12))
+      : 0;
     this.roadLight.position.set(Math.sin(-steerYaw) * 12, 2.2 + sleighLiftHeight * 0.4, -13.5);
 
     const brakeBoost = frame.isBraking ? 1 : frame.speedKmh < 2.2 ? 0.55 : 0;

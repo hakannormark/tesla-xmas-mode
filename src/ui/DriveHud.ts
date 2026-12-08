@@ -104,6 +104,7 @@ export class DriveHud {
   private readonly cinemaUnmuteBtn: HTMLButtonElement;
   private readonly soundQuickBtn: HTMLButtonElement;
   private readonly speedEl: HTMLElement;
+  private readonly speedUnitEl: HTMLElement;
   private readonly maxspeedEl: HTMLElement;
   private readonly fsdBadgeEl: HTMLElement;
   private readonly northEl: HTMLElement;
@@ -113,6 +114,25 @@ export class DriveHud {
   private readonly statusEl: HTMLOutputElement;
   private readonly liveLaunchEl: HTMLElement;
   private readonly hohoBannerEl: HTMLElement;
+  private readonly gigaCinemaDrawerBtn: HTMLElement | null;
+  private readonly cinemaSurfaceBtns: HTMLButtonElement[];
+  private readonly cinemaModeBtns: HTMLButtonElement[];
+  private readonly powerCards = new Map<
+    MagicPowerId,
+    { card: HTMLButtonElement; badge: HTMLElement; prog: HTMLElement | null; lastWidth: string }
+  >();
+  private readonly unlockCards = new Map<MagicUnlockId, { card: HTMLButtonElement; badge: HTMLElement }>();
+  private readonly activePowerById = new Map<MagicPowerId, { id: MagicPowerId; icon: string; remainingSec: number; durationSec: number }>();
+  private readonly metaParts: string[] = [];
+  private readonly scoreParts: string[] = [];
+  private lastSpeedText = '';
+  private lastMaxspeedVal = -1;
+  private lastMaxspeedExceeded = false;
+  private lastFsdActive = false;
+  private lastNorthDistText = '';
+  private lastViewHeading = NaN;
+  private lastGiftPillText = '';
+  private lastCinemaStateKey = '';
 
   readonly trialPanelEl: HTMLElement;
   readonly trialPauseBtn: HTMLButtonElement;
@@ -512,6 +532,7 @@ export class DriveHud {
     this.cinemaUnmuteBtn = q('[data-cinema-unmute]');
     this.soundQuickBtn = q('[data-sound-quick]');
     this.speedEl = q('[data-speed]');
+    this.speedUnitEl = q('.speed-unit');
     this.maxspeedEl = q('[data-maxspeed]');
     this.fsdBadgeEl = q('[data-fsd-badge]');
     this.northEl = q('[data-north]');
@@ -521,6 +542,24 @@ export class DriveHud {
     this.statusEl = q('[data-festive-status]');
     this.liveLaunchEl = q('[data-live-launch]');
     this.hohoBannerEl = q('[data-hoho-banner]');
+    this.gigaCinemaDrawerBtn = this.root.querySelector<HTMLElement>('[data-giga-cinema-drawer]');
+    this.cinemaSurfaceBtns = Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-cinema-surface]'));
+    this.cinemaModeBtns = Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-cinema-mode]'));
+    for (const spec of MAGIC_POWERS) {
+      const card = this.root.querySelector<HTMLButtonElement>(`[data-magic-power="${spec.id}"]`);
+      const badge = this.root.querySelector<HTMLElement>(`[data-power-badge="${spec.id}"]`);
+      const prog = this.root.querySelector<HTMLElement>(`[data-power-progress="${spec.id}"]`);
+      if (card && badge) {
+        this.powerCards.set(spec.id, { card, badge, prog, lastWidth: '' });
+      }
+    }
+    for (const spec of MAGIC_UNLOCKS) {
+      const card = this.root.querySelector<HTMLButtonElement>(`[data-magic-unlock="${spec.id}"]`);
+      const badge = this.root.querySelector<HTMLElement>(`[data-unlock-badge="${spec.id}"]`);
+      if (card && badge) {
+        this.unlockCards.set(spec.id, { card, badge });
+      }
+    }
     this.trialPanelEl = q('[data-trial-panel]');
     this.trialPauseBtn = q('[data-trial-pause]');
     this.trialElevationEl = q('[data-trial-elevation]');
@@ -1264,7 +1303,10 @@ export class DriveHud {
     const d = i18n.t().drive;
     const state = this.festivities.getMagicState();
     const activePowers = this.festivities.getActivePowers();
-    const activeById = new Map(activePowers.map(p => [p.id, p]));
+    this.activePowerById.clear();
+    for (let i = 0; i < activePowers.length; i++) {
+      this.activePowerById.set(activePowers[i].id, activePowers[i]);
+    }
 
     const dockLabel = `${d.dockMagicPrefix} · ${state.points}`;
     if (this.magicToggleBtn.textContent !== dockLabel) {
@@ -1272,11 +1314,16 @@ export class DriveHud {
     }
     this.magicToggleBtn.classList.toggle('can-afford', this.festivities.canAffordAnyMagic());
 
-    this.magicActiveStripEl.hidden = activePowers.length === 0 || this.magicOpen;
-    if (!this.magicActiveStripEl.hidden) {
-      const html = activePowers
-        .map(p => `<span class="magic-active-pill">${p.icon} ${Math.ceil(p.remainingSec)}s</span>`)
-        .join('');
+    const stripHidden = activePowers.length === 0 || this.magicOpen;
+    if (this.magicActiveStripEl.hidden !== stripHidden) {
+      this.magicActiveStripEl.hidden = stripHidden;
+    }
+    if (!stripHidden) {
+      let html = '';
+      for (let i = 0; i < activePowers.length; i++) {
+        const p = activePowers[i];
+        html += `<span class="magic-active-pill">${p.icon} ${Math.ceil(p.remainingSec)}s</span>`;
+      }
       if (this.magicActiveStripEl.innerHTML !== html) {
         this.magicActiveStripEl.innerHTML = html;
       }
@@ -1286,8 +1333,11 @@ export class DriveHud {
     if (this.magicPopoverPointsEl.textContent !== ptsText) {
       this.magicPopoverPointsEl.textContent = ptsText;
     }
-    this.magicPopoverComboEl.hidden = state.combo < 2;
-    if (state.combo >= 2) {
+    const comboHidden = state.combo < 2;
+    if (this.magicPopoverComboEl.hidden !== comboHidden) {
+      this.magicPopoverComboEl.hidden = comboHidden;
+    }
+    if (!comboHidden) {
       const comboText = `x${state.combo} COMBO`;
       if (this.magicPopoverComboEl.textContent !== comboText) {
         this.magicPopoverComboEl.textContent = comboText;
@@ -1296,12 +1346,12 @@ export class DriveHud {
 
     if (!this.magicOpen) return;
 
-    for (const spec of MAGIC_POWERS) {
-      const card = this.root.querySelector<HTMLButtonElement>(`[data-magic-power="${spec.id}"]`);
-      const badge = this.root.querySelector<HTMLElement>(`[data-power-badge="${spec.id}"]`);
-      const prog = this.root.querySelector<HTMLElement>(`[data-power-progress="${spec.id}"]`);
-      if (!card || !badge) continue;
-      const running = activeById.get(spec.id);
+    for (let i = 0; i < MAGIC_POWERS.length; i++) {
+      const spec = MAGIC_POWERS[i];
+      const refs = this.powerCards.get(spec.id);
+      if (!refs) continue;
+      const { card, badge, prog } = refs;
+      const running = this.activePowerById.get(spec.id);
       const affordable = state.points >= spec.cost;
       card.classList.toggle('is-running', Boolean(running));
       card.classList.toggle('is-affordable', !running && affordable);
@@ -1310,14 +1360,19 @@ export class DriveHud {
       if (badge.textContent !== badgeText) badge.textContent = badgeText;
       if (prog) {
         const pct = running ? Math.max(0, Math.min(100, (running.remainingSec / running.durationSec) * 100)) : 0;
-        prog.style.width = `${pct.toFixed(1)}%`;
+        const widthStr = `${pct.toFixed(1)}%`;
+        if (refs.lastWidth !== widthStr) {
+          refs.lastWidth = widthStr;
+          prog.style.width = widthStr;
+        }
       }
     }
 
-    for (const spec of MAGIC_UNLOCKS) {
-      const card = this.root.querySelector<HTMLButtonElement>(`[data-magic-unlock="${spec.id}"]`);
-      const badge = this.root.querySelector<HTMLElement>(`[data-unlock-badge="${spec.id}"]`);
-      if (!card || !badge) continue;
+    for (let i = 0; i < MAGIC_UNLOCKS.length; i++) {
+      const spec = MAGIC_UNLOCKS[i];
+      const refs = this.unlockCards.get(spec.id);
+      if (!refs) continue;
+      const { card, badge } = refs;
       const unlocked = state.unlocked[spec.id];
       const affordable = state.points >= spec.cost;
       const status = this.festivities.getUnlockStatusLabel(spec.id);
@@ -1452,11 +1507,17 @@ export class DriveHud {
     const info = cinema.getActiveClip();
     const mode = this.festivities.getSkyCinemaMode();
     const surface = this.festivities.getSkyCinemaSurface();
-    this.cinemaBtn.setAttribute('aria-pressed', String(active));
+    const muted = cinema.isMuted();
     const showBar = active && Boolean(info);
     if (!showBar && this.wasCinemaBarActive) {
       this.cinemaOptionsOpen = false;
     }
+    const clipKey = info ? `${info.index}:${info.total}:${info.clip.title}` : '';
+    const stateKey = `${isEn ? 1 : 0}|${active ? 1 : 0}|${mode}|${surface}|${muted ? 1 : 0}|${this.cinemaOptionsOpen ? 1 : 0}|${clipKey}`;
+    if (stateKey === this.lastCinemaStateKey) return;
+    this.lastCinemaStateKey = stateKey;
+
+    this.cinemaBtn.setAttribute('aria-pressed', String(active));
     this.wasCinemaBarActive = showBar;
     this.cinemaBarEl.hidden = !showBar;
     this.cinemaBarEl.dataset.expanded = String(this.cinemaOptionsOpen);
@@ -1467,17 +1528,19 @@ export class DriveHud {
       this.cinemaExpandBtn.innerHTML = desiredChevron;
     }
     this.cinemaModeRowEl.hidden = surface === 'giga';
-    this.root.querySelector('[data-giga-cinema-drawer]')?.setAttribute('aria-pressed', String(active && surface !== 'sky'));
-    this.root.querySelectorAll<HTMLButtonElement>('[data-cinema-surface]').forEach(btn => {
+    this.gigaCinemaDrawerBtn?.setAttribute('aria-pressed', String(active && surface !== 'sky'));
+    for (let i = 0; i < this.cinemaSurfaceBtns.length; i++) {
+      const btn = this.cinemaSurfaceBtns[i];
       const isCur = btn.dataset.cinemaSurface === surface;
       btn.classList.toggle('active', isCur);
       btn.setAttribute('aria-pressed', String(isCur));
-    });
-    this.root.querySelectorAll<HTMLButtonElement>('[data-cinema-mode]').forEach(btn => {
+    }
+    for (let i = 0; i < this.cinemaModeBtns.length; i++) {
+      const btn = this.cinemaModeBtns[i];
       const isCur = btn.dataset.cinemaMode === mode;
       btn.classList.toggle('active', isCur);
       btn.setAttribute('aria-pressed', String(isCur));
-    });
+    }
     if (active && info) {
       const titleText = `🎬 ${isEn ? info.clip.title : (info.clip.titleSv ?? info.clip.title)}`;
       if (this.cinemaTitleEl.textContent !== titleText) {
@@ -1487,7 +1550,7 @@ export class DriveHud {
       if (this.cinemaCountEl.textContent !== countText) {
         this.cinemaCountEl.textContent = countText;
       }
-      this.cinemaUnmuteBtn.hidden = !cinema.isMuted();
+      this.cinemaUnmuteBtn.hidden = !muted;
     }
   }
 
@@ -1519,7 +1582,8 @@ export class DriveHud {
     } = opts;
 
     const locale = i18n.getLocale();
-    const metaParts: string[] = [];
+    const metaParts = this.metaParts;
+    metaParts.length = 0;
     if (placeName) metaParts.push(placeName);
     if (hasWorld) metaParts.push(units.formatTemp(env.temperatureC));
     if (elevationM !== undefined && Number.isFinite(elevationM)) {
@@ -1532,44 +1596,81 @@ export class DriveHud {
     if (this.placeEl.textContent !== metaText) this.placeEl.textContent = metaText;
 
     if (this.streetEl.textContent !== streetLabel) this.streetEl.textContent = streetLabel;
-    this.junctionEl.hidden = !aheadJunction;
+    const juncHidden = !aheadJunction;
+    if (this.junctionEl.hidden !== juncHidden) this.junctionEl.hidden = juncHidden;
     if (aheadJunction) {
       const glyph = aheadJunction.turn === 'left' ? '← ' : aheadJunction.turn === 'right' ? '→ ' : '↑ ';
-      this.junctionEl.textContent = `${glyph}${aheadJunction.name} · ${units.formatShortDistance(aheadJunction.meters)}`;
+      const juncText = `${glyph}${aheadJunction.name} · ${units.formatShortDistance(aheadJunction.meters)}`;
+      if (this.junctionEl.textContent !== juncText) this.junctionEl.textContent = juncText;
     }
-    this.gpsBtn.hidden = frame.gpsStatus !== 'error';
-    this.quickDemoBtn.hidden =
+    const gpsHidden = frame.gpsStatus !== 'error';
+    if (this.gpsBtn.hidden !== gpsHidden) this.gpsBtn.hidden = gpsHidden;
+    const quickDemoHidden =
       frame.gpsStatus === 'active' || !this.demoPanelEl.hidden || !this.trialPanelEl.hidden;
+    if (this.quickDemoBtn.hidden !== quickDemoHidden) this.quickDemoBtn.hidden = quickDemoHidden;
 
     const dispSpeed = units.speedValue(frame.speedKmh);
     const speedUnitStr = units.speedUnit();
-    const speedUnitEl = this.root.querySelector<HTMLElement>('.speed-unit');
-    if (speedUnitEl && speedUnitEl.textContent !== speedUnitStr) speedUnitEl.textContent = speedUnitStr;
-    this.speedEl.textContent = String(dispSpeed);
-    this.maxspeedEl.hidden = !maxspeedKmh;
-    if (maxspeedKmh) {
-      this.maxspeedEl.textContent = String(units.speedLimitValue(maxspeedKmh));
-      this.maxspeedEl.classList.toggle('is-exceeded', Math.round(frame.speedKmh) > maxspeedKmh + 5);
+    if (this.speedUnitEl.textContent !== speedUnitStr) this.speedUnitEl.textContent = speedUnitStr;
+    const speedStr = String(dispSpeed);
+    if (this.lastSpeedText !== speedStr) {
+      this.lastSpeedText = speedStr;
+      this.speedEl.textContent = speedStr;
     }
-    this.fsdBadgeEl.classList.toggle('is-active', hasWorld && fsdActive !== false);
+    const maxHidden = !maxspeedKmh;
+    if (this.maxspeedEl.hidden !== maxHidden) this.maxspeedEl.hidden = maxHidden;
+    if (maxspeedKmh) {
+      const limitVal = units.speedLimitValue(maxspeedKmh);
+      if (this.lastMaxspeedVal !== limitVal) {
+        this.lastMaxspeedVal = limitVal;
+        this.maxspeedEl.textContent = String(limitVal);
+      }
+      const exceeded = Math.round(frame.speedKmh) > maxspeedKmh + 5;
+      if (this.lastMaxspeedExceeded !== exceeded) {
+        this.lastMaxspeedExceeded = exceeded;
+        this.maxspeedEl.classList.toggle('is-exceeded', exceeded);
+      }
+    }
+    const fsdIsActive = hasWorld && fsdActive !== false;
+    if (this.lastFsdActive !== fsdIsActive) {
+      this.lastFsdActive = fsdIsActive;
+      this.fsdBadgeEl.classList.toggle('is-active', fsdIsActive);
+    }
 
-    this.northEl.hidden = !hasWorld;
-    this.northDistEl.textContent = units.formatLongDistance(frame.northPoleDistanceKm, locale);
-    this.northArrowEl.style.transform = `rotate(${-viewHeading}rad)`;
+    const northHidden = !hasWorld;
+    if (this.northEl.hidden !== northHidden) this.northEl.hidden = northHidden;
+    if (hasWorld) {
+      const distStr = units.formatLongDistance(frame.northPoleDistanceKm, locale);
+      if (this.lastNorthDistText !== distStr) {
+        this.lastNorthDistText = distStr;
+        this.northDistEl.textContent = distStr;
+      }
+      if (!(Math.abs(viewHeading - this.lastViewHeading) < 0.001)) {
+        this.lastViewHeading = viewHeading;
+        this.northArrowEl.style.transform = `rotate(${-viewHeading}rad)`;
+      }
+    }
 
     const summary = this.festivities.getScoreSummary();
-    this.hohoBannerEl.hidden = !summary.hoHoBanner;
-    const scoreParts: string[] = [];
+    const hohoHidden = !summary.hoHoBanner;
+    if (this.hohoBannerEl.hidden !== hohoHidden) this.hohoBannerEl.hidden = hohoHidden;
+    const scoreParts = this.scoreParts;
+    scoreParts.length = 0;
     if (summary.gifts > 0) scoreParts.push(`🎁 ${summary.gifts}`);
     if (summary.stars > 0) scoreParts.push(`⭐ ${summary.stars}`);
     if (summary.reindeer > 0) scoreParts.push(`🦌 ${summary.reindeer}`);
     if (summary.elves > 0) scoreParts.push(`🧝 ${summary.elves}`);
     if (summary.snowballs > 0) scoreParts.push(`❄ ${summary.snowballs}`);
-    this.giftPillEl.hidden = scoreParts.length === 0;
-    if (scoreParts.length > 0) {
-      this.giftPillEl.textContent = summary.combo >= 2
+    const giftHidden = scoreParts.length === 0;
+    if (this.giftPillEl.hidden !== giftHidden) this.giftPillEl.hidden = giftHidden;
+    if (!giftHidden) {
+      const giftText = summary.combo >= 2
         ? `${scoreParts.join(' · ')} · ${summary.combo}×`
         : scoreParts.join(' · ');
+      if (this.lastGiftPillText !== giftText) {
+        this.lastGiftPillText = giftText;
+        this.giftPillEl.textContent = giftText;
+      }
     }
 
     this.syncMagicUi();
@@ -1579,7 +1680,8 @@ export class DriveHud {
     if (this.statusEl.textContent !== status) this.statusEl.textContent = status;
 
     const launch = this.festivities.getLaunchText();
-    this.liveLaunchEl.hidden = !launch;
+    const launchHidden = !launch;
+    if (this.liveLaunchEl.hidden !== launchHidden) this.liveLaunchEl.hidden = launchHidden;
     if (launch && this.liveLaunchEl.textContent !== launch) this.liveLaunchEl.textContent = launch;
   }
 }

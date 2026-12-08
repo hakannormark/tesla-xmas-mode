@@ -830,7 +830,9 @@ export class SkyCinema {
       requestVideoFrameCallback: (cb: () => void) => number;
     }).requestVideoFrameCallback(() => {
       this.rvfcActive = false;
-      this.blitVideoFrame(true);
+      if (!this.hasVideoFrame || this.video.currentTime !== this.lastDrawnVideoTime) {
+        this.blitVideoFrame(true);
+      }
       if (!this.video.paused && !this.video.ended && this.isActive()) {
         this.armVideoFrameCallback();
       }
@@ -867,7 +869,7 @@ export class SkyCinema {
     this.lastDrawnVideoTime = curTime;
     this.lastFrameDrawMs = now;
     this.hasVideoFrame = true;
-    if (!this.hasNonBlackFrame && this.checkCanvasHasVideoPixels()) {
+    if (!this.hasNonBlackFrame && curTime >= 0.4 && this.checkCanvasHasVideoPixels()) {
       this.hasNonBlackFrame = true;
       this.hasEverDecodedVideo = true;
       if (this.decoderKicked) {
@@ -1133,8 +1135,12 @@ export class SkyCinema {
     const smoothReveal = THREE.MathUtils.smoothstep(this.reveal, 0, 1);
 
     if (this.directVideoTex && this.hasDecodedVideoFrame() && !this.video.paused && !this.video.ended) {
-      this.directVideoTex.needsUpdate = true;
-    } else if (this.hasDecodedVideoFrame() && (!this.video.paused || !this.hasVideoFrame)) {
+      const vtTime = this.video.currentTime;
+      if (vtTime !== this.lastDrawnVideoTime) {
+        this.lastDrawnVideoTime = vtTime;
+        this.directVideoTex.needsUpdate = true;
+      }
+    } else if (this.hasDecodedVideoFrame() && (!this.video.paused || !this.hasVideoFrame) && (!this.rvfcActive || !this.hasVideoFrame)) {
       this.blitVideoFrame(false);
     }
 
@@ -1147,8 +1153,10 @@ export class SkyCinema {
       !this.decoderKicked
     ) {
       this.decoderKicked = true;
-      trackEvent('cinema_video_kick', { mode: this.mode });
-      void this.recoverFirstFrameWithFreshElement(this.playToken);
+      if (!this.hasDecodedVideoFrame()) {
+        trackEvent('cinema_video_kick', { mode: this.mode });
+        void this.recoverFirstFrameWithFreshElement(this.playToken);
+      }
     } else if (
       this.isActive() &&
       !this.video.paused &&
@@ -1164,6 +1172,8 @@ export class SkyCinema {
       vt.minFilter = THREE.LinearFilter;
       vt.magFilter = THREE.LinearFilter;
       vt.generateMipmaps = false;
+      vt.needsUpdate = true;
+      this.lastDrawnVideoTime = this.video.currentTime;
       this.directVideoTex = vt;
       this.screenMat.uniforms.uVideo.value = vt;
       this.hasVideoFrame = true;

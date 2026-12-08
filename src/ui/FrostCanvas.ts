@@ -10,6 +10,10 @@ export class FrostCanvasOverlay {
   private scale = 0.5;
   private seeded = false;
   private lastEnabled = false;
+  private lastOpacityStr = '';
+  private dirtyRegrow = false;
+  private regrowAccum = 0;
+  private regrowElapsed = 0;
 
   constructor() {
     this.canvas = document.createElement('canvas');
@@ -37,6 +41,9 @@ export class FrostCanvasOverlay {
     this.ctx.clearRect(0, 0, nw, nh);
     this.ctx.drawImage(this.baseCanvas, 0, 0);
     this.seeded = true;
+    this.dirtyRegrow = false;
+    this.regrowAccum = 0;
+    this.regrowElapsed = 0;
   }
 
   private buildBaseFrostPattern(): void {
@@ -112,6 +119,9 @@ export class FrostCanvasOverlay {
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+    this.dirtyRegrow = true;
+    this.regrowAccum = 0;
+    this.regrowElapsed = 0;
 
     // Only report an audible scrape when wiping near frosted rim zones
     const nx = clientX / Math.max(1, this.w / this.scale);
@@ -121,15 +131,29 @@ export class FrostCanvasOverlay {
 
   update(dt: number, env: EnvironmentState): void {
     this.lastEnabled = env.frostEnabled && env.frostAmount > 0.02;
-    this.canvas.style.opacity = this.lastEnabled ? String(Math.min(0.92, env.frostAmount * 0.92)) : '0';
-    if (!this.lastEnabled || !this.seeded) return;
+    const opacityStr = this.lastEnabled ? String(Math.min(0.92, env.frostAmount * 0.92)) : '0';
+    if (opacityStr !== this.lastOpacityStr) {
+      this.lastOpacityStr = opacityStr;
+      this.canvas.style.opacity = opacityStr;
+    }
+    if (!this.lastEnabled || !this.seeded || !this.dirtyRegrow) return;
 
     // Slowly regrow frosted rim crystals over time (faster in snowy storms)
-    const regrowAlpha = Math.min(0.08, dt * (env.isSnowingReal ? 0.075 : 0.038));
+    const rate = env.isSnowingReal ? 0.075 : 0.038;
+    this.regrowElapsed += dt * rate;
+    this.regrowAccum += dt * rate;
+    if (this.regrowAccum < 0.012 && this.regrowElapsed < 6.0) return;
+
+    const regrowAlpha = Math.min(0.08, this.regrowAccum);
+    this.regrowAccum = 0;
     this.ctx.save();
     this.ctx.globalCompositeOperation = 'source-over';
     this.ctx.globalAlpha = regrowAlpha;
     this.ctx.drawImage(this.baseCanvas, 0, 0);
     this.ctx.restore();
+
+    if (this.regrowElapsed >= 6.0) {
+      this.dirtyRegrow = false;
+    }
   }
 }

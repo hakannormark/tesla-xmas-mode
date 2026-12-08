@@ -1489,7 +1489,9 @@ export function createBokehSnowField(count: number, bounds: BokehSnowBounds): Bo
       seeds[i] = Math.random() * Math.PI * 2;
     }
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const posAttr = new THREE.BufferAttribute(pos, 3);
+    posAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('position', posAttr);
     const mat = new THREE.PointsMaterial({
       map: getSnowflakeTexture(),
       color: '#f2f8ff',

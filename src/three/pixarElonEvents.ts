@@ -41,6 +41,7 @@ export class PixarElonRig {
   private lastEventType: string | null = null;
   private superchargerZ = -126;
   private cyberplowZ = -135;
+  private prewarmStep = 0;
 
   constructor() {
     // 1. Accurate Cherry-Red Tesla Roadster + SpaceX Starman + Santa Hat
@@ -48,18 +49,25 @@ export class PixarElonRig {
     this.starmanGroup.visible = false;
     this.group.add(this.starmanGroup);
 
-    // 2. Starlink 18-satellite blooming fairy light train
+    // 2. Starlink 18-satellite blooming fairy light train (2 shared materials)
     this.starlinkGroup = new THREE.Group();
+    const glowTex = getSoftGlowTexture();
+    const starlinkGoldMat = new THREE.SpriteMaterial({
+      map: glowTex,
+      color: '#ffe082',
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    const starlinkIceMat = new THREE.SpriteMaterial({
+      map: glowTex,
+      color: '#d2f0ff',
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
     for (let i = 0; i < 18; i++) {
-      const sat = new THREE.Sprite(
-        new THREE.SpriteMaterial({
-          map: getSoftGlowTexture(),
-          color: i % 3 === 0 ? '#ffe082' : '#d2f0ff',
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          fog: false,
-        })
-      );
+      const sat = new THREE.Sprite(i % 3 === 0 ? starlinkGoldMat : starlinkIceMat);
       sat.scale.set(2.4, 2.4, 1);
       sat.position.set(-i * 3.8, Math.sin(i * 0.4) * 1.1, 0);
       this.starlinkGroup.add(sat);
@@ -105,6 +113,17 @@ export class PixarElonRig {
       if (type === 'supercharger') this.superchargerZ = anchors.superchargerStartZ ?? -126;
       if (type === 'cyberplow') this.cyberplowZ = -135;
       this.lastEventType = type;
+    }
+
+    if (this.prewarmStep > 0 && this.prewarmStep < 6) {
+      this.starmanGroup.scale.setScalar(1);
+      this.starlinkGroup.scale.setScalar(1);
+      this.starshipGroup.scale.setScalar(1);
+      this.superchargerPlaza.group.scale.setScalar(1);
+      this.cybertruck.group.scale.setScalar(1);
+      if (type) {
+        this.prewarmStep = 6;
+      }
     }
 
     // 1. Starman crossing the full moon
@@ -186,6 +205,35 @@ export class PixarElonRig {
         this.cybertruck.group.rotation.y = anchors.cybertruckYaw ?? 0;
       }
       this.cybertruck.update(this.wheelPhase, time);
+    }
+
+    // Staggered shader/texture pre-warming while no event is active (0.00001 scale = 0px)
+    if (!type && this.prewarmStep < 5) {
+      const step = this.prewarmStep++;
+      if (step === 0) {
+        this.starmanGroup.visible = true;
+        this.starmanGroup.position.set(0, -10, -24);
+        this.starmanGroup.scale.setScalar(0.00001);
+      } else if (step === 1) {
+        this.starlinkGroup.visible = true;
+        this.starlinkGroup.position.set(0, -10, -24);
+        this.starlinkGroup.scale.setScalar(0.00001);
+      } else if (step === 2) {
+        this.starshipGroup.visible = true;
+        this.starshipGroup.position.set(0, -10, -24);
+        this.starshipGroup.scale.setScalar(0.00001);
+        this.starshipStar.material.opacity = 0;
+      } else if (step === 3 && anchors.mappedSupercharger === undefined) {
+        this.superchargerPlaza.group.visible = true;
+        this.superchargerPlaza.group.position.set(0, -10, -24);
+        this.superchargerPlaza.group.scale.setScalar(0.00001);
+      } else if (step === 4) {
+        this.cybertruck.group.visible = true;
+        this.cybertruck.group.position.set(0, -10, -24);
+        this.cybertruck.group.scale.setScalar(0.00001);
+      }
+    } else if (this.prewarmStep === 5) {
+      this.prewarmStep = 6;
     }
   }
 }
