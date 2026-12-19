@@ -76,8 +76,10 @@ export function pose(x: number, y: number, z: number, yaw: number, sx: number, s
 export async function landscape(scene: T.Scene, lights: Lights) {
   const atlas = await new T.TextureLoader().loadAsync(treeUrl);
   atlas.colorSpace = T.SRGBColorSpace;
+  const cables: T.Matrix4[] = [];
   const trees: T.Matrix4[][] = [[], []];
-  const iron: T.Matrix4[] = [],
+  const posts: T.Matrix4[] = [],
+    iron: T.Matrix4[] = [],
     lantern: T.Matrix4[] = [],
     drifts: T.Matrix4[] = [];
   function spruce(x: number, z: number, h: number, lit: boolean) {
@@ -112,19 +114,41 @@ export async function landscape(scene: T.Scene, lights: Lights) {
         spruce(side * (20 + random() * 8), z + random() * 15, 8 + random() * 11, false);
       const x = side * 5.96,
         lampZ = z + 6.8;
-      iron.push(
-        pose(x, 2.1, lampZ, 0, 0.115, 4.12, 0.115),
-        pose(x, 0.44, lampZ, 0, 0.31, 0.8, 0.31),
-        pose(x, 3.96, lampZ, 0, 0.47, 0.12, 0.47),
-        pose(x, 4.65, lampZ, 0, 0.66, 0.13, 0.66),
-        pose(x, 4.75, lampZ, 0, 0.38, 0.16, 0.38),
-        pose(x, 4.9, lampZ, 0, 0.12, 0.24, 0.12),
-      );
-      lantern.push(pose(x, 4.31, lampZ, 0, 0.38, 0.58, 0.38));
-      for (const dx of [-0.2, 0.2])
-        for (const dz of [-0.2, 0.2]) iron.push(pose(x + dx, 4.3, lampZ + dz, 0, 0.04, 0.62, 0.04));
+      posts.push(pose(x, 0, lampZ, 0, 1));
+      lantern.push(pose(x, 4.29, lampZ, 0, 1));
+      for (let i = 0; i < 6; i++) {
+        const angle = (i * Math.PI) / 3 + Math.PI / 6;
+        const rail = new T.Matrix4();
+        const tilt = new T.Matrix4().makeRotationX(0.156);
+        rail
+          .makeRotationY(angle)
+          .multiply(tilt)
+          .scale(new T.Vector3(0.025, 0.59, 0.025))
+          .setPosition(x + 0.211 * Math.sin(angle), 4.29, lampZ + 0.211 * Math.cos(angle));
+        iron.push(rail);
+      }
       lights.add(x, 4.32, lampZ, 5.7);
       drifts.push(pose(x, 0.09, lampZ, 0, 0.48, 0.28, 0.66));
+      if (z + 15 < 150 && (z + 183) % 60 !== 30) {
+        // A shallow catenary between the collars of adjacent lamps.
+        const height = (t: number) => 3.85 + 0.9 * (Math.cosh(2 * t - 1) - Math.cosh(1));
+        for (let i = 0; i < 36; i++) {
+          const a = height(i / 36),
+            b = height((i + 1) / 36);
+          const length = 15 / 36;
+          const cable = new T.Matrix4().makeRotationX(-Math.atan2(b - a, length));
+          cable.scale(new T.Vector3(0.018, 0.018, Math.hypot(length, b - a) + 0.006));
+          cable.setPosition(x, (a + b) * 0.5, lampZ + (i + 0.5) * length);
+          cables.push(cable);
+          lights.add(
+            x,
+            (a + b) * 0.5 - 0.04,
+            lampZ + (i + 0.5) * length,
+            i % 3 === 0 ? 0.45 : 0.31,
+            i % 8 === 0 ? 0xff4924 : 0xffb961,
+          );
+        }
+      }
       pool(x, lampZ, 5.4, 6.3, false, 0.87);
       pool(x, lampZ, 1.7, 1.9, true);
       for (let k = 0; k < 25; k++)
@@ -147,8 +171,42 @@ export async function landscape(scene: T.Scene, lights: Lights) {
   scene.add(
     instances(new T.SphereGeometry(1, 10, 6), new T.MeshStandardMaterial({ color: 0x9db3d1 }), drifts),
   );
+  // The cast iron base, stem, collar and pitched cap share one turned profile.
+  const profile = [
+    [0.24, 0.06],
+    [0.24, 0.29],
+    [0.18, 0.34],
+    [0.14, 0.42],
+    [0.115, 0.88],
+    [0.15, 0.93],
+    [0.14, 0.99],
+    [0.078, 1.08],
+    [0.055, 3.54],
+    [0.088, 3.58],
+    [0.084, 3.67],
+    [0.054, 3.71],
+    [0.08, 3.83],
+    [0.205, 3.95],
+    [0.21, 4.01],
+    [0, 4.01],
+    [0, 4.57],
+    [0.315, 4.57],
+    [0.32, 4.62],
+    [0.26, 4.65],
+    [0.105, 4.81],
+    [0.056, 4.85],
+    [0.08, 4.91],
+    [0, 5.04],
+  ].map(([radius, height]) => new T.Vector2(radius, height));
+  const metal = new T.MeshStandardMaterial({ color: 0x39404a, metalness: 0.46, roughness: 0.36 });
   scene.add(
-    instances(new T.BoxGeometry(), new T.MeshStandardMaterial({ color: 0x172435, metalness: 0.45 }), iron),
-    instances(new T.BoxGeometry(), new T.MeshBasicMaterial({ color: 0xffdfa0, toneMapped: false }), lantern),
+    instances(new T.BoxGeometry(), metal, cables),
+    instances(new T.LatheGeometry(profile, 12), metal, posts),
+    instances(new T.BoxGeometry(), metal, iron),
+    instances(
+      new T.CylinderGeometry(0.255, 0.165, 0.57, 6).rotateY(Math.PI / 6),
+      new T.MeshBasicMaterial({ color: 0xffdd94, toneMapped: false }),
+      lantern,
+    ),
   );
 }

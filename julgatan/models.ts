@@ -1,21 +1,134 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { instances, Lights, pose, random } from './village';
-import { pool } from './snow';
+import { Lights, instances, pose } from './village';
+import { convoy } from './snow';
+
+// Axles are measured in metres from the tractor origin of the caravan GLB.
+const axles = [2.14, -1.57, -2.87, -10.31, -11.57];
+function animateWheels(geo: T.BufferGeometry, mat: T.MeshStandardMaterial) {
+  const pos = geo.attributes.position;
+  const pivots = new Float32Array(pos.count * 2);
+  const tire = mat.name.includes('Däckgummi');
+  for (let i = 0; i < pos.count; i++) {
+    const x = Math.abs(pos.getX(i)),
+      y = pos.getY(i),
+      z = pos.getZ(i);
+    const axle = axles.find((center) => Math.abs(center - z) < 0.55);
+    if (axle === undefined) continue;
+    const radius = axle < -5 ? 0.485 : 0.51;
+    if (!tire && (x < 1.21 || Math.hypot(y - radius, z - axle) > 0.405)) continue;
+    pivots[i * 2] = radius;
+    pivots[i * 2 + 1] = axle;
+  }
+  geo.setAttribute('axle', new T.BufferAttribute(pivots, 2));
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.convoy = convoy;
+    shader.vertexShader =
+      'attribute vec2 axle; uniform float convoy;\n' +
+      shader.vertexShader
+        .replace(
+          '#include <beginnormal_vertex>',
+          `
+        #include <beginnormal_vertex>
+        float angle=axle.x>0. ? convoy/axle.x : 0.;
+        mat2 spin=mat2(cos(angle),sin(angle),-sin(angle),cos(angle));
+        objectNormal.yz=spin*objectNormal.yz;
+      `,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `
+        #include <begin_vertex>
+        transformed.yz=spin*(transformed.yz-axle)+axle;
+      `,
+        );
+  };
+}
+
+function powderTrail() {
+  const positions: number[] = [];
+  for (let i = 0; i < 4; i++)
+    for (const axle of axles)
+      for (const side of [-1, 1]) {
+        for (let n = 0; n < 11; n++) positions.push(side * 1.12, 0.08, axle - 24 * i);
+      }
+  const geo = new T.BufferGeometry();
+  geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+  const trail = new T.Points(
+    geo,
+    new T.ShaderMaterial({
+      uniforms: { convoy },
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `
+      uniform float convoy;
+      varying float opacity;
+      void main(){
+        float id=float(gl_VertexID);
+        float t=fract(convoy*.29+id*.618);
+        vec3 p=position;
+        p.x+=sign(p.x)*t*(.3+.38*sin(id*3.1))-2.18;
+        p.z-=.16+t*2.7;
+        p.y+=sin(t*3.14)*(.2+.17*sin(id));
+        vec4 mv=modelViewMatrix*vec4(p,1.);
+        gl_Position=projectionMatrix*mv;
+        gl_PointSize=clamp((92.+t*580.)/max(1.,-mv.z),1.,85.);
+        opacity=(1.-t)*.18*(1.-smoothstep(20.,72.,-mv.z));
+      }`,
+      fragmentShader: `
+      varying float opacity;
+      void main(){
+        gl_FragColor=vec4(.71,.81,.94,opacity*(1.-smoothstep(.0,.5,length(gl_PointCoord-.5))));
+      }`,
+    }),
+  );
+  trail.frustumCulled = false;
+  return trail;
+}
 
 const loader = new GLTFLoader();
 const load = async (name: string) => (await loader.loadAsync('./models/' + name + '.glb')).scene;
 
 export async function trucks() {
   const truck = await load('tesla-semi-julkaravan');
+  const rig = new T.Group();
+  const poses = Array.from({ length: 4 }, (_, i) => pose(-2.18, -0.008, -24 * i, 0, 1));
+  truck.updateMatrixWorld(true);
   truck.traverse((node) => {
     if (!(node instanceof T.Mesh)) return;
     const mat = node.material as T.MeshStandardMaterial;
+    const geo = node.geometry.clone().applyMatrix4(node.matrixWorld);
+    rig.add(instances(geo, mat, poses));
+    if (/Däckgummi|Borstat stål|Grafit/.test(mat.name)) animateWheels(geo, mat);
     if (mat.name.includes('Pärlvit')) {
       mat.color.set('#ca1019');
       mat.metalness = 0.22;
       mat.roughness = 0.28;
+      mat.onBeforeCompile = (shader) => {
+        shader.vertexShader =
+          'varying vec3 cab; varying vec3 paintPos;\n' +
+          shader.vertexShader.replace(
+            '#include <begin_vertex>',
+            '#include <begin_vertex>\ncab=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz; paintPos=(instanceMatrix*vec4(position,1.)).xyz;',
+          );
+        shader.fragmentShader =
+          'varying vec3 cab; varying vec3 paintPos;\n' +
+          shader.fragmentShader.replace(
+            '#include <emissivemap_fragment>',
+            `
+          #include <emissivemap_fragment>
+          float lamp=mod(cab.z+176.2+7.5,15.)-7.5;
+          float d=length(vec3(cab.x+5.96,cab.y-4.3,lamp));
+          totalEmissiveRadiance+=vec3(.39,.072,.012)*exp(-d*d*.057);
+          float seam=smoothstep(.19,1.3,cab.y);
+          diffuseColor.rgb*=.46+.54*seam;
+          vec2 uvIce=vec2(paintPos.x,mod(paintPos.z+12.,24.));
+          float crust=.045*sin(uvIce.x*21.)+.03*sin(uvIce.y*13.+uvIce.x*7.)+.013*cos(uvIce.x*88.);
+          float frost=smoothstep(3.83,3.90,cab.y+crust);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.69,.78,.9),frost);
+        `,
+          );
+      };
     }
     if (mat.name.includes('panoramaglas')) {
       mat.color.set('#345472');
@@ -27,7 +140,7 @@ export async function trucks() {
           'varying vec3 pane;\n' +
           shader.vertexShader.replace(
             '#include <begin_vertex>',
-            '#include <begin_vertex>\npane=(modelMatrix*vec4(position,1.)).xyz;',
+            '#include <begin_vertex>\npane=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;',
           );
         shader.fragmentShader =
           'varying vec3 pane;\n' +
@@ -52,13 +165,10 @@ export async function trucks() {
     if (mat.name.includes('langskylt')) mat.emissiveIntensity = 0.85;
     if (mat.name.includes('karavanljus')) mat.emissiveIntensity = 3;
   });
-  const rig = new T.Group();
+  rig.add(powderTrail());
   const lights = new Lights();
   for (let i = 0; i < 4; i++) {
     const z = -24 * i;
-    const copy = truck.clone();
-    copy.position.set(-2.18, 0.012, z);
-    rig.add(copy);
     for (const side of [-1, 1]) {
       const x = -2.18 + side * 1.31;
       lights.add(-2.18 + side * 0.85, 1.39, z + 3.74, 2.85, 0xffe6bc);
@@ -67,131 +177,11 @@ export async function trucks() {
       }
       for (let j = 0; j < 9; j++) lights.add(x, 1.61 + j * 0.27, z - 1.06, 0.36);
     }
-    for (let k = -3; k <= 3; k++) lights.add(-2.18 + k * 0.32, 3.98, z - 1.02, 0.52);
+    for (let k = -3; k <= 3; k++) {
+      lights.add(-2.18 + k * 0.32, 3.98, z - 1.02, 0.52);
+      lights.add(-2.18 + k * 0.285, 3.815 - 0.004 * k * k, z + 1.35, 0.49, 0xff9632);
+    }
   }
   rig.add(lights.mesh());
   return rig;
-}
-
-type Batch = { mesh: T.InstancedMesh; poses: T.Matrix4[] };
-const batches: Batch[] = [];
-export function selectHouses(cameraZ: number) {
-  for (const { mesh, poses } of batches) {
-    let count = 0;
-    for (const matrix of poses) {
-      const dz = cameraZ - matrix.elements[14];
-      if (dz > -9 && dz < 104) mesh.setMatrixAt(count++, matrix);
-    }
-    mesh.count = count;
-    mesh.instanceMatrix.needsUpdate = true;
-  }
-}
-
-// Flatten repeated parts inside one cottage before instancing the street.
-function walls(model: T.Group, scene: T.Scene, poses: T.Matrix4[]) {
-  const buckets = new Map<T.Material, T.BufferGeometry[]>();
-  const wood = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
-  const glass = new T.MeshStandardMaterial({ color: 0xffc972, emissive: 0xff8c32, emissiveIntensity: 1.55 });
-  glass.onBeforeCompile = (shader) => {
-    shader.vertexShader =
-      'varying vec3 windowPos;\n' +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        '#include <begin_vertex>\nwindowPos=(instanceMatrix*vec4(position,1.)).xyz;',
-      );
-    shader.fragmentShader =
-      'varying vec3 windowPos;\n' +
-      shader.fragmentShader.replace(
-        '#include <emissivemap_fragment>',
-        `
-      #include <emissivemap_fragment>
-      float shade=.68+.32*cos(windowPos.z*1.2+floor(windowPos.y/4.5));
-      float curtains=.8+.2*sin(windowPos.z*24.);
-      totalEmissiveRadiance*=shade*curtains;
-      diffuseColor.rgb*=shade;
-    `,
-      );
-  };
-  model.updateMatrixWorld(true);
-  model.traverse((node) => {
-    if (!(node instanceof T.Mesh)) return;
-    const source = node.material as T.MeshStandardMaterial;
-    const lit = source.emissive?.r > 0.05;
-    const material = source.map ? source : lit ? glass : wood;
-    const parts = buckets.get(material) ?? [];
-    buckets.set(material, parts);
-    const instanced = node instanceof T.InstancedMesh;
-    const matrix = new T.Matrix4();
-    for (let i = 0; i < (instanced ? node.count : 1); i++) {
-      if (instanced) node.getMatrixAt(i, matrix);
-      else matrix.identity();
-      matrix.premultiply(node.matrixWorld);
-      const geo = node.geometry.index ? node.geometry.toNonIndexed() : node.geometry.clone();
-      geo.applyMatrix4(matrix);
-      if (!geo.attributes.normal) geo.computeVertexNormals();
-      for (const key of Object.keys(geo.attributes)) {
-        if (key !== 'position' && key !== 'normal' && !(source.map && key === 'uv')) geo.deleteAttribute(key);
-      }
-      if (material === wood) {
-        const position = geo.attributes.position;
-        const colors = new Float32Array(position.count * 3);
-        for (let v = 0; v < position.count; v++) {
-          const shade = 0.52 + 0.48 * T.MathUtils.smoothstep(position.getY(v), -0.1, 1.1);
-          colors[v * 3] = source.color.r * shade;
-          colors[v * 3 + 1] = source.color.g * shade;
-          colors[v * 3 + 2] = source.color.b * shade;
-        }
-        geo.setAttribute('color', new T.BufferAttribute(colors, 3));
-      }
-      parts.push(geo);
-    }
-  });
-  for (const [mat, parts] of buckets) {
-    const geometry = mergeGeometries(parts)!;
-    const mesh = instances(geometry, mat, poses);
-    mesh.computeBoundingSphere();
-    batches.push({ mesh, poses });
-    scene.add(mesh);
-    parts.forEach((part) => part.dispose());
-  }
-}
-
-export const chimneys: T.Vector3[] = [];
-export async function houses(scene: T.Scene, lights: Lights) {
-  const models = await Promise.all(
-    ['julbokhandeln', 'kransvillan', 'midnattsvardshuset', 'mandelbageriet', 'lotshuset'].map(load),
-  );
-  const groups: T.Matrix4[][] = models.map(() => []);
-  const bounds = models.map((model) => new T.Box3().setFromObject(model));
-  const stacks: T.Matrix4[] = [];
-  for (const side of [-1, 1]) {
-    let index = side === 1 ? 2 : 0;
-    for (let z = -176; z < 155; z += 15) {
-      const id = index++ % models.length;
-      const scale = 1.55 + random() * 0.2;
-      const x = side * (14.2 + random() * 1.25);
-      groups[id].push(pose(x, 0.16, z, (-side * Math.PI) / 2, scale));
-      pool(x, z, 10, 11, true);
-      pool(side * 9.15, z, 4.6, 6, false, 0.82);
-      const box = bounds[id];
-      const roof = box.max.y * scale;
-      const chimneyX = x + side * 0.8;
-      stacks.push(
-        pose(chimneyX, roof - 2.2, z + 0.78, 0, 0.68, 6.1, 0.76),
-        pose(chimneyX, roof + 0.86, z + 0.78, 0, 0.83, 0.23, 0.91),
-      );
-      chimneys.push(new T.Vector3(chimneyX, roof + 1, z + 0.78));
-      if (index % 2 === 0) {
-        for (let i = 0; i < 44; i++) {
-          const t = i / 43;
-          lights.add(side * 8.15, 5.48 - 1.48 * Math.sin(Math.PI * t), z - 7 + t * 14, 0.35);
-        }
-      }
-    }
-  }
-  models.forEach((m, i) => walls(m, scene, groups[i]));
-  const stackMesh = instances(new T.BoxGeometry(), new T.MeshStandardMaterial({ color: 0x684338 }), stacks);
-  stackMesh.computeBoundingSphere();
-  batches.push({ mesh: stackMesh, poses: stacks });
-  scene.add(stackMesh);
 }

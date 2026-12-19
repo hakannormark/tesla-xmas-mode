@@ -29,13 +29,14 @@ export function pool(x: number, z: number, rx: number, rz: number, shadow = fals
 }
 
 export const convoy = { value: 0 };
+export const snowGrain = new T.TextureLoader().loadAsync(roadUrl);
 export async function makeSnow() {
-  const tracks = await new T.TextureLoader().loadAsync(roadUrl);
+  const tracks = await snowGrain;
   tracks.wrapS = tracks.wrapT = T.MirroredRepeatWrapping;
   tracks.anisotropy = 4;
   const lighting = new T.CanvasTexture(canvas);
   lighting.flipY = false;
-  const ground = new T.PlaneGeometry(width, length, 256, 500).rotateX(-Math.PI / 2);
+  const ground = new T.PlaneGeometry(width, length, 192, 390).rotateX(-Math.PI / 2);
   const pos = ground.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i),
@@ -87,7 +88,8 @@ export async function makeSnow() {
         float front = d.y-3.6;
         float shade = smoothstep(-13.7,-11.8,d.y)*(1.-smoothstep(2.7,4.2,d.y));
         ao *= 1.-.96*shade*(1.-smoothstep(1.05,2.35,abs(d.x)));
-        float axle = min(abs(d.y-2.16),min(abs(d.y+2.35),abs(d.y+10.98)));
+        float axle = min(abs(d.y-2.14),min(abs(d.y+1.57),abs(d.y+2.87)));
+        axle = min(axle,min(abs(d.y+10.31),abs(d.y+11.57)));
         float wheel = abs(d.x)-1.04;
         ao *= 1.-.98*exp(-wheel*wheel*6.-axle*axle*1.6);
         float spread = .66+max(front,0.)*.22;

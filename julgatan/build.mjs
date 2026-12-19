@@ -11,14 +11,7 @@ await build({
   build: { outDir, emptyOutDir: true },
 });
 mkdirSync(outDir + '/models', { recursive: true });
-for (const name of [
-  'julbokhandeln',
-  'kransvillan',
-  'midnattsvardshuset',
-  'mandelbageriet',
-  'lotshuset',
-  'tesla-semi-julkaravan',
-]) {
-  const folder = name.startsWith('tesla') ? 'vehicles' : 'houses';
-  copyFileSync('public/models/' + folder + '/' + name + '.glb', outDir + '/models/' + name + '.glb');
-}
+copyFileSync(
+  'public/models/vehicles/tesla-semi-julkaravan.glb',
+  outDir + '/models/tesla-semi-julkaravan.glb',
+);

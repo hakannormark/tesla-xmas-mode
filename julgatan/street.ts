@@ -3,7 +3,8 @@ import skyUrl from './textures/dal.webp';
 import { isConstrainedGpu } from '../src/core/deviceProfile';
 import { makeSnow, convoy } from './snow';
 import { Lights, landscape, random } from './village';
-import { chimneys, houses, selectHouses, trucks } from './models';
+import { trucks } from './models';
+import { chimneys, houses } from './shops';
 
 const loading = document.querySelector<HTMLElement>('#loading')!;
 const nav = document.querySelector('nav')!;
@@ -153,8 +154,7 @@ async function start() {
   };
   output.hidden = !new URLSearchParams(location.search).has('stats');
   let previous = performance.now(),
-    time = 0,
-    lastZ = Infinity;
+    time = 0;
   let frames = 0,
     elapsed = 0,
     fast = 0;
@@ -181,10 +181,6 @@ async function start() {
     if (shot === 2) camera.position.set(5.65, 11.4, z + 20 + portrait * 10);
     camera.lookAt(-1.75, shot === 1 ? 1.87 : 2.08, z - (shot === 2 ? 10 : 4));
     horizon.position.set(0, 106, camera.position.z - 265);
-    if (Math.abs(camera.position.z - lastZ) > 2) {
-      lastZ = camera.position.z;
-      selectHouses(lastZ);
-    }
     renderer.render(scene, camera);
     if (delta > 0 && delta < 0.5 && !paused) {
       frames++;
