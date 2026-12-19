@@ -50,6 +50,8 @@ export class VillageLights {
       varying float fade;
       void main() {
         vec4 eye = modelViewMatrix * vec4(position, 1.);
+        // Bring the glow just in front of its opaque lamp housing.
+        eye.xyz *= 1. - min(.12, .32 / max(1., -eye.z));
         gl_Position = projectionMatrix * eye;
         float age = clock - passage;
         flash = (1. - smoothstep(0., 4.2, age)) * (0.84 + 0.16 * sin(age * 8.));

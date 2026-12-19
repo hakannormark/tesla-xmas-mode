@@ -1,3 +1,4 @@
+import { WinterStreet, winterHouse, type Walk } from './winterStreet';
 import spruceUrl from "../../julgatan/textures/gran.webp";
 import * as THREE from 'three';
 import { updateHouseLod } from './houseLod';
@@ -1356,6 +1357,9 @@ interface MapBuildJob {
   details: Map<THREE.Material, DetailBucket>;
   batches: Map<THREE.Material, THREE.BufferGeometry[]>;
   modularBatches: Map<THREE.Material, ModularBatchBuffer>;
+  shops: Map<number, THREE.Matrix4[]>;
+  walks: Walk[];
+  lamps: {x:number; z:number; yaw:number}[];
   glbPlacements: Map<string, GlbHousePlacement[]>;
   buildingIndex: number;
   gigaCount: number;
@@ -1397,6 +1401,7 @@ const EMPTY_GIGA_SLOTS: GigaFacadeSlot[] = [];
 
 export class ChristmasMap {
   readonly group = new THREE.Group();
+  private readonly street = new WinterStreet();
   readonly villageLights = new VillageLights();
   readonly mapData: ChristmasMapData = { churches: [], lakes: [], woodlands: [] };
   private activeContent = new THREE.Group();
@@ -1510,6 +1515,7 @@ export class ChristmasMap {
 
   animate(time: number, center: THREE.Vector3, passing: boolean): void {
     this.animCenter.copy(center).sub(this.activeContent.position);
+    this.street.update(time, this.animCenter);
     updateHouseLod(this.activeContent, this.animCenter);
     this.villageLights.update(time, this.animCenter, passing);
     for (let i = 0; i < this.celebrationNodes.length; i++) {
@@ -1692,6 +1698,7 @@ export class ChristmasMap {
     this.celebrationGroup.clear();
     this.activeContent.userData.disposed = true;
     this.villageLights.dispose();
+    this.street.dispose();
     this.activeContent.clear();
     this.group.clear();
   }
@@ -1737,6 +1744,14 @@ export class ChristmasMap {
       bucket.colors.push(color);
     } else if (bucket.colors) {
       bucket.colors.push('#ffffff');
+    }
+    // Match the local terrain tangent once per decal, avoiding hard clipping on slopes.
+    if (job.elevation && (material === lightPool || material === aoShadowMat)) {
+      const m = detailTransform.matrix.elements;
+      const ex = (job.elevation(x+1,z)-job.elevation(x-1,z))*.5;
+      const ez = (job.elevation(x,z+1)-job.elevation(x,z-1))*.5;
+      m[1] = ex*m[0] + ez*m[2];
+      m[9] = ex*m[8] + ez*m[10];
     }
     bucket.matrices.push(detailTransform.matrix.clone());
   }
@@ -2114,7 +2129,37 @@ export class ChristmasMap {
             shapeInfo.polyArea >= 105 &&
             shapeInfo.polyArea <= 260 &&
             (Math.floor(heroHash * 100) % 5) < 2;
-          if (isRareWindmill) {
+          const festiveFront = this.houseMode === 'all_new' && !isRareWindmill && nearDetail &&
+            fitWidthM >= 7 && fitDepthM >= 6 && shapeInfo.fillRatio >= .78 &&
+            heroHash < .61 && clearance.nearestStreet({x:b.centerX,z:b.centerZ}, 32);
+          if (festiveFront) {
+            const upper = b.levels !== undefined ? b.levels > 1 : height > 4.9 || b.heightM > 7.5;
+            const id = Math.floor(heroHash * 997) % 4 + (upper ? 0 : 4);
+            const unit = winterHouse(id);
+            const sx = fitWidthM / (unit.w + .9);
+            const sz = fitDepthM / (unit.front * 2 + 1.5);
+            const sy = THREE.MathUtils.clamp(height / unit.h, .82, 1.19);
+            const pose = new THREE.Matrix4().makeRotationY(streetYaw)
+              .scale(new THREE.Vector3(sx, sy, sz)).setPosition(b.centerX, base, b.centerZ);
+            let poses = job.shops.get(id);
+            if (!poses) job.shops.set(id, poses = []);
+            poses.push(pose);
+            const local = (x:number,y:number,z:number) => new THREE.Vector3(x,y,z).applyMatrix4(pose);
+            target.roofY = base + (unit.top - 1.6) * sy;
+            job.vents.push(local(unit.chimneyX, unit.top, -.84));
+            this.jobAddDetail(job, brick, b.centerX, (foundation+base)/2, b.centerZ, streetYaw,
+              sx*unit.w, base-foundation+.02, sz*unit.front*2, 0, 0);
+            for (const sign of [-1,1]) {
+              job.lanterns.push(local(sign*1.45,3.3,unit.front+.25));
+              const foot = local(sign*unit.w*.28,0,unit.front+.55);
+              this.jobAddDetail(job, lightPool, foot.x,.07,foot.z,streetYaw,5.6,6.2);
+            }
+            for(let k=0;k<=24;k++){
+              const t=k/24;
+              const bulb=local((t-.5)*unit.w,4.14-.36*Math.abs(Math.sin(t*Math.PI*3)),unit.front+.52);
+              this.jobAddDetail(job,lightStrings[k%7===0?1:0],bulb.x,bulb.y,bulb.z,0,.065,.065,.065,0,0);
+            }
+          } else if (isRareWindmill) {
             const windmillFile = constrained
               ? WINDMILL_GLB_FILES[0]
               : WINDMILL_GLB_FILES[Math.floor(heroHash * 1009) % WINDMILL_GLB_FILES.length];
@@ -3278,12 +3323,21 @@ export class ChristmasMap {
         const rLen = Math.hypot(toRoadX, toRoadZ) || 1;
         const ax = toRoadX / rLen, az = toRoadZ / rLen;
         const yaw = Math.atan2(ax, az);
+        job.lamps.push({x:px,z:pz,yaw});
         this.jobAddDetail(job, aoShadowMat, px, 0.021, pz, 0, 1.35, 1.35);
         this.jobAddDetail(job, lampIronMat, px, 0.25, pz, 0, 0.24, 0.50, 0.24);
         this.jobAddDetail(job, lampIronMat, px, 2.35, pz, 0, 0.11, 4.7, 0.11);
         this.jobAddDetail(job, lampIronMat, px + ax * (armReach * 0.5), 4.62, pz + az * (armReach * 0.5), yaw, 0.09, 0.09, armReach + 0.08);
-        this.jobAddDetail(job, lampIronMat, px + ax * armReach, 4.54, pz + az * armReach, 0, 0.28, 0.11, 0.28);
-        this.jobAddDetail(job, lampOrbMat, px + ax * armReach, 4.35, pz + az * armReach, 0, 0.21, 0.25, 0.21);
+        this.jobAddDetail(job, lampIronMat, px + ax * armReach, 4.57, pz + az * armReach, yaw, 0.44, 0.11, 0.44, 0, groundY(px,pz));
+        const lampX = px + ax * armReach, lampZ = pz + az * armReach;
+        const lampBase = groundY(px, pz);
+        this.jobAddDetail(job, lampOrbMat, lampX, 4.35, lampZ, yaw, .19, .26, .19, 0, lampBase);
+        this.jobAddDetail(job, lampIronMat, lampX, 4.10, lampZ, yaw, .30, .065, .30, 0, lampBase);
+        this.jobAddDetail(job, lampIronMat, lampX, 4.02, lampZ, yaw, .085, .14, .085, 0, lampBase);
+        for (const sign of [-1,1]) {
+          this.jobAddDetail(job, lampIronMat, lampX + az*.16*sign, 4.33, lampZ - ax*.16*sign,
+            yaw, .026, .43, .026, 0, lampBase);
+        }
         this.jobAddDetail(job, firWreath, px + ax * 0.11, 3.72, pz + az * 0.11, yaw, 0.22, 0.22, 0.22);
         this.jobAddDetail(job, berries, px + ax * 0.18, 3.92, pz + az * 0.18, 0, 0.06, 0.06, 0.06);
         this.jobAddDetail(job, lightPool, px + ax * (armReach * 0.92), 0.062, pz + az * (armReach * 0.92), yaw, 8.5, 11.5);
@@ -3689,9 +3743,25 @@ export class ChristmasMap {
         clearance.clear(p, radius) &&
         !planted.some(tree => Math.hypot(p.x - tree.x, p.z - tree.z) < radius + 2.12) &&
         !ornaments.some(q => Math.hypot(p.x - q.x, p.z - q.z) < radius + q.radius);
+      // Reserve a clear disc around the entire walk, including arms and boots.
+      for (const [key, lamp] of job.lamps.entries()) {
+        if (Math.hypot(lamp.x,lamp.z)>150) continue;
+        const yaw=lamp.yaw, tx=Math.cos(yaw), tz=-Math.sin(yaw);
+        for (const side of [1,-1]) {
+          const x=lamp.x+side*tx*2.7+tz*.64, z=lamp.z+side*tz*2.7-tx*.64;
+          if (!available({x,z},.83) || plazaSpots.some(p=>Math.hypot(x-p.x,z-p.z)<4)) continue;
+          const y=groundY(x,z);
+          const span=key%3===0 && available({x,z},1.95) ? 1.1 : 0;
+          const slope=span ? (groundY(x+tx*span,z+tz*span)-groundY(x-tx*span,z-tz*span))/(2*span) : 0;
+          const halfSpan=Math.abs(slope)<.12 ? span : 0;
+          job.walks.push({x,y,z,yaw,key,halfSpan,slope,phase:key,distance2:Infinity});
+          ornaments.push({x,z,radius:halfSpan+.83});
+          break;
+        }
+      }
       for (const [i, yard] of yards.entries()) {
         const { x, z, yaw, index } = yard;
-        if (i % 3 !== 1 || ornaments.length >= 22 || !available(yard, 0.83)) continue;
+        if (i % 3 !== 1 || ornaments.length - job.walks.length >= 22 || !available(yard, 0.83)) continue;
         ornaments.push({ x, z, radius: 0.83 });
         const scale = 0.73 + (index % 4) * 0.09;
         const frontX = Math.sin(yaw), frontZ = Math.cos(yaw);
@@ -3954,6 +4024,7 @@ export class ChristmasMap {
         job.smoke = smoke;
       }
 
+      this.street.mount(job.shops, job.group, job.resources.instances);
       job.phase4GlbEntries = [...job.glbPlacements.entries()];
       job.phase4GlbIdx = 0;
       job.glbPlacements.clear();
@@ -3973,7 +4044,7 @@ export class ChristmasMap {
 
     // Atomic double-buffered swap into the scene with amortized disposal of retired GPU resources
     const oldContent = this.activeContent;
-    oldContent.remove(this.celebrationGroup);
+    oldContent.remove(this.celebrationGroup, this.street.group);
     this.group.remove(oldContent);
     oldContent.traverse((obj) => {
       obj.userData = { ...obj.userData, disposed: true };
@@ -3985,7 +4056,8 @@ export class ChristmasMap {
     this.celebrationGroup.clear();
     this.celebrationNodes = [];
     this.celebrationGroup.position.set(0, 0, 0);
-    job.group.add(this.celebrationGroup);
+    this.street.setWalks(job.walks);
+    job.group.add(this.celebrationGroup, this.street.group);
     job.group.position.set(0, 0, 0);
     this.activeContent = job.group;
     this.group.add(this.activeContent);
@@ -4069,6 +4141,7 @@ export class ChristmasMap {
           lakes: [],
           woodlands: [],
           yards: [],
+          shops: new Map(), walks: [], lamps: [],
           lanterns: [],
           vents: [],
           buildingTargets: [],

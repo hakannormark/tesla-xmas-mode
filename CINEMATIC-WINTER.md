@@ -13,7 +13,13 @@ Experimentet utgår från `main` vid `7ec9a95eb59e45cbadfe68cd03f731ebdc80d7a0`.
 
 ## Julgatan i kartvärlden
 
-[Öppna kartdemon](https://experiment-cinematic-winter.christmas-elonverse.pages.dev/dev/?demo=1) eller [jämför med den fristående Julgatan](https://experiment-julgatan.christmas-elonverse.pages.dev/dev/). Kartvärlden delar gran- och spårtexturer med provgatan. Spåren följer kartvägens körfält och tonas ned i korsningar. Karavanens GLB har röd lack, rimfrost och reflekterande rutor i både trafik och karavan. Hus och människor följer fortfarande kartvärldens befintliga system.
+[Öppna kartdemon](https://experiment-cinematic-winter.christmas-elonverse.pages.dev/dev/?demo=1) eller [jämför med den fristående Julgatan](https://experiment-julgatan.christmas-elonverse.pages.dev/dev/). Kartvärlden delar gran- och spårtexturer med provgatan. Spåren följer kartvägens körfält och tonas ned i korsningar. Karavanens GLB har röd lack, rimfrost och reflekterande rutor i både trafik och karavan.
+
+### Butiker och publik i kartan
+
+Under **Husmodeller → Alla nya** används fyra fasader i en eller två våningar på ett urval av kompakta hus inom 140 m från kartans lokala origo. Fasaderna är julkulisser. De anger inte att en butik finns på adressen. Byggnadens läge, mått och orientering hämtas från kartans byggnadsytor och närmaste väg. Formen är en rektangulär approximation. Kyrkor, Tesla-byggnader, växthus och väderkvarnar behåller specialmodellerna. Byggnadens mål för julklappar följer det nya taket. Fönstren lyser upp vid infart, ljusslingorna längs takfoten följer ljusshowen och skorstenarna delar kartans rökpartiklar.
+
+Julgatan och kartan använder samma geometri för fasader och vinterklädda figurer. Kartan bakar omgivningsljus i tak och detaljer, delar fasadtexturen mellan instanser och anpassar skuggor och ljusfläckar till terrängens lokala lutning. Vid gatlyktor reserveras gångyta med avstånd till bland annat vägar, hus, vatten och granar. Figurerna stannar och vinkar när fordonet närmar sig. Högst åtta på begränsad GPU och fjorton annars visas inom 49 m. Fem instansgrupper uppdateras högst 30 gånger per sekund. Figurerna är dekorativa. Starlink, flyg, önskestjärnor och djur behåller sina egna tryckytor.
 
 I inställningarna under Julmagi & Händelser kan du starta Starlink. Tryck på ett ljus i tåget för 25 grundpoäng en gång per passage. Flyg, önskestjärnor och djur har prioritet vid överlapp. Satellitträffar beräknas bara vid tryck. Rymdbio höjer blicken och vidgar synfältet under himmelsvisning i följläge. Månen tonas ned under filmen. Manuell kamera och kartvy får behålla sitt utsnitt.
 
@@ -40,11 +46,11 @@ Mätningen använder headless Chrome på Mac med Tesla-identifikation, 1152 × 6
 | Mätvärde | Original | Filmisk vinter |
 | --- | ---: | ---: |
 | Bilder/s | 60,0 | 60,0 |
-| Bildtid median / p95 i ms | 16,7 / 16,7 | 16,7 / 16,8 |
-| Ritanrop median / p95 | 1 234 / 1 277 | 848 / 923 |
-| Trianglar median / p95 | 2 062 444 / 2 077 160 | 1 210 005 / 1 273 921 |
+| Bildtid median / p95 i ms | 16,7 / 16,7 | 16,7 / 16,7 |
+| Ritanrop median / p95 | 1 234 / 1 277 | 843 / 903 |
+| Trianglar median / p95 | 2 066 018 / 2 091 286 | 783 860 / 828 871 |
 
-Medianen sjönk 31 % för ritanrop och 41 % för trianglar. Båda nådde bildskärmens 60 Hz. En skild kontroll med simulerad GPS (60.126399, 15.175947) och nätverk gav Spelmansvägen följt av Nissbovägen via OpenStreetMaps reservanrop efter HTTP 502 från Overpass.
+Medianen sjönk 32 % för ritanrop och 62 % för trianglar. Föregående kartversion 0ff7b83 uppmättes till 848 ritanrop och 1 210 005 trianglar i median på samma profil. Båda nådde bildskärmens 60 Hz. En skild kontroll med simulerad GPS (60.126399, 15.175947) och nätverk gav Spelmansvägen följt av Nissbovägen via OpenStreetMaps reservanrop efter HTTP 502 från Overpass.
 
 Funktionstestet kör Ludvikademon i 15 km/h med svensk språkinställning. Det trycker två gånger på satellittåget, kontrollerar poäng, videons bildbredd och förflutna speltid, stänger filmen och öppnar originalet. Klickpositionen förutsätter standardkameran och den aktuella demorutten. En separat GPS-kontroll fick HTTP 200 från OpenStreetMap och visade Spelmansvägen följt av Nissbovägen.
 
