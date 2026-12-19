@@ -63,6 +63,14 @@ Planeringen körs i delar. Varje remsa kontrolleras mot kartans vägar, hus, vat
 
 Butiker inom 90 meter kan få en skottad gång på upp till 12 meter till trottoarens ytterkant. Den använder samma geometri och material som trottoaren. Ljuset från entrén, spåren och de upphöjda kanterna bakas in i underlaget. Riktningen kontrolleras mot gatan och gångens bredd mot kartans hinder. Om ingen anslutning passar visas i stället korta fotspår där marken är fri. Gångarna är dekorativa. Testet i test-pavement.mjs kontrollerar anslutningens riktning, blockering och geometri.
 
+## Fönsterljus och karavanens reflexer
+
+När kartan byggs får varje byggjobb en egen ljuskarta på 384 × 384 pixlar över 288 × 288 meter. Två kanaler lagrar varmt ljus från fasader och lyktor samt mjuka skuggor längs husgrunder och under granar. Byggnaderna följer OSM-konturerna. Fönsterljusets fördelning är en visuell uppskattning. Snön och vägen läser var sitt prov per pixel. Vid byte av GPS-origo följer den aktiva ljuskartan med den gamla geometrin tills nästa karta är klar.
+
+Högst två lastbilar inom 85 meter ger rörliga strålkastarreflexer och rött sidoljus på vägen. Karavanen har företräde framför mötande bakgrundstrafik. Reflexerna följer lastbilens riktning och vägens fukt, med ungefärliga mått för släpet. De kräver inga extra renderingspass.
+
+Önskestjärnorna använder en gemensam textur med glans och ljuskärna. Varje stjärna kostar ett ritanrop i stället för två. Ett klick i demot gav 25 Julmagi med oförändrad träffyta.
+
 ## Bygg och jämför
 
 Kör från projektroten med bascommitten tillgänglig lokalt.
@@ -78,6 +86,7 @@ Kör i ett andra terminalfönster med Google Chrome installerat.
 ```sh
 npm install --no-save --package-lock=false playwright-core@1.66.1
 node test-snowbanks.mjs
+node test-snow-light.mjs
 node test-winter-team.mjs
 node test-road-lanterns.mjs
 node test-street-details.mjs
@@ -91,11 +100,11 @@ Mätningen använder headless Chrome på Mac med Tesla-identifikation, 1152 × 6
 | Mätvärde | Original | Filmisk vinter |
 | --- | ---: | ---: |
 | Bilder/s | 60,0 | 60,0 |
-| Bildtid median / p95 i ms | 16,7 / 16,7 | 16,7 / 16,8 |
-| Ritanrop median / p95 | 1 234 / 1 277 | 656 / 719 |
-| Trianglar median / p95 | 2 066 026 / 2 091 286 | 826 444 / 875 087 |
+| Bildtid median / p95 i ms | 16,7 / 16,8 | 16,7 / 16,7 |
+| Ritanrop median / p95 | 1 234 / 1 278 | 659 / 713 |
+| Trianglar median / p95 | 2 066 018 / 2 091 286 | 826 396 / 875 039 |
 
-Medianen sjönk 47 % för ritanrop och 60 % för trianglar jämfört med originalet. Föregående kartversion 4508f54 uppmättes till 60,0 bilder/s, 653 ritanrop och 814 708 trianglar i median på samma profil. Den nya mätningen gav tre fler ritanrop och cirka 1,4 % fler trianglar i median. Små skillnader mellan provkörningarna ryms inom normal variation vid 60 Hz.
+Medianen sjönk 47 % för ritanrop och 60 % för trianglar jämfört med originalet. Föregående kartversion 28b80b0 gav 60,0 bilder/s, 656 ritanrop och 826 444 trianglar i median på samma profil. Bildfrekvensen ligger vid skärmens gräns. Mätningen visar inte hur mycket GPU-tid som finns kvar för fler effekter.
 
 Funktionstestet kör Ludvikademon i 15 km/h med svensk språkinställning. Det trycker två gånger på satellittåget, kontrollerar poäng, videons bildbredd och förflutna speltid, stänger filmen och öppnar originalet. Klickpositionen förutsätter standardkameran och den aktuella demorutten. En separat GPS-kontroll fick HTTP 200 från OpenStreetMap och visade Spelmansvägen följt av Nissbovägen.
 

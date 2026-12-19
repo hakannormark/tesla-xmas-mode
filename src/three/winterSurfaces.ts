@@ -1,3 +1,5 @@
+import { truckShader, truckSpill } from './truckSpill';
+import { snowField, snowLookup } from './snowLight';
 import * as THREE from 'three';
 import type { EnvironmentState, HolidayThemeId } from '../core/environment';
 import type { LiveWorldState } from '../core/liveWorldData';
@@ -38,6 +40,8 @@ export function createWinterGround(baseColor = '#a6bce0', roughness = 0.93, bank
   material.userData.winterUniforms = uniforms;
   material.customProgramCacheKey = () => bank ? 'winter-lit-bank' : 'winter-ground-fsd-v4';
   material.onBeforeCompile = shader => {
+    shader.uniforms.snowField = snowField.atlas;
+    shader.uniforms.snowShift = snowField.shift;
     shader.uniforms.trackAtlas = {value: tracks};
     shader.uniforms.uTime = uniforms.uTime;
     shader.uniforms.uDaylight = uniforms.uDaylight;
@@ -64,7 +68,7 @@ export function createWinterGround(baseColor = '#a6bce0', roughness = 0.93, bank
     shader.fragmentShader =
       (bank ? 'varying float vLampLight;' : '') +
       'uniform sampler2D trackAtlas; uniform float uTime;\nuniform float uDaylight;\nuniform vec3 uVehiclePos;\nuniform vec2 uVehicleDir;\nuniform float uHeadlight;\nuniform vec3 uGroundTint;\nvarying vec3 vSnowWorldPos;\n' +
-      snowNoise +
+      snowLookup + snowNoise +
       shader.fragmentShader
         .replace(
           '#include <color_fragment>',
@@ -84,7 +88,7 @@ export function createWinterGround(baseColor = '#a6bce0', roughness = 0.93, bank
           diffuseColor.rgb *= mix(cool, warm, broad * 0.68 + drifts * 0.27);
           diffuseColor.rgb *= (0.82 + 0.24 * smoothstep(0.15, 0.9, broad * 0.64 + drifts * 0.36))
             * (0.78 + 0.22 * powder + 0.14 * fineGrain);
-          diffuseColor.rgb *= mix(vec3(.86, .83, .88), vec3(1.06, 1.07, 1.08), uDaylight);
+          diffuseColor.rgb *= mix(vec3(.80, .80, .89), vec3(1.06, 1.07, 1.08), uDaylight);
           diffuseColor.rgb *= uGroundTint;
           `,
         )
@@ -108,6 +112,10 @@ export function createWinterGround(baseColor = '#a6bce0', roughness = 0.93, bank
           '#include <dithering_fragment>',
           /* glsl */`
           ${bank ? 'gl_FragColor.rgb += vec3(.52,.30,.095) * vLampLight * (1. - uDaylight);' : ''}
+          vec2 lighting=sampleSnow(vSnowWorldPos.xz);
+          float warmth=lighting.r*(1.-.91*uDaylight);
+          gl_FragColor.rgb *= 1.-lighting.g*vec3(.39,.34,.25);
+          gl_FragColor.rgb += vec3(.67,.353,.108)*warmth*(.81+.22*powder);
           vec2 toSnow = vSnowWorldPos.xz - uVehiclePos.xz;
           float snowFwd = dot(toSnow, uVehicleDir);
           float snowLat = abs(toSnow.x * uVehicleDir.y - toSnow.y * uVehicleDir.x);
@@ -196,6 +204,9 @@ export function createWinterRoad(lamps: THREE.Vector4[]): THREE.MeshPhysicalMate
   material.userData.winterUniforms = uniforms;
   material.customProgramCacheKey = () => 'winter-road-wet-v5';
   material.onBeforeCompile = shader => {
+    shader.uniforms.snowField = snowField.atlas;
+    shader.uniforms.snowShift = snowField.shift;
+    shader.uniforms.truckBeams = { value: truckSpill.beams };
     shader.uniforms.uLamps = { value: lamps };
     shader.uniforms.trackAtlas = { value: tracks };
     shader.uniforms.uTime = uniforms.uTime;
@@ -214,7 +225,7 @@ export function createWinterRoad(lamps: THREE.Vector4[]): THREE.MeshPhysicalMate
       );
     shader.fragmentShader =
       'uniform sampler2D trackAtlas; uniform float uTime;\nuniform float uDaylight;\nuniform vec4 uLamps[4]; uniform vec3 uAuroraTint;\nuniform vec3 uVehiclePos;\nuniform vec2 uVehicleDir;\nuniform float uBraking;\nuniform float uHeadlight;\nuniform float uBeat;\nvarying float vJunction;\nvarying float vLanes;\nvarying float vRoadWidth;\nvarying vec2 vRoad;\nvarying vec2 vRoadWorld; varying float vRoadY;\n' +
-      snowNoise +
+      snowLookup + truckShader + snowNoise +
       shader.fragmentShader
         .replace(
           '#include <color_fragment>',
@@ -311,6 +322,13 @@ export function createWinterRoad(lamps: THREE.Vector4[]): THREE.MeshPhysicalMate
           }
           float glints = (.2 + .8 * rutMask) * (.28 + .96 * speckles + .48 * fineAgg);
           vec3 amber = vec3(1.,.61,.29) * spill * 1.65 + vec3(1.,.76,.49) * glitter * glints * 1.75;
+          // Suppress the turquoise cast of the environment probe on icy ruts.
+          float cyan=max(0.,gl_FragColor.g-mix(gl_FragColor.r,gl_FragColor.b,.56));
+          gl_FragColor.rgb+=vec3(.27,-.78,.09)*cyan;
+          gl_FragColor.rgb+=passingTruck(vRoadWorld,rutMask,speckles)*nightWeight;
+          vec2 streetLight=sampleSnow(vRoadWorld);
+          gl_FragColor.rgb *= 1. - .22*streetLight.g;
+          amber+=vec3(.41,.235,.087)*streetLight.r*(.67+.64*rutMask);
           gl_FragColor.rgb += amber * (1. - smoothstep(.3, 1., uDaylight));
           gl_FragColor.rgb += (0.10 * auroraRefl + headRefl + 0.46 * tailRefl) * roadMask * nightWeight;
           #include <dithering_fragment>

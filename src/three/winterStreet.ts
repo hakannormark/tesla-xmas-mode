@@ -87,7 +87,8 @@ export class WinterStreet {
         #include <color_fragment>
         vec3 texel=diffuseColor.rgb;
         float windowLight=smoothstep(.026,.245,texel.r-texel.b);
-        vec3 lit=texel*vec3(2.5,2.1,1.35)*(1.+approach*.55);
+        vec3 lit=texel*vec3(3.1,2.36,1.39)*(1.+approach*.48);
+        lit+=vec3(.225,.093,.027)*(.68+.32*approach);
         diffuseColor.rgb=mix(texel*vec3(.59,.76,1.08),lit,windowLight);`,
         );
     };

@@ -21,7 +21,7 @@ import { LiveSkyRig } from './liveSkyRig';
 import { MapLivingWorld } from './MapLivingWorld';
 import { pointAlongStreet, streetAtCar } from './mappedRoads';
 import { PixarElonRig } from './pixarElonEvents';
-import { getSoftGlowTexture } from './pixarMaterials';
+import { wishGlow } from './wishGlow';
 import type { PixarSleighHandle } from './pixarModels';
 import { GigaFacadeCinema } from './GigaFacadeCinema';
 import { SKY_CINEMA_MODES, SKY_CINEMA_SURFACES, SkyCinema, type SkyCinemaMode, type SkyCinemaSurface } from './SkyCinema';
@@ -493,6 +493,7 @@ export class DriveFestivities {
 
   private readonly giftPool: GiftProjectile[] = [];
   private readonly snowballPool: SnowballProjectile[] = [];
+  private readonly wishLight = wishGlow();
   private readonly wishStars: WishStarTarget[] = [];
 
   private readonly chimneyPts: THREE.Points;
@@ -665,7 +666,6 @@ export class DriveFestivities {
       });
     }
 
-    const softGlowTex = getSoftGlowTexture();
     // 9-slot Ice Snowball Pool (supports Mega-snöboll 3-volley spreads)
     const snowGeo = new THREE.SphereGeometry(0.36, 10, 10);
     const snowMat = new THREE.MeshPhysicalMaterial({
@@ -688,17 +688,6 @@ export class DriveFestivities {
       });
     }
 
-    // 6-slot Collectible Floating Wish Stars (compact golden crystal + gentle halo, zero screen-blocking cross flares)
-    const wishGeo = new THREE.OctahedronGeometry(0.46, 0);
-    const wishMat = new THREE.MeshBasicMaterial({ color: '#ffe378', toneMapped: false });
-    const wishHaloMat = new THREE.SpriteMaterial({
-      map: softGlowTex,
-      color: '#ffdf7e',
-      transparent: true,
-      opacity: 0.44,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
     const wishSlots = [
       { aheadOffset: 24, latOffset: -5.5, heightOffset: 2.4 },
       { aheadOffset: 42, latOffset: 6.2, heightOffset: 2.7 },
@@ -709,10 +698,8 @@ export class DriveFestivities {
     ];
     wishSlots.forEach((slot, idx) => {
       const wg = new THREE.Group();
-      const core = new THREE.Mesh(wishGeo, wishMat);
-      const halo = new THREE.Sprite(wishHaloMat);
-      halo.scale.set(1.75, 1.75, 1);
-      wg.add(core, halo);
+      const glow = new THREE.Sprite(this.wishLight);
+      wg.add(glow);
       wg.visible = false;
       scene.add(wg);
       this.wishStars.push({
@@ -2959,7 +2946,8 @@ export class DriveFestivities {
       star.mesh.visible = true;
       const gy = groundAt(star.worldX, star.worldZ);
       star.mesh.position.set(star.worldX, gy + star.heightOffset + Math.sin(time * 2.8 + idx) * 0.45, star.worldZ);
-      star.mesh.rotation.y = time * 2.1 + idx;
+      const pulse = .9 + .1*Math.sin(time*3.1+idx);
+      star.mesh.scale.setScalar(1.82*pulse);
     }
 
     let chActive = 0;
@@ -3126,6 +3114,9 @@ export class DriveFestivities {
   }
 
   dispose(): void {
+    this.wishLight.map?.dispose();
+    this.wishLight.dispose();
+    for (const star of this.wishStars) this.scene.remove(star.mesh);
     this.ringGeo.dispose();
     this.timeline.dispose();
     this.livingWorld.dispose();

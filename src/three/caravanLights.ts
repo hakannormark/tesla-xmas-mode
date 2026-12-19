@@ -19,7 +19,7 @@ export function lightCaravan(model: T.Group) {
         strength = power * (1.-smoothstep(34.,76.,d)) * smoothstep(1.,3.,d);
         eye.xyz *= 1. - .07/d;
         gl_Position = projectionMatrix * eye;
-        gl_PointSize = clamp((240.+power*205.)/d, 2., 110.);
+        gl_PointSize = clamp((240.+power*258.)/d, 2., 110.);
       }`,
     fragmentShader: `
       varying float strength;
@@ -53,5 +53,5 @@ export function lightCaravan(model: T.Group) {
     for (const y of [1.43, 4.025]) bulbs.push(i * .2, y, -10.78);
   }
   row(trailer, bulbs, .95);
-  row(cab, [-.78,1.41,3.65, .78,1.41,3.65], 1.85);
+  row(cab, [-.78,1.41,3.65, .78,1.41,3.65], 2.45);
 }

@@ -1,3 +1,4 @@
+import type { TruckSpill } from './truckSpill';
 import * as THREE from 'three';
 import { geoDeltaMeters, type OsmMapSnapshot, type OsmPoint2D, type OsmRoadRibbon } from '../core/osmWorld';
 import type { ChristmasMapData } from './ChristmasMap';
@@ -721,6 +722,15 @@ export class AmbientTraffic {
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     this.group.visible = enabled;
+  }
+
+  addCaravanLight(spill: TruckSpill, center: THREE.Vector3) {
+    if (!this.group.visible) return;
+    for (const car of this.movingFleet) {
+      if (car.role !== 'semi_coca' || !car.group.visible) continue;
+      const p=car.group.position;
+      spill.add(center,p.x,p.z,Math.sin(car.smoothYaw),Math.cos(car.smoothYaw),car.glbVisual?.visible ? 8.2 : 7.8);
+    }
   }
 
   isEnabled(): boolean {

@@ -1,3 +1,4 @@
+import { SnowLight, snowField } from './snowLight';
 import { spruceBoughs, stringSpruce } from './spruceBoughs';
 import { shopApproach, buildPromenades, festiveBulbs, intersectsWalk, pavementMat, planPromenades, type Promenade } from './winterPavement';
 import { winterShrub } from './winterShrub';
@@ -1050,7 +1051,7 @@ export function updateChristmasMapAtmosphere(
   gigaSkylightMat.emissiveIntensity = (0.06 + nightFactor * 0.26) * (1 + beat * 0.12 + lightShow * 0.28);
 
   festiveBulbs.uniforms.night.value = nightFactor;
-  lightPool.opacity = 0.04 + nightFactor * 0.83;
+  lightPool.opacity = 0.035 + nightFactor * 0.50;
   const orbScale = 0.38 + nightFactor * 0.68 + lightShow * 0.25;
   lampOrbMat.color.copy(lampOrbBaseColor).multiplyScalar(orbScale);
   lantern.color.copy(lanternBaseColor).multiplyScalar(orbScale);
@@ -1349,6 +1350,7 @@ interface ModularBatchBuffer {
 }
 
 interface MapBuildJob {
+  snowLight: SnowLight;
   key: string;
   snapshot: OsmMapSnapshot;
   elevation?: (x: number, z: number) => number;
@@ -1493,6 +1495,7 @@ export class ChristmasMap {
 
   shiftActiveContent(offset: THREE.Vector3): void {
     this.activeContent.position.add(offset);
+    snowField.shift.value.set(this.activeContent.position.x,this.activeContent.position.z);
     this.villageLights.group.position.add(offset);
   }
 
@@ -1725,6 +1728,7 @@ export class ChristmasMap {
     this.activeContent.userData.disposed = true;
     this.villageLights.dispose();
     this.street.dispose();
+    snowField.atlas.value.dispose();
     this.activeContent.clear();
     this.group.clear();
   }
@@ -1752,6 +1756,8 @@ export class ChristmasMap {
     base?: number,
     color?: string
   ): void {
+    if (material === lightPool)
+      job.snowLight.stamp(x,z,Math.min(11,width*.81),Math.min(11,height*.85),yaw,.51,0);
     const gy = base ?? (job.elevation?.(x, z) ?? 0);
     detailTransform.position.set(x, y + gy, z);
     detailTransform.rotation.set(0, yaw, tilt, 'YXZ');
@@ -2001,6 +2007,7 @@ export class ChristmasMap {
       const foundation = levels[0] - 0.3;
       const nearDetail = b.centerX * b.centerX + b.centerZ * b.centerZ <= 140 * 140;
 
+      if (nearDetail) job.snowLight.building(b.footprint, height, heroHash);
       const shapeInfo = b.footprint.length >= 3
         ? analyzeFootprintShape(b.footprint)
         : {
@@ -3975,6 +3982,7 @@ export class ChristmasMap {
         this.jobAddDetail(job, aoShadowMat, p.x, 0.021, p.z, 0, 6.2 * scale, 6.2 * scale);
         const mesh = trees[i % 2];
         const dist2=p.x*p.x+p.z*p.z;
+        job.snowLight.stamp(p.x+1.12*scale,p.z+.82*scale,5.3*scale,2.7*scale,-.64,0,.85);
         const detailed=nearTrees.has(p);
         const planes = detailed || dist2 > 95 * 95 ? 2 : 3;
         if (detailed) {
@@ -4171,6 +4179,7 @@ export class ChristmasMap {
     job.group.add(this.celebrationGroup, this.street.group);
     job.group.position.set(0, 0, 0);
     this.activeContent = job.group;
+    snowField.activate(job.snowLight);
     this.group.add(this.activeContent);
 
     this.villageLights.group.position.set(0, 0, 0);
@@ -4237,6 +4246,7 @@ export class ChristmasMap {
         this.buildHouseMode = this.houseMode;
         this.discardPendingJob();
         this.pendingJob = {
+          snowLight: new SnowLight(),
           key: nextKey,
           snapshot,
           elevation,

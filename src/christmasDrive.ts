@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { truckSpill } from './three/truckSpill';
 import './styles/christmasDrive.css';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -1355,6 +1356,11 @@ if (!stage) {
       );
     }
     ambientTraffic.group.visible = !!snapshot && ambientTraffic.isEnabled() && !trial;
+    truckSpill.reset();
+    for (const truck of festivities.convoyPositions) {
+      truckSpill.add(avatar.position, truck.x, truck.z, Math.sin(truck.heading), -Math.cos(truck.heading), 7.8);
+    }
+    ambientTraffic.addCaravanLight(truckSpill, avatar.position);
 
     if (frame.isBraking && !wasBraking && time - lastBrakeJingleAt > 2.5 && hasActiveWorld) {
       festivities.audio.playBrakeJingle();
