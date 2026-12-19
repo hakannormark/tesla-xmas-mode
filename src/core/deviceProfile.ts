@@ -30,7 +30,7 @@ export function isMobilePhone(): boolean {
 }
 
 export function isConstrainedGpu(): boolean {
-  if (isTeslaBrowser()) return true;
+  if (isMobilePhone() || isTeslaBrowser()) return true;
   if (typeof navigator !== 'undefined') {
     const mem = (navigator as { deviceMemory?: number }).deviceMemory;
     if (typeof mem === 'number' && mem <= 2) return true;

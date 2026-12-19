@@ -77,6 +77,16 @@ En periodisk textur på 128 × 128 pixlar bakas en gång vid start. De fyra kana
 
 Butiksentréerna får varmt ljus från lyktorna och en krans med rosett och kulor i husets befintliga geometri. Dalen får en svag varm disrand vid skymning som tonas bort vid filmvisning. Fyra punkter per skorsten får fasta startpositioner. En vertexshader sköter vind, expansion och uttoning upp till 155 meter från släden. Det sparar en uppdatering av positionsbufferten per bild.
 
+## Westminster och minnesgränsen för fasader
+
+På 4a74815 kraschade Chrome på Mac med Playwrights Pixel 7-profil efter byte från Ludvika till Westminster i 34 km/h. JavaScript-heapen växte från 316 MiB till 1 547, 2 386 och 3 727 MiB före kraschen. Chrome HeapProfiler visade stora allokeringar i appendTransformedModularPart under stepPhase1Buildings. Väggmodulerna kopierades våning för våning till växande listor med koordinater och normaler.
+
+Varje kartbygge reserverar nu högst 180 000 hörn för de kopierade fasadmodulerna på mobil och Tesla, 650 000 på dator. Före kopiering räknas den största möjliga kostnaden för hela huset inklusive takdetaljer, hörn och dubbla arkader. Hus utanför 100 respektive 180 meter eller över gränsen använder befintlig enklare geometri med OSM-konturen. Mobil använder samma resurssnåla profil som Tesla. Sparat kvalitetsval gäller fortfarande. Ruttnamnet ligger ovanför knapparna på smala skärmar.
+
+Efter ändringen gav samma test 114 MiB i Ludvika och som mest 157 MiB i stickprov var 2,5 sekund under 30 sekunder efter ruttbytet. Värdena avser performance.memory.usedJSHeapSize i Chrome med --enable-precise-memory-info. De omfattar inte allt grafikminne, separata workers eller hela webbläsaren. Fysisk telefon återstår att testa.
+
+Kör `node test-westminster.mjs` och `node test-westminster.mjs --desktop` mot den lokala förhandsvisningen. Testet använder livekartor och OSRM, ökar farten till 90 km/h efter ruttbytet och kontrollerar även GPS-knappen. Gränsen 650 MiB är ett regressionstest för den observerade kraschen och ingen garanti för telefonens kapacitet.
+
 ## Bygg och jämför
 
 Kör från projektroten med bascommitten tillgänglig lokalt.

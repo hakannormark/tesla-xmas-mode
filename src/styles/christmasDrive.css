@@ -730,6 +730,8 @@ button:focus-visible, select:focus-visible, a:focus-visible, input:focus-visible
   cursor: pointer;
 }
 .terrain-trial a { color: #cbdbef; font-size: 0.7rem; }
+.demo-pill { grid-template-columns: minmax(0, 1fr); }
+.demo-pill-head strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .demo-pill-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
 .demo-speed-row { display: grid; gap: 0.22rem; font-size: 0.82rem; color: #d6e8f7; }
 .demo-speed-row input { width: 100%; accent-color: var(--gold); }
@@ -1309,6 +1311,9 @@ button:focus-visible, select:focus-visible, a:focus-visible, input:focus-visible
 
 @media (max-width: 640px) {
   .demo-preset-grid { grid-template-columns: 1fr; }
+  .demo-pill-head { flex-direction: column; align-items: stretch; gap: 0.25rem; }
+  .demo-pill-head strong { font-size: 0.8rem; white-space: nowrap; }
+  .demo-pill-actions button { flex: 1; padding-inline: 0.25rem; }
   .drive-header { inset: 0.55rem 0.55rem auto; }
   .drive-actions { flex-wrap: wrap; justify-content: flex-end; gap: 0.3rem; }
   .drive-left-stack { gap: 0.42rem; }

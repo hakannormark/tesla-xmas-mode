@@ -1,3 +1,4 @@
+import { facadeCost, facadeSlots } from './facadeBudget';
 import { SnowLight, snowField } from './snowLight';
 import { spruceBoughs, stringSpruce } from './spruceBoughs';
 import { shopApproach, buildPromenades, festiveBulbs, intersectsWalk, pavementMat, planPromenades, type Promenade } from './winterPavement';
@@ -1417,7 +1418,7 @@ interface MapBuildJob {
   buildingIndex: number;
   gigaCount: number;
   heroHouseCount: number;
-  modularBuildingCount: number;
+  facadeVerticesLeft: number;
   greenhouseCount: number;
   phase2Step: number;
   batchKeys?: THREE.Material[];
@@ -2344,6 +2345,8 @@ export class ChristmasMap {
         !church &&
         !isGiga &&
         !b.tesla &&
+        job.facadeVerticesLeft > 0 &&
+        b.centerX ** 2 + b.centerZ ** 2 <= (constrained ? 100 : 180) ** 2 &&
         (!constrained || Math.floor(heroHash * 100) % 2 === 0) &&
         b.footprint.length >= 3
       ) {
@@ -2364,7 +2367,9 @@ export class ChristmasMap {
         const styleData = getLoadedModularStyle(preferredStyle);
         const modRing = styleData ? simplifyModularFootprint(b.footprint) : [];
 
-        if (styleData && modRing.length >= 3) {
+        const cost = styleData ? facadeCost(styleData, modRing, stories) : Infinity;
+        if (styleData && modRing.length >= 3 && cost <= job.facadeVerticesLeft) {
+          job.facadeVerticesLeft -= cost;
           const modHeight = stories * 3.2;
           const modShape = outline(modRing);
           if (elevation) {
@@ -2452,7 +2457,7 @@ export class ChristmasMap {
             if (ev.len < 0.7) continue;
 
             // Symmetric equal-width wall division matching villor.py
-            const slotCount = Math.max(1, Math.round(ev.len / 3.65));
+            const slotCount = facadeSlots(ev.len);
             const slotW = ev.len / slotCount;
             const use2m = slotW < 2.85;
             const modBaseW = use2m ? 2 : 4;
@@ -2664,7 +2669,6 @@ export class ChristmasMap {
             base
           );
           job.buildingTargets.push({ id: b.id, x: b.centerX, roofY: modTopY, z: b.centerZ, isChurch: false });
-          job.modularBuildingCount++;
           if (job.buildingIndex % 4 === 0 && performance.now() - tStart >= budgetMs) {
             return false;
           }
@@ -4285,7 +4289,7 @@ export class ChristmasMap {
           buildingIndex: 0,
           gigaCount: 0,
           heroHouseCount: 0,
-          modularBuildingCount: 0,
+          facadeVerticesLeft: isConstrainedGpu() ? 180_000 : 650_000,
           greenhouseCount: 0,
           phase2Step: 0,
           batchMergeIdx: 0,
