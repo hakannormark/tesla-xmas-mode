@@ -1,3 +1,4 @@
+import { sidewalkTags } from './sidewalkTags';
 import type {
   OsmBiome,
   OsmBuilding,
@@ -670,6 +671,8 @@ export async function fetchAndExtractOsm(
         widthM,
         isMajor,
         highway: hw,
+        bridge: !!tags.bridge && tags.bridge !== 'no',
+        sidewalk: sidewalkTags(tags),
         lanes,
         oneway,
         maxspeed: Number.isFinite(maxspeed) && maxspeed >= 10 && maxspeed <= 160 ? maxspeed : undefined,

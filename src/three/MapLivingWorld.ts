@@ -27,6 +27,7 @@ interface SkaterNode {
 }
 
 interface CrownSnowman {
+  shadow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   group: THREE.Group;
   crown: THREE.Group;
   broomArm: THREE.Mesh;
@@ -556,7 +557,12 @@ export class MapLivingWorld {
 
       sm.visible = false;
       this.group.add(sm);
+      const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.6,2.2).rotateX(-Math.PI/2),
+        new THREE.MeshBasicMaterial({map:glowTex,color:'#071531',transparent:true,opacity:.67,depthWrite:false}));
+      shadow.visible = false;
+      this.group.add(shadow);
       this.snowmen.push({
+        shadow,
         group: sm,
         crown,
         broomArm,
@@ -1135,7 +1141,7 @@ export class MapLivingWorld {
         sm.placed = false;
       }
       if (!sm.placed && road) {
-        const spot = this.tryPlaceAlongStreet(road, center, heading, 34 + idx * 36, sm.side, 3.1, 1.4, mapData);
+        const spot = this.tryPlaceAlongStreet(road, center, heading, 34 + idx * 36, sm.side, 5.65, 1.4, mapData);
         if (spot) {
           sm.group.position.set(spot.x, spot.y, spot.z);
           sm.group.rotation.y = -spot.heading + (sm.side < 0 ? 0.55 : -0.55);
@@ -1145,11 +1151,16 @@ export class MapLivingWorld {
           sm.bounceTimer = 0;
         }
       }
-      sm.group.visible = sm.placed;
+      sm.shadow.visible = sm.group.visible = sm.placed;
       if (!sm.placed) continue;
       if (sm.bounceTimer > 0) sm.bounceTimer = Math.max(0, sm.bounceTimer - dt);
       const baseY = groundY(sm.group.position.x, sm.group.position.z);
       sm.group.position.y = baseY + (sm.bounceTimer > 0 ? Math.abs(Math.sin(sm.bounceTimer * 9)) * 0.65 : 0);
+      const {x,z} = sm.group.position;
+      sm.shadow.position.set(x,baseY+.049,z);
+      sm.shadow.rotation.set(-Math.atan((groundY(x,z+1)-groundY(x,z-1))*.5),0,
+        Math.atan((groundY(x+1,z)-groundY(x-1,z))*.5));
+      sm.shadow.material.opacity = .68 - .5*(sm.group.position.y-baseY);
       sm.broomArm.rotation.z = -0.65 + Math.sin(time * (sm.crowned ? 9 : 3.5) + sm.side) * 0.32;
       sm.halo.material.opacity = sm.crowned ? 0.65 : 0.08;
       if (sm.crowned) sm.crown.rotation.y = time * 1.8;
@@ -1180,7 +1191,7 @@ export class MapLivingWorld {
       this.signCooldownM = 185;
     }
     if (!this.magicalSignPlaced && this.signCooldownM <= 0 && road) {
-      const spot = this.tryPlaceAlongStreet(road, center, heading, 58, -1, 3.8, 1.0, mapData);
+      const spot = this.tryPlaceAlongStreet(road, center, heading, 58, -1, 5.35, 1.0, mapData);
       if (spot) {
         this.magicalSign.group.position.set(spot.x, spot.y, spot.z);
         this.magicalSign.group.rotation.y = -spot.heading + 0.14;

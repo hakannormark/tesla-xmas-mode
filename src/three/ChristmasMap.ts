@@ -1,3 +1,4 @@
+import { buildPromenades, festiveBulbs, intersectsWalk, pavementMat, planPromenades, type Promenade } from './winterPavement';
 import { winterShrub } from './winterShrub';
 import { bootPrint, shopWalk } from './snowWalk';
 import { bakeBankLight, RoadLanterns } from './roadLanterns';
@@ -1043,6 +1044,7 @@ export function updateChristmasMapAtmosphere(
   gigaSkylightMat.emissive.set(theme === 'cyber2099' ? '#1ec4dc' : '#3578b8');
   gigaSkylightMat.emissiveIntensity = (0.06 + nightFactor * 0.26) * (1 + beat * 0.12 + lightShow * 0.28);
 
+  festiveBulbs.uniforms.night.value = nightFactor;
   lightPool.opacity = 0.04 + nightFactor * 0.83;
   const orbScale = 0.38 + nightFactor * 0.68 + lightShow * 0.25;
   lampOrbMat.color.copy(lampOrbBaseColor).multiplyScalar(orbScale);
@@ -1371,6 +1373,8 @@ interface MapBuildJob {
   modularBatches: Map<THREE.Material, ModularBatchBuffer>;
   shops: Map<number, THREE.Matrix4[]>;
   walks: Walk[];
+  paths: Promenade[];
+  pathPlanner?: Generator<void>;
   lamps: {x:number; z:number; yaw:number}[];
   glbPlacements: Map<string, GlbHousePlacement[]>;
   buildingIndex: number;
@@ -1528,6 +1532,9 @@ export class ChristmasMap {
   animate(time: number, center: THREE.Vector3, passing: boolean): void {
     this.animCenter.copy(center).sub(this.activeContent.position);
     this.street.update(time, this.animCenter);
+    festiveBulbs.uniforms.center.value.copy(this.animCenter);
+    festiveBulbs.uniforms.clock.value = time;
+    festiveBulbs.uniforms.magic.value = passing ? 1 : 0;
     updateHouseLod(this.activeContent, this.animCenter);
     roadLanterns.update(this.animCenter, this.activeContent.position);
     this.villageLights.update(time, this.animCenter, passing);
@@ -3664,14 +3671,38 @@ export class ChristmasMap {
         }
         if (performance.now() - tStart >= budgetMs) return false;
       }
-      job.phase3Step = 1;
+      job.phase3Step = 10;
     }
 
+    if (job.phase3Step === 10) {
+      job.pathPlanner ??= planPromenades(roadSegs, snapshot.buildings, (p,r) =>
+        !nearSupercharger(p,r) && clearance.clear(p,r) &&
+        !snapshot.trees?.some(t => (t.x-p.x)**2 + (t.z-p.z)**2 < (r+.24)**2),
+        job.paths, isConstrainedGpu());
+      while (!job.pathPlanner.next().done) {
+        if (performance.now() - tStart >= budgetMs) return false;
+      }
+      job.pathPlanner = undefined;
+      if (job.paths.length) {
+        const {geo, lights} = buildPromenades(job.paths, groundY, p => {
+          this.jobAddDetail(job, lampIronMat, p.x, 1.86, p.z, 0, .09, 3.72, .09);
+          this.jobAddDetail(job, lampIronMat, p.x, .28, p.z, 0, .18, .56, .18);
+          this.jobAddDetail(job, lampOrbMat, p.x, 3.78, p.z, 0, .11, .13, .11);
+        }, job.walks);
+        this.addJobSurface(job, geo, pavementMat);
+        job.resources.geometries.push(lights);
+        if (lights.attributes.position.count) job.group.add(new THREE.Points(lights, festiveBulbs));
+      }
+      job.phase3Step = 1;
+      if (performance.now() - tStart >= budgetMs) return false;
+    }
+
+    const onPath = (p: OsmPoint2D,r: number) => job.paths.some(run => intersectsWalk(run,p,r));
     if (job.phase3Step === 1) {
       const planted: OsmPoint2D[] = [];
       const plant = (p: OsmPoint2D) => {
         if (
-          !nearSupercharger(p, 1.4) &&
+          !nearSupercharger(p, 1.4) && !onPath(p, .62) &&
           clearance.clear(p, 2.12) &&
           !planted.some(q => Math.hypot(p.x - q.x, p.z - q.z) < 4.4)
         ) {
@@ -3721,6 +3752,7 @@ export class ChristmasMap {
       let snowLanterns = 0;
       const plazaSpots: OsmPoint2D[] = [];
       for (const [wIdx, spot] of job.woodlands.entries()) {
+        if (onPath(spot, 1.8)) continue;
         const hit = nearestRoadSeg(spot.x, spot.z, 60);
         const faceYaw = hit ? Math.atan2(hit.cx - spot.x, hit.cz - spot.z) : wIdx * 0.8;
         if (wIdx % 2 === 0 && marketStalls < 8 && !nearSupercharger(spot, 2.0) && clearance.clear(spot, 1.8) &&
@@ -3768,7 +3800,7 @@ export class ChristmasMap {
     if (job.phase3Step === 2) {
       const ornaments: { x: number; z: number; radius: number }[] = [];
       const available = (p: OsmPoint2D, radius: number) =>
-        !nearSupercharger(p, radius) &&
+        !nearSupercharger(p, radius) && !onPath(p,radius) &&
         clearance.clear(p, radius) &&
         !planted.some(tree => Math.hypot(p.x - tree.x, p.z - tree.z) < radius + 2.12) &&
         !ornaments.some(q => Math.hypot(p.x - q.x, p.z - q.z) < radius + q.radius);
@@ -3826,7 +3858,7 @@ export class ChristmasMap {
       const landscapeOccupied: OsmPoint2D[] = [...planted];
       const landscapeClear = (pt: OsmPoint2D, r: number) =>
         Math.hypot(pt.x, pt.z) < 255 &&
-        !nearSupercharger(pt, r + 1.0) &&
+        !nearSupercharger(pt, r + 1.0) && !onPath(pt,r) &&
         clearance.clear(pt, r) &&
         !landscapeOccupied.some(q => Math.hypot(q.x - pt.x, q.z - pt.z) < r + 2.4) &&
         !ornaments.some(q => Math.hypot(q.x - pt.x, q.z - pt.z) < r + q.radius);
@@ -4182,7 +4214,7 @@ export class ChristmasMap {
           lakes: [],
           woodlands: [],
           yards: [],
-          shops: new Map(), walks: [], lamps: [],
+          shops: new Map(), walks: [], lamps: [], paths: [],
           roadLights: [], lanterns: [],
           vents: [],
           buildingTargets: [],

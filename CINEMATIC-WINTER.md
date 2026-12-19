@@ -51,6 +51,14 @@ Björkar och stenar inom 95 m kan få bärbuskar med bakad ljussättning. Buskar
 
 Välj **Inställningar → Julkaravan** med GLB-fordon aktiva. Två punktmoln följer dragbil och släp var för sig. De ger strålkastarna och släpets 126 lampor en varm ljusgård som tonas ut mellan 34 och 76 m. Karavanens äldre fordonsmodell behåller sina tidigare ljus.
 
+## Trottoarer och ljusslingor
+
+Se Spelmansvägen i FSD-vyn. Gångytorna har kantsten, spår i packad snö och varma ljusfläckar under stolparna. Längs längre sträckor promenerar personer som stannar och vinkar. De delar tidigare instansgrupper med åskådarna. Skuggorna under de interaktiva snögubbarna följer marklutningen och blir svagare när snögubbarna hoppar.
+
+När nya OSM-data hämtas läses sidewalk, sidewalk:both, sidewalk:left och sidewalk:right i vägens nodordning. Märkning med no eller separate stänger av den dekorativa remsan på den sidan. Separat kartlagda gångvägar återges inte av den här funktionen. När sidouppgifter saknas, bland annat i den lokala demon, används närhet till byggnader inom 27 meter på utvalda lokalgator. Tunnlar, broar och större vägar hoppas över. Gångytorna är en visuell tolkning. Privata infarter och andra objekt som saknas i vägunderlaget kan inte få egna avbrott.
+
+Planeringen körs i delar. Varje remsa kontrolleras mot kartans vägar, hus, vatten, träd och laddplatser. För Tesla-profilen används 115 m radie och högst 220 provpunkter. Högst 24 ljusslingor läggs till per kartområde. Kantsten, gångytor och kablar delar geometri. Lamporna ligger i ett gemensamt punktmoln som lyser upp nära släden och tonas ut mellan 58 och 110 meter. Gångspåren ligger i en återanvänd textur.
+
 ## Bygg och jämför
 
 Kör från projektroten med bascommitten tillgänglig lokalt.
@@ -69,6 +77,7 @@ node test-snowbanks.mjs
 node test-winter-team.mjs
 node test-road-lanterns.mjs
 node test-street-details.mjs
+node test-pavement.mjs
 node benchmark-winter.mjs
 node test-winter.mjs
 ```
@@ -77,12 +86,12 @@ Mätningen använder headless Chrome på Mac med Tesla-identifikation, 1152 × 6
 
 | Mätvärde | Original | Filmisk vinter |
 | --- | ---: | ---: |
-| Bilder/s | 60,0 | 60,0 |
-| Bildtid median / p95 i ms | 16,7 / 16,8 | 16,7 / 16,7 |
-| Ritanrop median / p95 | 1 234 / 1 278 | 649 / 715 |
-| Trianglar median / p95 | 2 054 086 / 2 077 164 | 802 440 / 847 451 |
+| Bilder/s | 59,9 | 60,0 |
+| Bildtid median / p95 i ms | 16,7 / 16,7 | 16,7 / 16,8 |
+| Ritanrop median / p95 | 1 234 / 1 277 | 653 / 719 |
+| Trianglar median / p95 | 2 052 356 / 2 077 160 | 814 708 / 863 347 |
 
-Medianen sjönk 47 % för ritanrop och 61 % för trianglar jämfört med originalet. Föregående kartversion bd84a66 uppmättes till 60,0 bilder/s, 645 ritanrop och 796 878 trianglar i median på samma profil. Med de nya detaljerna uppmättes först 844 708 trianglar. Efter förenkling av taksnö, istappar och drivor ligger medianen 0,7 % över föregående publicering. Små skillnader mellan provkörningarna ryms inom normal variation vid 60 Hz.
+Medianen sjönk 47 % för ritanrop och 60 % för trianglar jämfört med originalet. Föregående kartversion 04c466c uppmättes till 60,0 bilder/s, 649 ritanrop och 802 440 trianglar i median på samma profil. Med trottoarerna och ljusslingorna tillkom fyra ritanrop och cirka 1,5 % fler trianglar i median. Små skillnader mellan provkörningarna ryms inom normal variation vid 60 Hz.
 
 Funktionstestet kör Ludvikademon i 15 km/h med svensk språkinställning. Det trycker två gånger på satellittåget, kontrollerar poäng, videons bildbredd och förflutna speltid, stänger filmen och öppnar originalet. Klickpositionen förutsätter standardkameran och den aktuella demorutten. En separat GPS-kontroll fick HTTP 200 från OpenStreetMap och visade Spelmansvägen följt av Nissbovägen.
 

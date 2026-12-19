@@ -40,6 +40,8 @@ export interface OsmRoadRibbon {
   widthM: number;
   isMajor: boolean;
   highway?: string;
+  bridge?: boolean;
+  sidewalk?: {left?: boolean; right?: boolean};
   lanes?: number;
   oneway?: -1 | 0 | 1;
   maxspeed?: number;
