@@ -1,3 +1,4 @@
+import { powderMap } from './powder';
 import { truckShader, truckSpill } from './truckSpill';
 import { snowField, snowLookup } from './snowLight';
 import * as THREE from 'three';
@@ -42,7 +43,7 @@ export function createWinterGround(baseColor = '#a6bce0', roughness = 0.93, bank
   material.onBeforeCompile = shader => {
     shader.uniforms.snowField = snowField.atlas;
     shader.uniforms.snowShift = snowField.shift;
-    shader.uniforms.trackAtlas = {value: tracks};
+    shader.uniforms.powderMap = {value: powderMap};
     shader.uniforms.uTime = uniforms.uTime;
     shader.uniforms.uDaylight = uniforms.uDaylight;
     shader.uniforms.uVehiclePos = uniforms.uVehiclePos;
@@ -67,7 +68,7 @@ export function createWinterGround(baseColor = '#a6bce0', roughness = 0.93, bank
       );
     shader.fragmentShader =
       (bank ? 'varying float vLampLight;' : '') +
-      'uniform sampler2D trackAtlas; uniform float uTime;\nuniform float uDaylight;\nuniform vec3 uVehiclePos;\nuniform vec2 uVehicleDir;\nuniform float uHeadlight;\nuniform vec3 uGroundTint;\nvarying vec3 vSnowWorldPos;\n' +
+      'uniform sampler2D powderMap; uniform float uTime;\nuniform float uDaylight;\nuniform vec3 uVehiclePos;\nuniform vec2 uVehicleDir;\nuniform float uHeadlight;\nuniform vec3 uGroundTint;\nvarying vec3 vSnowWorldPos;\n' +
       snowLookup + snowNoise +
       shader.fragmentShader
         .replace(
@@ -79,15 +80,16 @@ export function createWinterGround(baseColor = '#a6bce0', roughness = 0.93, bank
             winterNoise(vSnowWorld * 0.065) * 3.0;
           float drifts = 0.5 + 0.5 * cos(sweep);
           float broad = winterNoise(vSnowWorld * 0.075);
-          // Warp and rotate the grain away from the straight tracks baked into the road atlas.
           vec2 wind = mat2(.8,.6,-.6,.8) * vSnowWorld;
-          float powder = texture2D(trackAtlas,wind*.124+vec2(broad,drifts)*.54).r;
-          float fineGrain = texture2D(trackAtlas,wind.yx*.57+vec2(drifts,broad)).r;
+          vec4 ripple = texture2D(powderMap,wind*vec2(.13,.21)+vec2(broad,drifts)*.24);
+          vec4 frost = texture2D(powderMap,wind.yx*.49);
+          float powder = ripple.r;
+          float fineGrain = frost.r*.68+.32*frost.a;
           vec3 cool = vec3(.56, .65, .81);
           vec3 warm = vec3(1.14, 1.10, 1.06);
           diffuseColor.rgb *= mix(cool, warm, broad * 0.68 + drifts * 0.27);
           diffuseColor.rgb *= (0.82 + 0.24 * smoothstep(0.15, 0.9, broad * 0.64 + drifts * 0.36))
-            * (0.78 + 0.22 * powder + 0.14 * fineGrain);
+            * (.69 + .45 * powder + .19 * fineGrain);
           diffuseColor.rgb *= mix(vec3(.80, .80, .89), vec3(1.06, 1.07, 1.08), uDaylight);
           diffuseColor.rgb *= uGroundTint;
           `,
@@ -105,7 +107,8 @@ export function createWinterGround(baseColor = '#a6bce0', roughness = 0.93, bank
           #include <normal_fragment_maps>
           float driftSlope = sin(sweep) * 0.095 + sin(sweep * 2.6 + broad * 5.0) * 0.032 + (fineGrain - 0.5) * 0.055;
           vec3 windNormal = mat3(viewMatrix) * vec3(0.82, 0.0, 0.57);
-          normal = normalize(normal + windNormal * driftSlope);
+          vec2 facets = mat2(.8,-.6,.6,.8)*((ripple.gb-.5)*.49+(frost.bg-.5)*.22);
+          normal = normalize(normal + windNormal * driftSlope + mat3(viewMatrix)*vec3(facets.x,0.,facets.y));
           `,
         )
         .replace(
@@ -209,6 +212,7 @@ export function createWinterRoad(lamps: THREE.Vector4[]): THREE.MeshPhysicalMate
     shader.uniforms.truckBeams = { value: truckSpill.beams };
     shader.uniforms.uLamps = { value: lamps };
     shader.uniforms.trackAtlas = { value: tracks };
+    shader.uniforms.powderMap = { value: powderMap };
     shader.uniforms.uTime = uniforms.uTime;
     shader.uniforms.uDaylight = uniforms.uDaylight;
     shader.uniforms.uAuroraTint = uniforms.uAuroraTint;
@@ -224,7 +228,7 @@ export function createWinterRoad(lamps: THREE.Vector4[]): THREE.MeshPhysicalMate
         '#include <begin_vertex>\nvJunction = junctionBlend; vRoadWidth = roadWidth; vLanes = laneCount; vRoad = uv;\nvec3 roadPoint = (modelMatrix * vec4(transformed, 1.0)).xyz; vRoadWorld = roadPoint.xz; vRoadY = roadPoint.y;',
       );
     shader.fragmentShader =
-      'uniform sampler2D trackAtlas; uniform float uTime;\nuniform float uDaylight;\nuniform vec4 uLamps[4]; uniform vec3 uAuroraTint;\nuniform vec3 uVehiclePos;\nuniform vec2 uVehicleDir;\nuniform float uBraking;\nuniform float uHeadlight;\nuniform float uBeat;\nvarying float vJunction;\nvarying float vLanes;\nvarying float vRoadWidth;\nvarying vec2 vRoad;\nvarying vec2 vRoadWorld; varying float vRoadY;\n' +
+      'uniform sampler2D powderMap; uniform sampler2D trackAtlas; uniform float uTime;\nuniform float uDaylight;\nuniform vec4 uLamps[4]; uniform vec3 uAuroraTint;\nuniform vec3 uVehiclePos;\nuniform vec2 uVehicleDir;\nuniform float uBraking;\nuniform float uHeadlight;\nuniform float uBeat;\nvarying float vJunction;\nvarying float vLanes;\nvarying float vRoadWidth;\nvarying vec2 vRoad;\nvarying vec2 vRoadWorld; varying float vRoadY;\n' +
       snowLookup + truckShader + snowNoise +
       shader.fragmentShader
         .replace(
@@ -235,7 +239,8 @@ export function createWinterRoad(lamps: THREE.Vector4[]): THREE.MeshPhysicalMate
           float across = abs(vRoad.x - 0.5);
           float slushMacro = winterNoise(vRoadWorld * 0.42);
           float speckles = winterNoise(vRoadWorld * 4.2);
-          float fineAgg = texture2D(trackAtlas, vRoadWorld * .42).r;
+          vec4 flakes = texture2D(powderMap, vRoadWorld * .42);
+          float fineAgg = flakes.r;
           // Map one half of the two-lane texture per OSM lane, in metres along the road.
           vec2 trackUV = vec2(vRoad.x * vLanes * .5, vRoad.y * .1);
           trackUV.x += .009*sin(vRoad.y*.63)+.005*sin(vRoad.y*1.32);
@@ -244,14 +249,14 @@ export function createWinterRoad(lamps: THREE.Vector4[]): THREE.MeshPhysicalMate
           float lateral = (fract(vRoad.x * vLanes) - 0.5) * laneWidth;
           float wander = winterNoise(vec2(vRoad.y * 0.09, floor(vRoad.x * vLanes))) - 0.5;
           float rutDist = abs(abs(lateral + wander * 0.26) - min(0.79, laneWidth * 0.31));
-          float edge = rutDist + (speckles - 0.5) * 0.085;
+          float edge = rutDist + (speckles - 0.5) * .14 + (fineAgg-.5)*.21;
           float ruts = 1.0 - smoothstep(0.085, 0.235 + slushMacro * 0.17, edge);
           float ridge = exp(-abs(edge - 0.32) * 14.0);
           float shoulder = smoothstep(0.33, 0.50, across + 0.07 * (slushMacro - 0.5));
           float puddle = smoothstep(0.59, 0.88, slushMacro) * ruts;
           vec3 ice = vec3(0.068, 0.094, 0.14) * (0.78 + 0.44 * speckles);
           vec3 crust = mix(vec3(0.38, 0.47, 0.59), vec3(0.66, 0.78, 0.91), shoulder);
-          crust *= 0.76 + 0.27 * slushMacro + 0.14 * fineAgg + 0.21 * ridge;
+          crust *= .59 + .31 * slushMacro + .42 * fineAgg + .34 * ridge;
           diffuseColor.rgb = mix(crust, ice, ruts * (1.0 - 0.58 * shoulder));
           vec3 churned = mix(vec3(.048,.065,.097), vec3(.56,.65,.79), compact * compact);
           diffuseColor.rgb = mix(diffuseColor.rgb, churned, .58 * (1. - shoulder));
@@ -273,7 +278,7 @@ export function createWinterRoad(lamps: THREE.Vector4[]): THREE.MeshPhysicalMate
           /* glsl */`
           #include <normal_fragment_maps>
           float grain = (fineAgg - 0.5) * (0.105 - 0.075 * rutSheen);
-          vec3 roadPerturb = mat3(viewMatrix) * vec3(grain, 0.0, (speckles - 0.5) * 0.08);
+          vec3 roadPerturb = mat3(viewMatrix) * vec3(grain + (flakes.g-.5)*.21, 0.0, (flakes.b-.5)*.23);
           normal = normalize(normal + roadPerturb);
           `,
         )
@@ -412,6 +417,9 @@ export function shapeChristmasSky(material: THREE.ShaderMaterial): void {
         vec3 hills = mix(valley*vec3(.86,.89,.92),uHorizonColor,aerial*.62);
         hills *= mix(.59,1.,smoothstep(.0,.32,uDaylight));
         float mask = (1.-.94*uSuperAurora*smoothstep(.04,.2,y)) * (1.-.55*uSkyFilm*smoothstep(.09,.19,y));
+        // Soft amber haze low over the valley, below the cinema surface.
+        float mist = 1.-smoothstep(.01,.135,abs(y-.042));
+        hills = mix(hills,vec3(.49,.356,.29),mist*.22*(1.-uSkyFilm));
         col = mix(col,hills,veil*mask*uValleyReady);
       }
       float curtainBase = 0.15+0.06*sin(az*5.0-uTime*0.07)+0.035*sin(az*9.0+0.4);

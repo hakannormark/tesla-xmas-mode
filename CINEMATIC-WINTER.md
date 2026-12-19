@@ -71,6 +71,12 @@ Högst två lastbilar inom 85 meter ger rörliga strålkastarreflexer och rött 
 
 Önskestjärnorna använder en gemensam textur med glans och ljuskärna. Varje stjärna kostar ett ritanrop i stället för två. Ett klick i demot gav 25 Julmagi med oförändrad träffyta.
 
+## Snöstruktur, butiksentréer och skorstensrök
+
+En periodisk textur på 128 × 128 pixlar bakas en gång vid start. De fyra kanalerna innehåller snöhöjd, lutning i två riktningar och iskorn. Den upptar 64 KiB före mipmap-nivåerna och kräver ingen nedladdning. Tak, snövallar och mark delar den. På vägar bryter den upp hjulspårens kanter medan den gamla spårtexturen ligger kvar för den packade snön. Testet kontrollerar att lutningarna stämmer med höjden även över kanterna.
+
+Butiksentréerna får varmt ljus från lyktorna och en krans med rosett och kulor i husets befintliga geometri. Dalen får en svag varm disrand vid skymning som tonas bort vid filmvisning. Fyra punkter per skorsten får fasta startpositioner. En vertexshader sköter vind, expansion och uttoning upp till 155 meter från släden. Det sparar en uppdatering av positionsbufferten per bild.
+
 ## Bygg och jämför
 
 Kör från projektroten med bascommitten tillgänglig lokalt.
@@ -101,10 +107,10 @@ Mätningen använder headless Chrome på Mac med Tesla-identifikation, 1152 × 6
 | --- | ---: | ---: |
 | Bilder/s | 60,0 | 60,0 |
 | Bildtid median / p95 i ms | 16,7 / 16,8 | 16,7 / 16,7 |
-| Ritanrop median / p95 | 1 234 / 1 278 | 659 / 713 |
-| Trianglar median / p95 | 2 066 018 / 2 091 286 | 826 396 / 875 039 |
+| Ritanrop median / p95 | 1 238 / 1 282 | 666 / 717 |
+| Trianglar median / p95 | 2 066 722 / 2 091 466 | 834 004 / 882 647 |
 
-Medianen sjönk 47 % för ritanrop och 60 % för trianglar jämfört med originalet. Föregående kartversion 28b80b0 gav 60,0 bilder/s, 656 ritanrop och 826 444 trianglar i median på samma profil. Bildfrekvensen ligger vid skärmens gräns. Mätningen visar inte hur mycket GPU-tid som finns kvar för fler effekter.
+Medianen sjönk 46 % för ritanrop och 60 % för trianglar jämfört med originalet. Föregående kartversion 7a7e5c9 gav 60,0 bilder/s, 659 ritanrop och 826 396 trianglar i median på samma profil. Den nya mätningen gav sju fler ritanrop och 0,9 % fler trianglar i median. Antalet adventsljus ändrades från tre till fyra mellan körningarna. Skärmens uppdateringsfrekvens begränsar jämförelsen av bildhastighet.
 
 Funktionstestet kör Ludvikademon i 15 km/h med svensk språkinställning. Det trycker två gånger på satellittåget, kontrollerar poäng, videons bildbredd och förflutna speltid, stänger filmen och öppnar originalet. Klickpositionen förutsätter standardkameran och den aktuella demorutten. En separat GPS-kontroll fick HTTP 200 från OpenStreetMap och visade Spelmansvägen följt av Nissbovägen.
 

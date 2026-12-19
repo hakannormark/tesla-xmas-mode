@@ -1,3 +1,4 @@
+import { powderMap } from './powder';
 import * as T from 'three';
 import atlasUrl from '../../julgatan/textures/butiker.webp';
 import { shop } from './winterShop';
@@ -64,6 +65,21 @@ export class WinterStreet {
   }
 
   constructor() {
+    this.structure.onBeforeCompile = (shader) => {
+      shader.uniforms.powderMap = { value: powderMap };
+      shader.vertexShader = 'varying vec2 driftUV; varying float snowCap;\n' +
+        shader.vertexShader.replace('#include <begin_vertex>', `
+          #include <begin_vertex>
+          driftUV = position.xz * .19 + instanceMatrix[3].xz * .037;
+          snowCap = smoothstep(.18,.37,color.b)*smoothstep(.2,.8,normal.y);
+        `);
+      shader.fragmentShader = 'uniform sampler2D powderMap; varying vec2 driftUV; varying float snowCap;\n' +
+        shader.fragmentShader.replace('#include <color_fragment>', `
+          #include <color_fragment>
+          vec3 relief = texture2D(powderMap,driftUV).rgb-.5;
+          diffuseColor.rgb *= 1.+snowCap*dot(relief,vec3(.53,.36,-.28));
+        `);
+    };
     const atlas = new T.TextureLoader().load(atlasUrl);
     atlas.colorSpace = T.SRGBColorSpace;
     atlas.anisotropy = isConstrainedGpu() ? 2 : 8;
@@ -71,16 +87,17 @@ export class WinterStreet {
     this.front.onBeforeCompile = (shader) => {
       shader.uniforms.streetCenter = { value: this.center };
       shader.vertexShader =
-        'uniform vec3 streetCenter; varying float approach;\n' +
+        'uniform vec3 streetCenter; varying float approach; varying vec3 localShop;\n' +
         shader.vertexShader.replace(
           '#include <begin_vertex>',
           `
         #include <begin_vertex>
+        localShop=position;
         vec3 delta=(instanceMatrix*vec4(position,1.)).xyz-streetCenter;
         approach=1.-smoothstep(6.,24.,length(delta.xz));`,
         );
       shader.fragmentShader =
-        'varying float approach;\n' +
+        'varying float approach; varying vec3 localShop;\n' +
         shader.fragmentShader.replace(
           '#include <color_fragment>',
           `
@@ -89,7 +106,13 @@ export class WinterStreet {
         float windowLight=smoothstep(.026,.245,texel.r-texel.b);
         vec3 lit=texel*vec3(3.1,2.36,1.39)*(1.+approach*.48);
         lit+=vec3(.225,.093,.027)*(.68+.32*approach);
-        diffuseColor.rgb=mix(texel*vec3(.59,.76,1.08),lit,windowLight);`,
+        // Project the two entrance lanterns onto the recessed jamb and shopfront.
+        vec3 offset=vec3(abs(localShop.x)-1.45,localShop.y-3.3,localShop.z-4.98);
+        float lantern=1./(1.+dot(offset,offset)*2.8);
+        float footing=smoothstep(.0,.84,localShop.y);
+        vec3 wall=texel*vec3(.67,.79,1.04)*(.54+.46*footing);
+        diffuseColor.rgb=mix(wall,lit,windowLight)
+          +vec3(1.,.44,.115)*lantern*(.45+approach*.34+texel.r);`,
         );
     };
   }

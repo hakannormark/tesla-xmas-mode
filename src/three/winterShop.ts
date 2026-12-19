@@ -189,6 +189,29 @@ export function shop(id: number, upper: boolean) {
     box(bayX, 3.63, front + .36, .295 * w, .14, .95, snow, .32);
     box(bayX, 3.25, front + .76, .29 * w, .2, .08, id % 2 ? 0x254033 : 0x8e2221);
   }
+  // Merge the spruce wreath, ribbon and brass ornaments into the existing detail batch.
+  const wreath = new T.TorusGeometry(.44, .119, 5, 24);
+  const needles = wreath.getAttribute('position');
+  for (let i=0; i<needles.count; i++) {
+    const angle=Math.atan2(needles.getY(i),needles.getX(i));
+    const r=1+.07*Math.cos(12*angle);
+    needles.setXY(i,needles.getX(i)*r,needles.getY(i)*r);
+  }
+  wreath.translate(0,3.54,front-.16);
+  paint(wreath,0x32734a);
+  for (let i=0; i<12; i++) {
+    const angle=i*Math.PI/6;
+    const bead=new T.OctahedronGeometry(i%2 ? .074 : .059);
+    // Keep the entire batch indexed like the boxes and trim.
+    bead.setIndex([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23]);
+    bead.translate(.46*Math.cos(angle),3.54+.46*Math.sin(angle),front-.042);
+    paint(bead,i%2 ? 0xffcc66 : 0xec2726);
+  }
+  for(const sign of [-1,1]) {
+    const bow=new T.ConeGeometry(.142,.25,6).rotateZ(sign*1.35);
+    bow.translate(sign*.126,3.13,front+.02);
+    paint(bow,0xed222a);
+  }
   const chimneyX = w * 0.26;
   box(chimneyX, h + rise + 0.12, -0.84, 0.76, 2.7, 0.78, brick);
   box(chimneyX, h + rise + 1.39, -0.84, 0.95, 0.18, 0.98, iron);

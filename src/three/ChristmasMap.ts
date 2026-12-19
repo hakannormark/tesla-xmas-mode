@@ -215,6 +215,35 @@ const smokeMaterial = new THREE.PointsMaterial({
   color:'#e2ebf5', size:2.0, map:getSoftGlowTexture(), transparent:true,
   opacity:0.2, depthWrite:false, sizeAttenuation:true,
 });
+// Four static points per chimney. The map transform carries them across GPS
+// origin changes. Reuse the street clock and local viewer position.
+smokeMaterial.onBeforeCompile = shader => {
+  shader.uniforms.smokeTime = festiveBulbs.uniforms.clock;
+  shader.uniforms.smokeCenter = festiveBulbs.uniforms.center;
+  shader.vertexShader = 'uniform float smokeTime; uniform vec3 smokeCenter; varying float smokeAlpha;\n' +
+    shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      vec2 delta = position.xz-smokeCenter.xz;
+      float sq = dot(delta,delta);
+      if (sq > 24025.) {
+        gl_Position = vec4(2.,2.,2.,1.);
+        gl_PointSize = 1.;
+        smokeAlpha = 0.;
+        return;
+      }
+      float seed = floor(float(gl_VertexID)*.25)*2.71;
+      float age = fract(smokeTime*.195 + float(gl_VertexID % 4)*.25 + seed);
+      transformed += vec3(age*age*3.4,age*4.6,age*.63*sin(seed+age*3.8));
+      smokeAlpha = smoothstep(0.,.13,age)*(1.-smoothstep(.26,1.,age))
+        *(1.-smoothstep(8100.,24025.,sq));
+    `).replace('gl_PointSize = size;', 'gl_PointSize = size * (.92 + 2.5*age);')
+      .replace('#include <logdepthbuf_vertex>', 'gl_PointSize = min(gl_PointSize, 96.);\n#include <logdepthbuf_vertex>');
+  shader.fragmentShader = 'varying float smokeAlpha;\n' +
+    shader.fragmentShader.replace('#include <map_particle_fragment>', `
+      #include <map_particle_fragment>
+      diffuseColor.a *= smokeAlpha;
+    `);
+};
 const boxUnit = new THREE.BoxGeometry(1,1,1);
 const bulb = new THREE.IcosahedronGeometry(1,0);
 const lightPool = new THREE.MeshBasicMaterial({
@@ -1406,7 +1435,6 @@ interface MapBuildJob {
   detailIdx: number;
   phase4GlbEntries?: Array<[string, GlbHousePlacement[]]>;
   phase4GlbIdx: number;
-  smoke?: THREE.Points;
   superchargers: SuperchargerPlazaHandle[];
   superchargerSpots: Array<{ x: number; z: number; radius: number }>;
   gigaFacadeSlots: GigaFacadeSlot[];
@@ -1439,8 +1467,6 @@ export class ChristmasMap {
   private buildingTargets: ChristmasBuildingTarget[] = [];
   private buildKey?: string;
   private buildHouseMode?: HouseModelMode;
-  private vents: THREE.Vector3[] = [];
-  private smoke?: THREE.Points;
   private crossings = new Map<OsmRoadRibbon, CrossingEntry[]>();
   private signalLenses?: THREE.InstancedMesh;
   private signalLensMeta: Array<{ role: 'red' | 'amber' | 'green'; phase: number }> = [];
@@ -1583,20 +1609,6 @@ export class ChristmasMap {
       }
       if (colorDirty && this.signalLenses.instanceColor) this.signalLenses.instanceColor.needsUpdate = true;
     }
-    if (!this.smoke) return;
-    const position = this.smoke.geometry.attributes.position;
-    let used = 0;
-    for (let id = 0; id < this.vents.length; id++) {
-      const vent = this.vents[id];
-      if (Math.hypot(vent.x - this.animCenter.x, vent.z - this.animCenter.z) > 155) continue;
-      for (let i = 0; i < 4; i++) {
-        const age = (time * 0.27 + i * 0.25 + id * 0.43) % 1;
-        position.setXYZ(used++, vent.x + age * age * 3.1, vent.y + age * 4.1,
-          vent.z + Math.sin(age * 3.4 + id) * age * 0.66);
-      }
-    }
-    this.smoke.geometry.setDrawRange(0, used);
-    position.needsUpdate = true;
   }
 
   celebrateBuilding(id: string, x: number, roofY: number, z: number): boolean {
@@ -4133,14 +4145,14 @@ export class ChristmasMap {
       if (job.vents.length) {
         const geometry = new THREE.BufferGeometry();
         const attribute = new THREE.BufferAttribute(new Float32Array(job.vents.length * 12), 3);
-        attribute.setUsage(THREE.DynamicDrawUsage);
+        job.vents.forEach((v, i) => {
+          for (let k = 0; k < 4; k++) attribute.setXYZ(4 * i + k, v.x, v.y, v.z);
+        });
         geometry.setAttribute('position', attribute);
-        geometry.setDrawRange(0, 0);
         job.resources.geometries.push(geometry);
         const smoke = new THREE.Points(geometry, smokeMaterial);
         smoke.frustumCulled = false;
         job.group.add(smoke);
-        job.smoke = smoke;
       }
 
       this.street.mount(job.shops, job.group, job.resources.instances);
@@ -4186,8 +4198,6 @@ export class ChristmasMap {
     this.activeResources = job.resources;
     activeSuperchargerMaps.set(this, job.superchargers);
     this.crossings = job.crossings;
-    this.vents = job.vents;
-    this.smoke = job.smoke;
     this.buildingTargets = job.buildingTargets;
     this.signalLenses = job.signalLenses;
     this.signalLensMeta = job.signalLensEntries.map(({ role, phase }) => ({ role, phase }));
