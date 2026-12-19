@@ -147,12 +147,47 @@ export function shop(id: number, upper: boolean) {
       box(sign * (w / 2 + 0.09), y, 0, 0.065, 0.86, 0.065, trim[id]);
     }
   }
-  for (let i = 0; i < 19; i++) {
-    const x = (i / 18 - 0.5) * w;
-    const lip = new T.SphereGeometry(1, 8, 5);
-    lip.scale(0.63, 0.135 + 0.055 * Math.sin(i * 2.7), 0.26);
-    lip.translate(x, h + 0.14 - 0.49 * Math.tan(pitch), front + 0.47);
-    paint(lip, snow);
+  // A continuous wind-shaped cornice replaces 19 overlapping spheres.
+  const lip = new T.CylinderGeometry(1, 1, w + .84, 7, 37).rotateZ(Math.PI / 2);
+  const edge = lip.getAttribute('position');
+  for (let i = 0; i < edge.count; i++) {
+    const x = edge.getX(i);
+    const depth = .22 + .042*Math.sin(x*3.1 + id);
+    const thickness = .16 + .044*Math.sin(x*5.2) + .026*Math.cos(x*7.9);
+    edge.setXYZ(i, x, edge.getY(i)*thickness, edge.getZ(i)*depth);
+  }
+  lip.computeVertexNormals();
+  lip.translate(0, h + .14 - .49 * Math.tan(pitch), front + .47);
+  paint(lip, snow);
+  // Recessed dormers with a snowy hood, timber cheeks and divided glass.
+  // Sink their back edges into the roof plane, including steep gables.
+  if (rise > 2) {
+    for (const sign of [-1, 1]) {
+      const x = sign * w * .245;
+      const z = front * .62;
+      const y = h + .31 + rise * .43;
+      box(x, y + .44, z - .96, 1.52, 1.48, 1.94, timber[id]);
+      box(x, y + .58, z + .03, 1.18, .98, .10, trim[id]);
+      box(x, y + .58, z + .1, 1.02, .83, .06, sign < 0 || upper ? 0xffc073 : 0x3f5069);
+      box(x, y + .58, z + .15, .06, .86, .06, iron);
+      box(x, y + .65, z + .15, 1.04, .055, .06, iron);
+      box(x, y + .09, z + .13, 1.38, .11, .33, snow);
+      box(x, y + 1.2, z - .9, 1.82, .13, 2.45, iron, .12);
+      box(x, y + 1.33, z - .9, 1.88, .18, 2.54, snow, .12);
+    }
+  }
+  for (const sign of [-1, 1]) {
+    const x = sign * 1.45;
+    box(x, 3.32, front + .12, .09, .12, .38, iron);
+    box(x, 3.3, front + .28, .23, .42, .24, 0xffc073);
+    box(x, 3.55, front + .28, .4, .11, .39, iron);
+    box(x, 3.63, front + .28, .42, .07, .42, snow);
+    box(x, 3.06, front + .28, .31, .07, .31, iron);
+    // Snow-covered awnings stop short of the entrance.
+    const bayX = sign * w * .348;
+    box(bayX, 3.5, front + .36, .29 * w, .15, .91, id % 2 ? 0x254033 : 0x8e2221, .32);
+    box(bayX, 3.63, front + .36, .295 * w, .14, .95, snow, .32);
+    box(bayX, 3.25, front + .76, .29 * w, .2, .08, id % 2 ? 0x254033 : 0x8e2221);
   }
   const chimneyX = w * 0.26;
   box(chimneyX, h + rise + 0.12, -0.84, 0.76, 2.7, 0.78, brick);
@@ -164,6 +199,7 @@ export function shop(id: number, upper: boolean) {
     w,
     h,
     front,
+    eave: h + .08 - .49 * Math.tan(pitch),
     chimneyX,
     top: h + rise + 1.6,
   };

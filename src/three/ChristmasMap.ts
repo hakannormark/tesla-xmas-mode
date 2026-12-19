@@ -1,3 +1,5 @@
+import { winterShrub } from './winterShrub';
+import { bootPrint, shopWalk } from './snowWalk';
 import { bakeBankLight, RoadLanterns } from './roadLanterns';
 import { WinterStreet, winterHouse, type Walk } from './winterStreet';
 import spruceUrl from "../../julgatan/textures/gran.webp";
@@ -177,6 +179,8 @@ const churchWall = new THREE.MeshStandardMaterial({color:'#e4dccd', map: plaster
 const spireMat = new THREE.MeshStandardMaterial({color:'#263550', roughness:0.55, metalness:0.28});
 const graniteMat = new THREE.MeshStandardMaterial({color:'#4c5566', bumpMap: plasterTex.bumpMap, bumpScale: 0.22, roughness:0.90});
 const fenceWoodMat = new THREE.MeshStandardMaterial({color:'#6d472e', roughness:0.90});
+const shrub = winterShrub();
+const shrubMat = new THREE.MeshBasicMaterial({ vertexColors: true });
 const graniteRock = new THREE.DodecahedronGeometry(1, 0);
 const brick = new THREE.MeshStandardMaterial({color:'#683b43', map: plasterTex.map, bumpMap: plasterTex.bumpMap, bumpScale: 0.18, roughness:0.88});
 const eave = new THREE.MeshStandardMaterial({color:'#402b39',roughness:0.83});
@@ -198,7 +202,7 @@ const hat = coal.clone();
 const carrot = new THREE.MeshStandardMaterial({color:'#eb7a43',roughness:0.68});
 const scarfColors = ['#ba344a', '#3b8072', '#6c5593'] as const;
 const scarfMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.82 });
-const drift = new THREE.SphereGeometry(1,14,7);
+const drift = new THREE.SphereGeometry(1,10,6);
 const snowBall = new THREE.SphereGeometry(1,12,8);
 const topHat = new THREE.CylinderGeometry(1,1,1,10);
 const nose = new THREE.ConeGeometry(1,1,8).rotateX(Math.PI/2);
@@ -214,6 +218,7 @@ const lightPool = new THREE.MeshBasicMaterial({
   map:getSoftGlowTexture(),color:'#ffab56',transparent:true,opacity:0.65,blending:THREE.AdditiveBlending,
   depthWrite:false,
 });
+const footprint = bootPrint();
 const floorPlane = new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2);
 const aoShadowMat = new THREE.MeshBasicMaterial({
   map: getSoftGlowTexture(), color: '#050b1c', transparent: true, opacity: 0.74, depthWrite: false,
@@ -1737,7 +1742,7 @@ export class ChristmasMap {
     const gy = base ?? (job.elevation?.(x, z) ?? 0);
     detailTransform.position.set(x, y + gy, z);
     detailTransform.rotation.set(0, yaw, tilt, 'YXZ');
-    if (material === lightPool || material === aoShadowMat || material === zebraMat) detailTransform.scale.set(width, 1, height);
+    if (material === footprint || material === lightPool || material === aoShadowMat || material === zebraMat) detailTransform.scale.set(width, 1, height);
     else detailTransform.scale.set(width, height, depth);
     detailTransform.updateMatrix();
     let bucket = job.details.get(material);
@@ -1754,7 +1759,7 @@ export class ChristmasMap {
       bucket.colors.push('#ffffff');
     }
     // Match the local terrain tangent once per decal, avoiding hard clipping on slopes.
-    if (job.elevation && (material === lightPool || material === aoShadowMat)) {
+    if (job.elevation && (material === footprint || material === lightPool || material === aoShadowMat)) {
       const m = detailTransform.matrix.elements;
       const ex = (job.elevation(x+1,z)-job.elevation(x-1,z))*.5;
       const ez = (job.elevation(x,z+1)-job.elevation(x,z-1))*.5;
@@ -2162,6 +2167,18 @@ export class ChristmasMap {
               job.lanterns.push(local(sign*1.45,3.3,unit.front+.25));
               const foot = local(sign*unit.w*.28,0,unit.front+.55);
               this.jobAddDetail(job, lightPool, foot.x,.07,foot.z,streetYaw,5.6,6.2);
+            }
+            if (Math.hypot(b.centerX, b.centerZ) < 90) {
+              const door = local(0, 0, unit.front + .85);
+              const street = clearance.nearestStreet(door, 19);
+              if (street) shopWalk(door, street, id, clearance.clear, (x,z,angle) =>
+                this.jobAddDetail(job, footprint, x, .038, z, angle, .22, .42));
+              for (let i=0; i<12; i++) {
+                const px = (i / 12 - .46) * unit.w;
+                const drop = .12 + .32 * Math.pow(Math.sin(i * 5.3 + id), 2);
+                const tip = local(px, unit.eave - drop / 2, unit.front + .5);
+                this.jobAddDetail(job, icicleMaterial, tip.x, tip.y, tip.z, 0, .04, drop*sy, .04, 0, 0);
+              }
             }
             for(let k=0;k<=24;k++){
               const t=k/24;
@@ -3778,6 +3795,7 @@ export class ChristmasMap {
         const scale = 0.73 + (index % 4) * 0.09;
         const frontX = Math.sin(yaw), frontZ = Math.cos(yaw);
         this.jobAddDetail(job, aoShadowMat, x, 0.048, z, yaw, 2.45 * scale, 2.13 * scale);
+        this.jobAddDetail(job, powder, x, -.042, z, yaw, .94 * scale, .19 * scale, .75 * scale);
         this.jobAddDetail(job, snowmanSnow, x, 0.39 * scale, z, yaw, 0.48 * scale, 0.49 * scale, 0.46 * scale);
         this.jobAddDetail(job, snowmanSnow, x, 0.99 * scale, z, yaw, 0.34 * scale, 0.36 * scale, 0.34 * scale);
         this.jobAddDetail(job, snowmanSnow, x, 1.46 * scale, z, yaw, 0.28 * scale, 0.27 * scale, 0.28 * scale);
@@ -3875,7 +3893,12 @@ export class ChristmasMap {
             const sc = 0.72 + (hash % 0.65);
             this.jobAddDetail(job, aoShadowMat, px, 0.021, pz, 0, 2.8 * sc, 2.4 * sc);
             this.jobAddDetail(job, graniteMat, px, 0.38 * sc, pz, hash * 5.0, 1.15 * sc, 0.72 * sc, 0.92 * sc);
-            this.jobAddDetail(job, snow, px, 0.68 * sc, pz, hash * 5.0, 0.96 * sc, 0.28 * sc, 0.78 * sc);
+            this.jobAddDetail(job, powder, px, .87 * sc, pz, hash * 5, 1.07 * sc, .34 * sc, .85 * sc);
+            this.jobAddDetail(job, powder, px + .95 * sc, .59 * sc, pz + .45 * sc, hash * 2.1, .61 * sc, .21 * sc, .53 * sc);
+            if (ring < 95) {
+              this.jobAddDetail(job, shrubMat, px - 1.04, 0, pz + .63, ang, sc, sc, sc);
+              this.jobAddDetail(job, powder, px - .74, -.06, pz + .45, ang, 1.32, .39, .87);
+            }
             this.jobAddDetail(job, graniteMat, px + 0.95 * sc, 0.26 * sc, pz + 0.45 * sc, hash * 2.1, 0.65 * sc, 0.46 * sc, 0.58 * sc);
           }
         }
@@ -3960,6 +3983,11 @@ export class ChristmasMap {
         detailTransform.updateMatrix();
         birchTrunks.setMatrixAt(i, detailTransform.matrix);
         birchCrowns.setMatrixAt(i, detailTransform.matrix);
+        if (p.x*p.x + p.z*p.z < 95**2 && i % 3 !== 2) {
+          const x = p.x + Math.cos(yaw)*.84, z = p.z + Math.sin(yaw)*.84;
+          this.jobAddDetail(job, shrubMat, x, 0, z, yaw, scale, scale, scale);
+          this.jobAddDetail(job, powder, x, -.07, z, yaw, 1.23, .36, .76);
+        }
       });
       birchTrunks.castShadow = castTreeShadow;
       birchTrunks.receiveShadow = true;
@@ -3982,8 +4010,8 @@ export class ChristmasMap {
         const material = keys[job.detailIdx++];
         const bucket = job.details.get(material);
         if (bucket?.matrices.length) {
-          const geometry = material === logWood ? logBeam : material === bayWood ? bayGeometry : material === powder ? drift : material === hat ? topHat : material === graniteMat ? graniteRock : material === snowmanSnow || material === coal ? snowBall :
-            material === carrot ? nose : material === scarfMat ? scarf : material === starGold ? starGeometry : [lightPool, aoShadowMat, zebraMat].includes(material as THREE.MeshBasicMaterial) ? floorPlane :
+          const geometry = material === shrubMat ? shrub : material === logWood ? logBeam : material === bayWood ? bayGeometry : material === powder ? drift : material === hat ? topHat : material === graniteMat ? graniteRock : material === snowmanSnow || material === coal ? snowBall :
+            material === carrot ? nose : material === scarfMat ? scarf : material === starGold ? starGeometry : [footprint, lightPool, aoShadowMat, zebraMat].includes(material as THREE.MeshBasicMaterial) ? floorPlane :
             material === canopyWood || material === canopySnow ? canopyGeometry : material === firWreath ? fir :
             material === spireMat ? spireCone :
             material === icicleMaterial ? icicle : [lampOrbMat, berries, ...lightStrings].includes(material as THREE.MeshBasicMaterial) ? bulb :

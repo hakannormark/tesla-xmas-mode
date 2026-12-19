@@ -43,6 +43,14 @@ Vägmaterialet tar emot upp till fyra lyktpositioner inom 42 meter. Reflexerna f
 
 När ett kartområde byggs bakas gatlyktornas ljus in i snövallarna med en byte per hörnpunkt. Testet för ljuset kontrollerar bland annat gränser mellan sökrutor, uppdatering av kartan och förflyttning av GPS-origo.
 
+## Butiker, karavan och spår i snön
+
+Vid butikerna har jag lagt till markiser med snökant, entrélyktor och takkupor på de brantare taken. Takkuporna och markiserna ingår i butikens befintliga geometri. En sammanhängande snökant ersätter 19 överlappande klot per tak. Inom 90 m från kartområdets mitt får butikerna även istappar och korta gångspår i snön. Spåren följer markens lokala lutning och slutar vid kartans vägar, hus och vatten. De är dekorativa och visar inga verkliga gångvägar. En del avtryck kan döljas av snövallar.
+
+Björkar och stenar inom 95 m kan få bärbuskar med bakad ljussättning. Buskarna delar geometri och ritas i en instansgrupp. Snön över stenarna och kring snögubbarna använder samma material och geometri som drivorna.
+
+Välj **Inställningar → Julkaravan** med GLB-fordon aktiva. Två punktmoln följer dragbil och släp var för sig. De ger strålkastarna och släpets 126 lampor en varm ljusgård som tonas ut mellan 34 och 76 m. Karavanens äldre fordonsmodell behåller sina tidigare ljus.
+
 ## Bygg och jämför
 
 Kör från projektroten med bascommitten tillgänglig lokalt.
@@ -60,6 +68,7 @@ npm install --no-save --package-lock=false playwright-core@1.66.1
 node test-snowbanks.mjs
 node test-winter-team.mjs
 node test-road-lanterns.mjs
+node test-street-details.mjs
 node benchmark-winter.mjs
 node test-winter.mjs
 ```
@@ -69,11 +78,11 @@ Mätningen använder headless Chrome på Mac med Tesla-identifikation, 1152 × 6
 | Mätvärde | Original | Filmisk vinter |
 | --- | ---: | ---: |
 | Bilder/s | 60,0 | 60,0 |
-| Bildtid median / p95 i ms | 16,7 / 16,7 | 16,7 / 16,8 |
-| Ritanrop median / p95 | 1 244 / 1 284 | 645 / 712 |
-| Trianglar median / p95 | 2 061 354 / 2 096 934 | 796 878 / 841 889 |
+| Bildtid median / p95 i ms | 16,7 / 16,8 | 16,7 / 16,7 |
+| Ritanrop median / p95 | 1 234 / 1 278 | 649 / 715 |
+| Trianglar median / p95 | 2 054 086 / 2 077 164 | 802 440 / 847 451 |
 
-Medianen sjönk 48 % för ritanrop och 61 % för trianglar jämfört med originalet. Föregående kartversion 962666a uppmättes till 59,9 bilder/s, 651 ritanrop och 796 868 trianglar i median på samma profil. Små skillnader mellan provkörningarna ryms inom normal variation vid 60 Hz.
+Medianen sjönk 47 % för ritanrop och 61 % för trianglar jämfört med originalet. Föregående kartversion bd84a66 uppmättes till 60,0 bilder/s, 645 ritanrop och 796 878 trianglar i median på samma profil. Med de nya detaljerna uppmättes först 844 708 trianglar. Efter förenkling av taksnö, istappar och drivor ligger medianen 0,7 % över föregående publicering. Små skillnader mellan provkörningarna ryms inom normal variation vid 60 Hz.
 
 Funktionstestet kör Ludvikademon i 15 km/h med svensk språkinställning. Det trycker två gånger på satellittåget, kontrollerar poäng, videons bildbredd och förflutna speltid, stänger filmen och öppnar originalet. Klickpositionen förutsätter standardkameran och den aktuella demorutten. En separat GPS-kontroll fick HTTP 200 från OpenStreetMap och visade Spelmansvägen följt av Nissbovägen.
 

@@ -1,3 +1,4 @@
+import { lightCaravan } from './caravanLights';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { isConstrainedGpu } from '../core/deviceProfile';
@@ -80,6 +81,12 @@ function scheduleVehicleLoad<T>(task: () => Promise<T>): Promise<T> {
 
 // Share the finish across oncoming traffic and the interactive convoy.
 function winterFinish(mat: THREE.MeshStandardMaterial) {
+  if (mat.name.includes('langskylt') || mat.name.includes('bakdorr')) {
+    if (mat.map) mat.map.anisotropy = 4;
+    if (mat.emissiveMap) mat.emissiveMap.anisotropy = 4;
+    mat.emissive.setRGB(.73, .63, .49);
+    mat.emissiveIntensity = .85;
+  }
   const glass = mat.name.includes('panoramaglas');
   const paint = mat.name.includes('Pärlvit');
   if (mat.name.includes('Däckgummi')) {
@@ -122,6 +129,7 @@ function normalizeVehicleTemplate(raw: THREE.Group, id: VehicleGlbId): VehicleTe
   const root = new THREE.Group();
   raw.position.set(-center.x, -box.min.y, -center.z);
   root.add(raw);
+  if (id === 'semi_coca') lightCaravan(raw);
 
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
