@@ -3,6 +3,12 @@ import type { EnvironmentState, HolidayThemeId } from '../core/environment';
 import type { LiveWorldState } from '../core/liveWorldData';
 import { createMarsSurfaceTexture, createMoonSurfaceTexture } from './pixarMaterials';
 
+import tracksUrl from '../../julgatan/textures/spar.webp';
+
+const tracks = new THREE.TextureLoader().load(tracksUrl);
+tracks.wrapS = tracks.wrapT = THREE.RepeatWrapping;
+tracks.anisotropy = 4;
+
 const snowNoise = /* glsl */`
 float winterHash(vec2 p) {
   p = fract(p * vec2(127.31, 311.73));
@@ -182,6 +188,7 @@ export function createWinterRoad(): THREE.MeshPhysicalMaterial {
   material.userData.winterUniforms = uniforms;
   material.customProgramCacheKey = () => 'winter-road-wet-v4';
   material.onBeforeCompile = shader => {
+    shader.uniforms.trackAtlas = { value: tracks };
     shader.uniforms.uTime = uniforms.uTime;
     shader.uniforms.uDaylight = uniforms.uDaylight;
     shader.uniforms.uAuroraTint = uniforms.uAuroraTint;
@@ -197,7 +204,7 @@ export function createWinterRoad(): THREE.MeshPhysicalMaterial {
         '#include <begin_vertex>\nvJunction = junctionBlend; vRoadWidth = roadWidth; vLanes = laneCount; vRoad = uv;\nvRoadWorld = (modelMatrix * vec4(transformed, 1.0)).xz;',
       );
     shader.fragmentShader =
-      'uniform float uTime;\nuniform float uDaylight;\nuniform vec3 uAuroraTint;\nuniform vec3 uVehiclePos;\nuniform vec2 uVehicleDir;\nuniform float uBraking;\nuniform float uHeadlight;\nuniform float uBeat;\nvarying float vJunction;\nvarying float vLanes;\nvarying float vRoadWidth;\nvarying vec2 vRoad;\nvarying vec2 vRoadWorld;\n' +
+      'uniform sampler2D trackAtlas; uniform float uTime;\nuniform float uDaylight;\nuniform vec3 uAuroraTint;\nuniform vec3 uVehiclePos;\nuniform vec2 uVehicleDir;\nuniform float uBraking;\nuniform float uHeadlight;\nuniform float uBeat;\nvarying float vJunction;\nvarying float vLanes;\nvarying float vRoadWidth;\nvarying vec2 vRoad;\nvarying vec2 vRoadWorld;\n' +
       snowNoise +
       shader.fragmentShader
         .replace(
@@ -208,7 +215,11 @@ export function createWinterRoad(): THREE.MeshPhysicalMaterial {
           float across = abs(vRoad.x - 0.5);
           float slushMacro = winterNoise(vRoadWorld * 0.42);
           float speckles = winterNoise(vRoadWorld * 4.2);
-          float fineAgg = winterNoise(vRoadWorld * 14.5);
+          float fineAgg = texture2D(trackAtlas, vRoadWorld * .42).r;
+          // Map one half of the two-lane texture per OSM lane, in metres along the road.
+          vec2 trackUV = vec2(vRoad.x * vLanes * .5, vRoad.y * .1);
+          trackUV.x += .009*sin(vRoad.y*.63)+.005*sin(vRoad.y*1.32);
+          float compact = texture2D(trackAtlas, trackUV).r;
           float laneWidth = roadW / max(1.0, vLanes);
           float lateral = (fract(vRoad.x * vLanes) - 0.5) * laneWidth;
           float wander = winterNoise(vec2(vRoad.y * 0.09, floor(vRoad.x * vLanes))) - 0.5;
@@ -222,6 +233,8 @@ export function createWinterRoad(): THREE.MeshPhysicalMaterial {
           vec3 crust = mix(vec3(0.38, 0.47, 0.59), vec3(0.66, 0.78, 0.91), shoulder);
           crust *= 0.76 + 0.27 * slushMacro + 0.14 * fineAgg + 0.21 * ridge;
           diffuseColor.rgb = mix(crust, ice, ruts * (1.0 - 0.72 * shoulder));
+          vec3 churned = mix(vec3(.048,.065,.097), vec3(.56,.65,.79), compact * compact);
+          diffuseColor.rgb = mix(diffuseColor.rgb, churned, .72 * (1. - shoulder));
           vec3 packed = mix(vec3(0.085, 0.11, 0.15), vec3(0.16, 0.20, 0.27), winterNoise(vRoadWorld * 0.78));
           packed = mix(packed, vec3(0.46, 0.58, 0.72), shoulder * 0.52);
           diffuseColor.rgb = mix(diffuseColor.rgb, packed * (0.86 + 0.16 * speckles + 0.06 * fineAgg), vJunction);
@@ -297,6 +310,7 @@ export const moonDirection = new THREE.Vector3(-0.29,0.22,-0.93).normalize();
 export const marsDirection = new THREE.Vector3(0.46, 0.215, 0.86).normalize(); // Ecliptic SE/SSE sky
 
 export function shapeChristmasSky(material: THREE.ShaderMaterial): void {
+  material.uniforms.uSkyFilm = { value: 0 };
   material.uniforms.uMoonDirection = { value: moonDirection };
   material.uniforms.uMoonMap = { value: createMoonSurfaceTexture() };
   material.uniforms.uMoonPhase = { value: 0.5 };
@@ -345,7 +359,7 @@ export function shapeChristmasSky(material: THREE.ShaderMaterial): void {
       float lunarRadius = length(lunar);
       if (dot(dir,uMoonDirection) > 0.0 && lunarRadius < 3.0) {
         float fullness = 0.5 - 0.5 * cos(uMoonPhase * 6.28318);
-        float moonVis = (0.38 + 0.62 * fullness) * (0.28 + 0.72 * nightVis);
+        float moonVis = (1.0 - uSkyFilm) * (0.38 + 0.62 * fullness) * (0.28 + 0.72 * nightVis);
         col += vec3(0.53,0.65,1.0) * exp(-lunarRadius*lunarRadius*0.85) * 0.44 * moonVis;
         if (lunarRadius < 1.0) {
           vec3 normal = vec3(lunar,sqrt(max(0.0,1.0-dot(lunar,lunar))));
@@ -356,7 +370,7 @@ export function shapeChristmasSky(material: THREE.ShaderMaterial): void {
           float light = mix(0.24, 1.0, smoothstep(-0.22, 0.26, dot(normal, moonSun)));
           vec3 disk = mix(vec3(0.59,0.65,0.8),vec3(1.0,0.95,0.86),craters.r)*light;
           float diskMask = (1.0-smoothstep(0.966,1.0,lunarRadius)) * (0.45 + 0.55 * nightVis);
-          col = mix(col,disk,diskMask);
+          col = mix(col,disk,diskMask * (1.0 - uSkyFilm));
         }
       }
       // Red Planet Mars (magical Elon touch in upper winter sky with crisp desert basins & polar cap)
@@ -387,7 +401,7 @@ export function shapeChristmasSky(material: THREE.ShaderMaterial): void {
       }
       gl_FragColor = vec4(col, 1.0);
     `);
-  material.fragmentShader = 'uniform vec3 uMoonDirection;\nuniform sampler2D uMoonMap;\nuniform float uMoonPhase;\nuniform vec3 uMarsDirection;\nuniform sampler2D uMarsMap;\nuniform float uMarsVis;\n' + snowNoise + material.fragmentShader;
+  material.fragmentShader = 'uniform float uSkyFilm; uniform vec3 uMoonDirection;\nuniform sampler2D uMoonMap;\nuniform float uMoonPhase;\nuniform vec3 uMarsDirection;\nuniform sampler2D uMarsMap;\nuniform float uMarsVis;\n' + snowNoise + material.fragmentShader;
 }
 
 const midnightHorizonTarget = new THREE.Color('#344572');

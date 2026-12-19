@@ -78,7 +78,40 @@ function scheduleVehicleLoad<T>(task: () => Promise<T>): Promise<T> {
   });
 }
 
-function normalizeVehicleTemplate(raw: THREE.Group): VehicleTemplate {
+// Share the finish across oncoming traffic and the interactive convoy.
+function winterFinish(mat: THREE.MeshStandardMaterial) {
+  const glass = mat.name.includes('panoramaglas');
+  const paint = mat.name.includes('Pärlvit');
+  if (mat.name.includes('Däckgummi')) {
+    mat.color.set('#20232b');
+    mat.roughness = .83;
+  }
+  if (!glass && !paint) return;
+  mat.color.set(glass ? '#1b334d' : '#c91622');
+  mat.metalness = glass ? .53 : .24;
+  mat.roughness = glass ? .13 : .27;
+  mat.customProgramCacheKey = () => glass ? 'caravan-glass' : 'caravan-red';
+  mat.onBeforeCompile = shader => {
+    shader.vertexShader = 'varying vec3 cabLocal;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\ncabLocal=position;');
+    shader.fragmentShader = 'varying vec3 cabLocal;\n' + shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + (glass ? `
+        vec3 ray=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
+        float a=atan(ray.x,ray.z);
+        float line=.12+.055*sin(a*22.)+.024*sin(a*91.);
+        float sky=smoothstep(line-.015,line+.015,ray.y);
+        float gleam=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
+        totalEmissiveRadiance+=vec3(.035,.075,.14)*sky*(.45+.7*gleam);
+        totalEmissiveRadiance+=vec3(.18,.09,.032)*exp(-abs(ray.y-line)*45.)*pow(abs(sin(a*12.)),14.);
+      ` : `
+        float frost=smoothstep(3.78,3.90,cabLocal.y+.042*sin(cabLocal.x*21.)+.028*sin(cabLocal.z*33.));
+        diffuseColor.rgb*=.49+.51*smoothstep(.22,1.3,cabLocal.y);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.69,.78,.9),frost);
+      `));
+  };
+}
+
+function normalizeVehicleTemplate(raw: THREE.Group, id: VehicleGlbId): VehicleTemplate {
   raw.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(raw);
   const size = new THREE.Vector3();
@@ -105,6 +138,7 @@ function normalizeVehicleTemplate(raw: THREE.Group): VehicleTemplate {
         hasTransparentGlass = true;
       }
       const std = mat as THREE.MeshStandardMaterial;
+      if (id === 'semi_coca') winterFinish(std);
       if (std.emissiveMap || std.map) {
         if (std.emissiveMap) {
           std.emissiveIntensity = Math.min(0.85, std.emissiveIntensity ?? 0.5);
@@ -144,7 +178,7 @@ function loadVehicleTemplate(id: VehicleGlbId): Promise<VehicleTemplate | null> 
         loader.load(
           url,
           (gltf) => {
-            const tpl = normalizeVehicleTemplate(gltf.scene);
+            const tpl = normalizeVehicleTemplate(gltf.scene, id);
             templateCache.set(id, tpl);
             resolve(tpl);
           },

@@ -445,6 +445,7 @@ if (!stage) {
   let idleOrbitBlend = 0;
   let idleOrbitAngle = 0;
   let cinemaIdleMix = 0;
+  let skyFraming = 0;
   let idleOrbitDismissed = false;
   let wasStoppedWithManualTakeover = false;
 
@@ -889,6 +890,10 @@ if (!stage) {
           return;
         }
       }
+      if (festivities.tapStarlink(({ x, y, z }) => {
+        const p = projectToPx(x, y, z);
+        return p.visible && Math.hypot(p.sx - e.clientX, p.sy - e.clientY) < 32;
+      })) return;
       festivities.interact(
         e.clientX / Math.max(1, window.innerWidth),
         e.clientY / Math.max(1, window.innerHeight)
@@ -1446,6 +1451,16 @@ if (!stage) {
     orbit.update();
     camera.position.y = Math.max((activeElevation ? activeElevation(camera.position.x, camera.position.z) : 0) + 1.4, camera.position.y);
     camera.lookAt(orbit.target);
+    // Keep the road in the lower half and the sky vault clear of the HUD.
+    // Apply after OrbitControls so we don't change the user's orbit target.
+    const frameSky = alignWithHeading && cameraMode !== 'map' && festivities.skyCinema.isSkyVisible();
+    skyFraming = frameSky
+      ? THREE.MathUtils.damp(skyFraming, festivities.getSkyCinemaIntensity(), 4, dt)
+      : 0;
+    if (skyFraming > .001) {
+      const pitch = Math.atan2(orbit.target.y - camera.position.y, Math.hypot(orbit.target.x - camera.position.x, orbit.target.z - camera.position.z));
+      camera.rotateX(THREE.MathUtils.clamp(.015 - pitch, 0, .22) * skyFraming);
+    }
     if (alignWithHeading && cameraMode === 'chase') {
       cameraRoll = THREE.MathUtils.damp(
         cameraRoll,
@@ -1458,7 +1473,7 @@ if (!stage) {
       cameraRoll = THREE.MathUtils.damp(cameraRoll, 0, 5, dt);
     }
 
-    const targetFov = (cameraMode === 'map' ? 54 : 45) + speedNorm * 10 + flightFactor * 5 + idleOrbitBlend * 3.5;
+    const targetFov = (cameraMode === 'map' ? 54 : 45) + speedNorm * 10 + flightFactor * 5 + idleOrbitBlend * 3.5 + skyFraming * 7;
     if (Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 3);
       camera.updateProjectionMatrix();
@@ -1484,7 +1499,9 @@ if (!stage) {
     stage!.updateKeyShadowFocus(orbit.target, shadowOffset);
 
     const superAurora = festivities.getSuperAuroraIntensity();
-    const cinemaAurora = festivities.getSkyCinemaIntensity() * 0.48;
+    const film = festivities.getSkyCinemaIntensity();
+    if (sky.material.uniforms.uSkyFilm) sky.material.uniforms.uSkyFilm.value = film;
+    const cinemaAurora = film * 0.48;
     const effectiveSuperAurora = Math.max(superAurora, cinemaAurora);
     (magic as { setSuperAuroraBoost?: (active: boolean) => void }).setSuperAuroraBoost?.(superAurora > 0.01);
     sky.mesh.position.copy(camera.position);

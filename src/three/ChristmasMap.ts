@@ -1,3 +1,4 @@
+import spruceUrl from "../../julgatan/textures/gran.webp";
 import * as THREE from 'three';
 import { updateHouseLod } from './houseLod';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -374,7 +375,6 @@ const woodland = new THREE.MeshStandardMaterial({
   polygonOffsetFactor: 1,
   polygonOffsetUnits: 1,
 });
-const pine = new THREE.MeshLambertMaterial({ color: '#204937', vertexColors: true, side: THREE.DoubleSide });
 const walls = ['#ae4951','#e1a379','#4a7776','#9d756b','#d1b19a'].map(color =>
   new THREE.MeshStandardMaterial({color, map:timber, roughness: 0.84}));
 
@@ -523,8 +523,6 @@ const festiveWindowMats: THREE.MeshStandardMaterial[] = [
 ];
 const pane = new THREE.PlaneGeometry(1, 1);
 const icicle = new THREE.ConeGeometry(1,1,5).rotateZ(Math.PI);
-const trunk = new THREE.CylinderGeometry(0.68,1,1,7,1,true);
-const bark = new THREE.MeshStandardMaterial({color:'#524145',roughness:0.95});
 const icicleMaterial = new THREE.MeshStandardMaterial({color:'#c6e7f1',roughness:0.32,metalness:0.06});
 const lantern = new THREE.MeshBasicMaterial({color:'#ffbe66', toneMapped: false});
 
@@ -897,48 +895,19 @@ function analyzeFootprintShape(footprint: OsmPoint2D[]): FootprintShapeInfo {
   return { polyArea, obbW: bestW, obbD: bestD, fillRatio, aspect };
 }
 
-// Three interleaved whorls per tier. The narrow ridge on each bough
-// catches moonlight, while the needles project past the loaded snow.
-function spruceTier(snowCap: boolean): THREE.BufferGeometry {
-  const positions: number[] = [], indices: number[] = [], colors: number[] = [];
-  for (let layer = 0; layer < 3; layer++) {
-    const count = 15 - layer * 3;
-    for (let i = 0; i < count; i++) {
-      const angle = 2 * Math.PI * i / count + layer * 2.4;
-      const seed = i * 19.8 + layer * 7.7;
-      const length = (1 - layer * 0.27) * (0.92 + 0.13 * Math.sin(seed));
-      const height = layer * 0.26 + 0.08 * Math.cos(seed);
-      const width = length * (snowCap ? 0.20 : 0.29);
-      const start = positions.length / 3;
-      const vertex = (along: number, side: number, y: number, shade: number) => {
-        const d = along * length;
-        positions.push(d * Math.cos(angle) - side * width * Math.sin(angle),
-          height + y, d * Math.sin(angle) + side * width * Math.cos(angle));
-        colors.push(shade, shade, shade);
-      };
-      const lift = snowCap ? 0.052 : 0;
-      const tip = snowCap ? 0.84 + Math.cos(seed * 4) * 0.13 : 1.07;
-      vertex(0, 0, 0.55 + lift, 0.38);
-      vertex(0.65, -1, 0.07 + lift, 0.56);
-      vertex(0.58, 0, 0.24 + lift, 0.98);
-      vertex(0.65, 1, 0.07 + lift, 0.68);
-      vertex(tip, 0, lift - 0.045, 0.84);
-      indices.push(start,start+2,start+1, start,start+3,start+2,
-        start+2,start+4,start+1, start+2,start+3,start+4);
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions,3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors,3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
-const boughSnow = new THREE.MeshLambertMaterial({ color: '#c4d8ec', vertexColors: true, side: THREE.DoubleSide });
-const spruce = spruceTier(false);
-const spruceSnow = spruceTier(true);
-
+// Two textured silhouettes, shared across tile generations. Alpha testing
+// lets the sky, wishes and event sprites show through between the branches.
+const spruceAtlas = new THREE.TextureLoader().load(spruceUrl);
+spruceAtlas.colorSpace = THREE.SRGBColorSpace;
+const spruceMaterial = new THREE.MeshBasicMaterial({
+  map: spruceAtlas, alphaTest: 0.39, side: THREE.DoubleSide, color: 0x96b6dc,
+});
+const sprucePlanes = [0, 1].map(column => {
+  const geo = new THREE.PlaneGeometry();
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setX(i, (uv.getX(i) + column) / 2);
+  return geo;
+});
 
 function expandPolygon(points: OsmPoint2D[], amount: number): OsmPoint2D[] {
   if (points.length < 3 || amount <= 0) return points;
@@ -3839,20 +3808,28 @@ export class ChristmasMap {
       const tiers = [{ y: 0.84, r: 1.75, h: 2.05 }, { y: 1.79, r: 1.43, h: 1.87 },
         { y: 2.74, r: 1.07, h: 1.6 }, { y: 3.62, r: 0.74, h: 1.49 }];
       const treeScale = (p: OsmPoint2D) => 0.78 + Math.abs(Math.sin(p.x * 16.84 + p.z * 9.15)) * 0.49;
-      const trunks = new THREE.InstancedMesh(trunk, bark, planted.length);
-      const foliage = new THREE.InstancedMesh(spruce, pine, planted.length * tiers.length);
-      const caps = new THREE.InstancedMesh(spruceSnow, boughSnow, planted.length * tiers.length);
+      const trees = sprucePlanes.map((geo, column) => {
+        const mesh = new THREE.InstancedMesh(geo, spruceMaterial, Math.ceil(planted.length / 2) * 3);
+        mesh.count = 0;
+        mesh.castShadow = castTreeShadow;
+        mesh.name = 'Winter spruce ' + column;
+        return mesh;
+      });
       let festiveTrees = 0;
       planted.forEach((p, i) => {
         const scale = treeScale(p);
         const yaw = (p.x + p.z) * 0.7;
         const gy = groundY(p.x, p.z);
         this.jobAddDetail(job, aoShadowMat, p.x, 0.021, p.z, 0, 6.2 * scale, 6.2 * scale);
-        detailTransform.position.set(p.x, gy + 0.65 * scale, p.z);
-        detailTransform.rotation.set(0, yaw, 0);
-        detailTransform.scale.set(0.15 * scale, 1.3 * scale, 0.15 * scale);
-        detailTransform.updateMatrix();
-        trunks.setMatrixAt(i, detailTransform.matrix);
+        const mesh = trees[i % 2];
+        const planes = p.x * p.x + p.z * p.z > 95 * 95 ? 2 : 3;
+        detailTransform.position.set(p.x, gy + 2.7 * scale, p.z);
+        detailTransform.scale.set(3.2 * scale, 5.42 * scale, 1);
+        for (let j = 0; j < planes; j++) {
+          detailTransform.rotation.set(0, yaw + j * Math.PI / planes, 0);
+          detailTransform.updateMatrix();
+          mesh.setMatrixAt(mesh.count++, detailTransform.matrix);
+        }
         const nearRoad = !!clearance.nearestStreet(p, 18);
         const nearPlaza = plazaSpots.some(q => Math.hypot(p.x - q.x, p.z - q.z) < 22);
         const festive = (nearRoad || nearPlaza) && i % 2 === 0 && festiveTrees < 28;
@@ -3877,21 +3854,8 @@ export class ChristmasMap {
             }
           }
         }
-        tiers.forEach(({ y, r, h }, j) => {
-          detailTransform.position.set(p.x, gy + y * scale, p.z);
-          detailTransform.rotation.set(0, yaw + j * 0.24, 0);
-          detailTransform.scale.set(r * scale, h * scale, r * scale);
-          detailTransform.updateMatrix();
-          const index = i * tiers.length + j;
-          foliage.setMatrixAt(index, detailTransform.matrix);
-          caps.setMatrixAt(index, detailTransform.matrix);
-        });
       });
-      trunks.castShadow = castTreeShadow;
-      foliage.castShadow = castTreeShadow;
-      caps.castShadow = false;
-      for (const mesh of [trunks, foliage, caps]) {
-        mesh.receiveShadow = true;
+      for (const mesh of trees) {
         job.resources.instances.push(mesh);
         job.group.add(mesh);
       }

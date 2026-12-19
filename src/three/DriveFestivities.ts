@@ -617,6 +617,7 @@ export class DriveFestivities {
   private launchText = '';
   private time = 0;
   private eventHeading = 0;
+  private starlinkCaught = false;
   private lastHeading = 0;
   private lastCenter = new THREE.Vector3();
   private matchedStreet?: ReturnType<typeof streetAtCar>;
@@ -895,6 +896,7 @@ export class DriveFestivities {
     this.installFrostGestures(world);
 
     this.director.onEventStart(type => {
+      this.starlinkCaught = false;
       this.eventHeading = this.lastHeading;
       this.sleighAlert = 1.0;
       this.sleigh.triggerReaction('landmark');
@@ -2044,6 +2046,19 @@ export class DriveFestivities {
       );
     }
     this.audio.playGiftLaunch();
+  }
+
+  tapStarlink(hit: (point: THREE.Vector3) => boolean): boolean {
+    if (this.director.getActiveEvent()?.type !== 'starlink' || !this.events.hitStarlink(hit)) return false;
+    // Consume repeated hits without awarding again or launching a gift behind the satellite.
+    if (!this.starlinkCaught) {
+      this.starlinkCaught = true;
+      const { earned, combo } = this.awardTapPoints(25);
+      this.audio.playComboChime(combo);
+      this.announce(`🛰 Starlink · +${earned} ${i18n.t().drive.wishStarEarnedToast}`, 3.8);
+      this.checkMilestoneFireworks();
+    }
+    return true;
   }
 
   getTappableWishStars(): Array<{ id: string; x: number; y: number; z: number; onTap: () => void }> {

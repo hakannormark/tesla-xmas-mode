@@ -105,6 +105,13 @@ export class PixarElonRig {
     this.group.add(this.cybertruck.group);
   }
 
+  // Project only on pointer release. Prewarm can briefly show a tiny train.
+  hitStarlink(hit: (point: THREE.Vector3) => boolean): boolean {
+    if (!this.starlinkGroup.visible || this.starlinkGroup.scale.x < .5) return false;
+    const point = new THREE.Vector3();
+    return this.starlinkGroup.children.some(sat => hit(sat.getWorldPosition(point)));
+  }
+
   update(event: ActiveElonEvent | null, dt: number, time: number, anchors: ElonAnchorConfig): void {
     const type = event?.type ?? null;
     const p = event?.progress ?? 0;
