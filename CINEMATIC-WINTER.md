@@ -35,6 +35,14 @@ Välj släden och öppna **Inställningar → Filmisk**. De första nio sekunder
 
 Släden svävar även i vila. Tio mjuka skuggor under slädkorgen, medarna och renarna följer lokala lutningar och blir bredare och svagare med höjden. De är förenklade projektioner som kan klippa vid branta lutningsbyten. De ritas i ett anrop. Återkommande delar på renar och tömmar delar instanser som följer de animerade lederna. Kroppsdelar med formanimation behåller sin egen geometri.
 
+## Gatlyktor, snö och skymning
+
+Kör förbi lyktorna på Spelmansvägen i FSD-vy och byt sedan till Filmisk. Under skymningen skiljer ett blått dis de närmaste husen från kvarteren bakom. Slädens röda lack har högre ytsträvhet. Gatlyktorna har en varm kärna och en bredare ljusgård som förstärks när släden passerar.
+
+Vägmaterialet tar emot upp till fyra lyktpositioner inom 42 meter. Reflexerna följer vägens lokala lutning, kameran, hjulspåren och slasket. De tonas ned när en lykta lämnar urvalet. Vid byte av GPS-origo följer reflexerna med kartan. Beräkningen är en approximation som saknar skymning från passerande fordon. Den kräver mer arbete per synlig vägpixel men inga extra renderingspass. Dagsljus dämpar effekten.
+
+När ett kartområde byggs bakas gatlyktornas ljus in i snövallarna med en byte per hörnpunkt. Testet för ljuset kontrollerar bland annat gränser mellan sökrutor, uppdatering av kartan och förflyttning av GPS-origo.
+
 ## Bygg och jämför
 
 Kör från projektroten med bascommitten tillgänglig lokalt.
@@ -51,6 +59,7 @@ Kör i ett andra terminalfönster med Google Chrome installerat.
 npm install --no-save --package-lock=false playwright-core@1.66.1
 node test-snowbanks.mjs
 node test-winter-team.mjs
+node test-road-lanterns.mjs
 node benchmark-winter.mjs
 node test-winter.mjs
 ```
@@ -59,12 +68,12 @@ Mätningen använder headless Chrome på Mac med Tesla-identifikation, 1152 × 6
 
 | Mätvärde | Original | Filmisk vinter |
 | --- | ---: | ---: |
-| Bilder/s | 60,0 | 59,9 |
-| Bildtid median / p95 i ms | 16,7 / 16,7 | 16,7 / 16,7 |
-| Ritanrop median / p95 | 1 234 / 1 277 | 651 / 711 |
-| Trianglar median / p95 | 2 055 746 / 2 077 160 | 796 868 / 841 889 |
+| Bilder/s | 60,0 | 60,0 |
+| Bildtid median / p95 i ms | 16,7 / 16,7 | 16,7 / 16,8 |
+| Ritanrop median / p95 | 1 244 / 1 284 | 645 / 712 |
+| Trianglar median / p95 | 2 061 354 / 2 096 934 | 796 878 / 841 889 |
 
-Medianen sjönk 47 % för ritanrop och 61 % för trianglar jämfört med originalet. Föregående kartversion 5551fbf uppmättes till 834 ritanrop och 787 684 trianglar i median på samma profil. Det nya ekipaget innebär därmed cirka 22 % färre ritanrop och 1,2 % fler trianglar jämfört med den versionen. En skild kontroll med simulerad GPS (60.126399, 15.175947) och nätverk gav Spelmansvägen följt av Nissbovägen via OpenStreetMaps reservanrop efter HTTP 502 från Overpass.
+Medianen sjönk 48 % för ritanrop och 61 % för trianglar jämfört med originalet. Föregående kartversion 962666a uppmättes till 59,9 bilder/s, 651 ritanrop och 796 868 trianglar i median på samma profil. Små skillnader mellan provkörningarna ryms inom normal variation vid 60 Hz.
 
 Funktionstestet kör Ludvikademon i 15 km/h med svensk språkinställning. Det trycker två gånger på satellittåget, kontrollerar poäng, videons bildbredd och förflutna speltid, stänger filmen och öppnar originalet. Klickpositionen förutsätter standardkameran och den aktuella demorutten. En separat GPS-kontroll fick HTTP 200 från OpenStreetMap och visade Spelmansvägen följt av Nissbovägen.
 

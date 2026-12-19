@@ -56,7 +56,7 @@ export class VillageLights {
         float age = clock - passage;
         flash = (1. - smoothstep(0., 4.2, age)) * (0.84 + 0.16 * sin(age * 8.));
         fade = smoothstep(1., 5., -eye.z) * (1. - smoothstep(65., 155., -eye.z));
-        gl_PointSize = clamp((1580. + flash * 1850.) / max(1., -eye.z), 3., 190.);
+        gl_PointSize = clamp((2380. + flash * 1450.) / max(1., -eye.z), 3., 248.);
       }`,
     fragmentShader: `
       varying float flash;
@@ -64,9 +64,10 @@ export class VillageLights {
       void main() {
         vec2 p = gl_PointCoord * 2. - 1.;
         float r = length(p);
-        float halo = pow(max(0., 1. - r), 3.);
+        float halo = exp(-r*r*5.) * (1. - smoothstep(.7,1.,r));
+        float core = exp(-r*r*68.);
         float rays = exp(-min(abs(p.x),abs(p.y))*60.) * halo;
-        gl_FragColor = vec4(vec3(1., 0.54, 0.19), fade * (halo * (0.46 + flash) + rays * flash));
+        gl_FragColor = vec4(mix(vec3(1.,.50,.19),vec3(1.,.83,.56),core), fade * (halo * (.22 + flash*.30) + core*.55 + rays * flash*.65));
       }`,
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
   }));

@@ -979,8 +979,8 @@ export function createPixarSantaSleigh(winter = false): PixarSleighHandle {
       runnerTrimMat.emissiveIntensity = 0.95;
     } else {
       sleighHullMat.color.set(currentTheme === 'nordic' ? '#8c1622' : '#c80e2b');
-      sleighHullMat.metalness = 0.35;
-      sleighHullMat.roughness = 0.16;
+      sleighHullMat.metalness = winter ? 0.15 : 0.35;
+      sleighHullMat.roughness = winter ? 0.39 : 0.16;
       sleighHullMat.clearcoat = 1.0;
       sleighHullMat.clearcoatRoughness = 0.1;
       sleighHullMat.emissive.set('#000000');

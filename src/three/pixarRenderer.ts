@@ -346,9 +346,9 @@ export class PixarStage {
         this.hemiLight.intensity = 0.28 + d * 0.86 + b * 0.2;
         this.moonKeyLight.intensity = 0.44 + d * 1.15 + b * 0.24;
       }
-      this.scene.environmentIntensity = 0.36 + d * 0.42 - b * 0.11;
+      this.scene.environmentIntensity = 0.36 + d * 0.42 - b * 0.18;
       if (this.scene.fog instanceof THREE.FogExp2 && this.baseFogDensity > 0) {
-        this.scene.fog.density = this.baseFogDensity * (1.06 - d * 0.42);
+        this.scene.fog.density = this.baseFogDensity * (1.06 - d * 0.42 + b * (1 - d) * 1.12);
       }
     } else {
       this.hemiLight.intensity = 0.56 + d * 0.72 + b * 0.16;

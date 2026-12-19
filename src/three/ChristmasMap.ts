@@ -1,3 +1,4 @@
+import { bakeBankLight, RoadLanterns } from './roadLanterns';
 import { WinterStreet, winterHouse, type Walk } from './winterStreet';
 import spruceUrl from "../../julgatan/textures/gran.webp";
 import * as THREE from 'three';
@@ -67,7 +68,8 @@ function hashBuildingUnit(id: string): number {
   return (h >>> 0) / 4294967296;
 }
 
-const asphalt = createWinterRoad();
+const roadLanterns = new RoadLanterns();
+const asphalt = createWinterRoad(roadLanterns.slots);
 asphalt.polygonOffset = true;
 asphalt.polygonOffsetFactor = -1;
 asphalt.polygonOffsetUnits = -1;
@@ -187,7 +189,7 @@ const shutterMat = new THREE.MeshStandardMaterial({
 });
 const lightStringPalette = ['#fff4d4', '#fa4934', '#ffce80', '#ffe6ad', '#ffb44d'];
 const lightStrings = lightStringPalette.map(color => new THREE.MeshBasicMaterial({color, toneMapped: false}));
-const bankSnow = createWinterGround('#ccddf2', .86);
+const bankSnow = createWinterGround('#ccddf2', .86, true);
 bankSnow.vertexColors = true;
 const powder = createWinterGround('#ccddf2', 0.86);
 const snowmanSnow = new THREE.MeshStandardMaterial({color:'#fff4ea',roughness:0.76});
@@ -1352,6 +1354,8 @@ interface MapBuildJob {
   lakes: ChristmasMapData['lakes'];
   woodlands: OsmPoint2D[];
   yards: Array<{ x: number; z: number; yaw: number; index: number }>;
+  bankGeometry?: THREE.BufferGeometry;
+  roadLights: THREE.Vector3[];
   lanterns: THREE.Vector3[];
   vents: THREE.Vector3[];
   buildingTargets: ChristmasBuildingTarget[];
@@ -1520,6 +1524,7 @@ export class ChristmasMap {
     this.animCenter.copy(center).sub(this.activeContent.position);
     this.street.update(time, this.animCenter);
     updateHouseLod(this.activeContent, this.animCenter);
+    roadLanterns.update(this.animCenter, this.activeContent.position);
     this.villageLights.update(time, this.animCenter, passing);
     for (let i = 0; i < this.celebrationNodes.length; i++) {
       const node = this.celebrationNodes[i];
@@ -1894,7 +1899,8 @@ export class ChristmasMap {
     }
 
     if (job.phase0Step === 4) {
-      this.addJobSurface(job, snowbankGeometry(snapshot.roads, elevation, job.junctions), bankSnow);
+      job.bankGeometry = snowbankGeometry(snapshot.roads, elevation, job.junctions);
+      this.addJobSurface(job, job.bankGeometry, bankSnow);
       job.phase0Step = 5;
       if (performance.now() - tStart >= budgetMs) return false;
     }
@@ -3343,8 +3349,10 @@ export class ChristmasMap {
         }
         this.jobAddDetail(job, firWreath, px + ax * 0.11, 3.72, pz + az * 0.11, yaw, 0.22, 0.22, 0.22);
         this.jobAddDetail(job, berries, px + ax * 0.18, 3.92, pz + az * 0.18, 0, 0.06, 0.06, 0.06);
-        this.jobAddDetail(job, lightPool, px + ax * (armReach * 0.92), 0.062, pz + az * (armReach * 0.92), yaw, 10.2, 13.1);
-        job.lanterns.push(new THREE.Vector3(px + ax * armReach, groundY(px, pz) + 4.35, pz + az * armReach));
+        this.jobAddDetail(job, lightPool, px + ax * (armReach * 0.92), 0.042, pz + az * (armReach * 0.92), yaw, 12.2, 14.8);
+        const source = new THREE.Vector3(lampX, lampBase + 4.35, lampZ);
+        job.lanterns.push(source);
+        job.roadLights.push(source);
       };
       for (const lamp of snapshot.streetLamps ?? []) {
         const hit = nearestRoadSeg(lamp.x, lamp.z, 12);
@@ -3379,6 +3387,7 @@ export class ChristmasMap {
           traveled += len;
         }
       }
+      if (job.bankGeometry) bakeBankLight(job.bankGeometry, job.roadLights);
       job.phase2Step = 1;
       if (performance.now() - tStart >= budgetMs) return false;
     }
@@ -3768,8 +3777,8 @@ export class ChristmasMap {
         ornaments.push({ x, z, radius: 0.83 });
         const scale = 0.73 + (index % 4) * 0.09;
         const frontX = Math.sin(yaw), frontZ = Math.cos(yaw);
-        this.jobAddDetail(job, aoShadowMat, x, 0.022, z, 0, 1.45 * scale, 1.45 * scale);
-        this.jobAddDetail(job, snowmanSnow, x, 0.42 * scale, z, yaw, 0.46 * scale, 0.44 * scale, 0.46 * scale);
+        this.jobAddDetail(job, aoShadowMat, x, 0.048, z, yaw, 2.45 * scale, 2.13 * scale);
+        this.jobAddDetail(job, snowmanSnow, x, 0.39 * scale, z, yaw, 0.48 * scale, 0.49 * scale, 0.46 * scale);
         this.jobAddDetail(job, snowmanSnow, x, 0.99 * scale, z, yaw, 0.34 * scale, 0.36 * scale, 0.34 * scale);
         this.jobAddDetail(job, snowmanSnow, x, 1.46 * scale, z, yaw, 0.28 * scale, 0.27 * scale, 0.28 * scale);
         this.jobAddDetail(job, scarfMat, x, 1.25 * scale, z, yaw, 0.26 * scale, 0.19 * scale, 0.26 * scale, 0, undefined, scarfColors[index % scarfColors.length]);
@@ -4089,6 +4098,7 @@ export class ChristmasMap {
         this.spawnCelebrationStar(target.x, target.roofY, target.z);
       }
     }
+    roadLanterns.reset(job.roadLights);
     this.villageLights.setLanterns(job.lanterns);
     this.pendingJob = null;
     return true;
@@ -4145,7 +4155,7 @@ export class ChristmasMap {
           woodlands: [],
           yards: [],
           shops: new Map(), walks: [], lamps: [],
-          lanterns: [],
+          roadLights: [], lanterns: [],
           vents: [],
           buildingTargets: [],
           signalLensEntries: [],

@@ -25,7 +25,7 @@ float winterNoise(vec2 p) {
 }
 `;
 
-export function createWinterGround(baseColor = '#a6bce0', roughness = 0.93): THREE.MeshStandardMaterial {
+export function createWinterGround(baseColor = '#a6bce0', roughness = 0.93, bank = false): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ color: baseColor, roughness });
   const uniforms = {
     uTime: { value: 0 },
@@ -36,7 +36,7 @@ export function createWinterGround(baseColor = '#a6bce0', roughness = 0.93): THR
     uGroundTint: { value: new THREE.Color('#ffffff') },
   };
   material.userData.winterUniforms = uniforms;
-  material.customProgramCacheKey = () => 'winter-ground-fsd-v4';
+  material.customProgramCacheKey = () => bank ? 'winter-lit-bank' : 'winter-ground-fsd-v4';
   material.onBeforeCompile = shader => {
     shader.uniforms.trackAtlas = {value: tracks};
     shader.uniforms.uTime = uniforms.uTime;
@@ -46,6 +46,7 @@ export function createWinterGround(baseColor = '#a6bce0', roughness = 0.93): THR
     shader.uniforms.uHeadlight = uniforms.uHeadlight;
     shader.uniforms.uGroundTint = uniforms.uGroundTint;
     shader.vertexShader =
+      (bank ? 'attribute float lampLight; varying float vLampLight;' : '') +
       'varying vec3 vSnowWorldPos;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
@@ -57,9 +58,11 @@ export function createWinterGround(baseColor = '#a6bce0', roughness = 0.93): THR
         #endif
         snowWsPos = modelMatrix * snowWsPos;
         vSnowWorldPos = snowWsPos.xyz;
+        ${bank ? 'vLampLight = lampLight;' : ''}
         `,
       );
     shader.fragmentShader =
+      (bank ? 'varying float vLampLight;' : '') +
       'uniform sampler2D trackAtlas; uniform float uTime;\nuniform float uDaylight;\nuniform vec3 uVehiclePos;\nuniform vec2 uVehicleDir;\nuniform float uHeadlight;\nuniform vec3 uGroundTint;\nvarying vec3 vSnowWorldPos;\n' +
       snowNoise +
       shader.fragmentShader
@@ -104,6 +107,7 @@ export function createWinterGround(baseColor = '#a6bce0', roughness = 0.93): THR
         .replace(
           '#include <dithering_fragment>',
           /* glsl */`
+          ${bank ? 'gl_FragColor.rgb += vec3(.52,.30,.095) * vLampLight * (1. - uDaylight);' : ''}
           vec2 toSnow = vSnowWorldPos.xz - uVehiclePos.xz;
           float snowFwd = dot(toSnow, uVehicleDir);
           float snowLat = abs(toSnow.x * uVehicleDir.y - toSnow.y * uVehicleDir.x);
@@ -169,7 +173,7 @@ export function updateWinterGround(
   );
 }
 
-export function createWinterRoad(): THREE.MeshPhysicalMaterial {
+export function createWinterRoad(lamps: THREE.Vector4[]): THREE.MeshPhysicalMaterial {
   const material = new THREE.MeshPhysicalMaterial({
     color: '#2c3a54',
     roughness: 0.84,
@@ -190,8 +194,9 @@ export function createWinterRoad(): THREE.MeshPhysicalMaterial {
     uBeat: { value: 0 },
   };
   material.userData.winterUniforms = uniforms;
-  material.customProgramCacheKey = () => 'winter-road-wet-v4';
+  material.customProgramCacheKey = () => 'winter-road-wet-v5';
   material.onBeforeCompile = shader => {
+    shader.uniforms.uLamps = { value: lamps };
     shader.uniforms.trackAtlas = { value: tracks };
     shader.uniforms.uTime = uniforms.uTime;
     shader.uniforms.uDaylight = uniforms.uDaylight;
@@ -202,13 +207,13 @@ export function createWinterRoad(): THREE.MeshPhysicalMaterial {
     shader.uniforms.uHeadlight = uniforms.uHeadlight;
     shader.uniforms.uBeat = uniforms.uBeat;
     shader.vertexShader =
-      'attribute float junctionBlend;\nattribute float laneCount;\nattribute float roadWidth;\nvarying float vJunction;\nvarying float vLanes;\nvarying float vRoadWidth;\nvarying vec2 vRoad;\nvarying vec2 vRoadWorld;\n' +
+      'attribute float junctionBlend;\nattribute float laneCount;\nattribute float roadWidth;\nvarying float vJunction;\nvarying float vLanes;\nvarying float vRoadWidth;\nvarying vec2 vRoad;\nvarying vec2 vRoadWorld; varying float vRoadY;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvJunction = junctionBlend; vRoadWidth = roadWidth; vLanes = laneCount; vRoad = uv;\nvRoadWorld = (modelMatrix * vec4(transformed, 1.0)).xz;',
+        '#include <begin_vertex>\nvJunction = junctionBlend; vRoadWidth = roadWidth; vLanes = laneCount; vRoad = uv;\nvec3 roadPoint = (modelMatrix * vec4(transformed, 1.0)).xyz; vRoadWorld = roadPoint.xz; vRoadY = roadPoint.y;',
       );
     shader.fragmentShader =
-      'uniform sampler2D trackAtlas; uniform float uTime;\nuniform float uDaylight;\nuniform vec3 uAuroraTint;\nuniform vec3 uVehiclePos;\nuniform vec2 uVehicleDir;\nuniform float uBraking;\nuniform float uHeadlight;\nuniform float uBeat;\nvarying float vJunction;\nvarying float vLanes;\nvarying float vRoadWidth;\nvarying vec2 vRoad;\nvarying vec2 vRoadWorld;\n' +
+      'uniform sampler2D trackAtlas; uniform float uTime;\nuniform float uDaylight;\nuniform vec4 uLamps[4]; uniform vec3 uAuroraTint;\nuniform vec3 uVehiclePos;\nuniform vec2 uVehicleDir;\nuniform float uBraking;\nuniform float uHeadlight;\nuniform float uBeat;\nvarying float vJunction;\nvarying float vLanes;\nvarying float vRoadWidth;\nvarying vec2 vRoad;\nvarying vec2 vRoadWorld; varying float vRoadY;\n' +
       snowNoise +
       shader.fragmentShader
         .replace(
@@ -236,9 +241,9 @@ export function createWinterRoad(): THREE.MeshPhysicalMaterial {
           vec3 ice = vec3(0.068, 0.094, 0.14) * (0.78 + 0.44 * speckles);
           vec3 crust = mix(vec3(0.38, 0.47, 0.59), vec3(0.66, 0.78, 0.91), shoulder);
           crust *= 0.76 + 0.27 * slushMacro + 0.14 * fineAgg + 0.21 * ridge;
-          diffuseColor.rgb = mix(crust, ice, ruts * (1.0 - 0.72 * shoulder));
+          diffuseColor.rgb = mix(crust, ice, ruts * (1.0 - 0.58 * shoulder));
           vec3 churned = mix(vec3(.048,.065,.097), vec3(.56,.65,.79), compact * compact);
-          diffuseColor.rgb = mix(diffuseColor.rgb, churned, .72 * (1. - shoulder));
+          diffuseColor.rgb = mix(diffuseColor.rgb, churned, .58 * (1. - shoulder));
           vec3 packed = mix(vec3(0.085, 0.11, 0.15), vec3(0.16, 0.20, 0.27), winterNoise(vRoadWorld * 0.78));
           packed = mix(packed, vec3(0.46, 0.58, 0.72), shoulder * 0.52);
           diffuseColor.rgb = mix(diffuseColor.rgb, packed * (0.86 + 0.16 * speckles + 0.06 * fineAgg), vJunction);
@@ -249,7 +254,7 @@ export function createWinterRoad(): THREE.MeshPhysicalMaterial {
           /* glsl */`
           #include <roughnessmap_fragment>
           float rutSheen = mix(max(ruts, puddle * 0.65) * (1.0 - shoulder * 0.82), 0.38 + puddle * 0.35, vJunction);
-          roughnessFactor = clamp(mix(roughnessFactor + 0.12 * shoulder, 0.38, rutSheen * 0.7) + (fineAgg - 0.5) * 0.08, 0.14, 0.92);
+          roughnessFactor = clamp(mix(roughnessFactor + 0.12 * shoulder, 0.44, rutSheen * 0.76) + (fineAgg - 0.5) * 0.08, 0.14, 0.92);
           `,
         )
         .replace(
@@ -260,6 +265,14 @@ export function createWinterRoad(): THREE.MeshPhysicalMaterial {
           vec3 roadPerturb = mat3(viewMatrix) * vec3(grain, 0.0, (speckles - 0.5) * 0.08);
           normal = normalize(normal + roadPerturb);
           `,
+        )
+        .replace(
+          '#include <lights_fragment_end>',
+          `#include <lights_fragment_end>
+           vec3 skySpec = reflectedLight.indirectSpecular;
+           vec3 silver = vec3(.84,.93,1.) * dot(skySpec, vec3(.21,.72,.07));
+           reflectedLight.indirectSpecular = mix(silver, skySpec, .15) * .34;
+           reflectedLight.directSpecular *= .48;`,
         )
         .replace(
           '#include <dithering_fragment>',
@@ -277,7 +290,29 @@ export function createWinterRoad(): THREE.MeshPhysicalMaterial {
           float rearDist = dot(toRoad, -uVehicleDir);
           float brakeBeam = smoothstep(-0.6, 1.2, rearDist) * (1.0 - smoothstep(3.5, 11.5, rearDist)) * exp(-roadLat * roadLat * 0.38);
           vec3 tailRefl = vec3(0.95, 0.14, 0.22) * brakeBeam * (0.20 + uBraking * 0.64) * (0.55 + 0.45 * rutMask);
-          gl_FragColor.rgb += (0.18 * auroraRefl + headRefl + 0.46 * tailRefl) * roadMask * nightWeight;
+          // Approximate a broken reflection on the wet crust. Stretch the
+          // highlights towards the viewer using the local road tangent.
+          vec3 roadPos = vec3(vRoadWorld.x, vRoadY, vRoadWorld.y);
+          vec3 viewRay = normalize(cameraPosition - roadPos);
+          vec3 mirrorRay = reflect(-viewRay, normalize(cross(dFdx(roadPos), dFdy(roadPos))));
+          float spill = 0.;
+          float glitter = 0.;
+          for (int i = 0; i < 4; ++i) {
+            vec3 delta = uLamps[i].xyz - roadPos;
+            float d2 = max(dot(delta,delta), 1.);
+            float falloff = uLamps[i].w * max(0., 1. - d2 / 240.) / (1. + d2 * .048);
+            float focus = max(0., dot(mirrorRay, delta * inversesqrt(d2)));
+            float lobe = focus*focus;
+            lobe *= lobe;
+            lobe *= lobe;
+            lobe *= lobe;
+            spill += falloff * falloff;
+            glitter += falloff * lobe * (.34 + .66 * lobe * lobe);
+          }
+          float glints = (.2 + .8 * rutMask) * (.28 + .96 * speckles + .48 * fineAgg);
+          vec3 amber = vec3(1.,.61,.29) * spill * 1.65 + vec3(1.,.76,.49) * glitter * glints * 1.75;
+          gl_FragColor.rgb += amber * (1. - smoothstep(.3, 1., uDaylight));
+          gl_FragColor.rgb += (0.10 * auroraRefl + headRefl + 0.46 * tailRefl) * roadMask * nightWeight;
           #include <dithering_fragment>
           `,
         );
