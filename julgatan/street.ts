@@ -3,6 +3,7 @@ import skyUrl from './textures/dal.webp';
 import { isConstrainedGpu } from '../src/core/deviceProfile';
 import { makeSnow, convoy } from './snow';
 import { Lights, landscape, random } from './village';
+import { spectators } from './spectators';
 import { trucks } from './models';
 import { chimneys, houses } from './shops';
 
@@ -135,14 +136,17 @@ async function start() {
     new T.PlaneGeometry(770, 308),
     new T.MeshBasicMaterial({ map: sky, fog: false, toneMapped: false }),
   );
+  const updateCrowd = spectators(scene);
   scene.add(rig, horizon, lights.mesh(), await makeSnow());
   const clock = weather();
+  let roadsideZ = 0;
   const buttons = document.querySelectorAll<HTMLButtonElement>('[data-shot]');
   buttons.forEach(
     (button) =>
       (button.onclick = () => {
         dirty = true;
         shot = Number(button.dataset.shot);
+        if (shot === 3) roadsideZ = convoy.value + 21;
         buttons.forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
       }),
   );
@@ -179,8 +183,16 @@ async function start() {
       camera.position.set(4.12 + sway, 4.95 + 0.42 * Math.cos(time * 0.4), z + 13.6 + portrait * 11);
     if (shot === 1) camera.position.set(2.46, 1.52, z + 13 + portrait * 8);
     if (shot === 2) camera.position.set(5.65, 11.4, z + 20 + portrait * 10);
-    camera.lookAt(-1.75, shot === 1 ? 1.87 : 2.08, z - (shot === 2 ? 10 : 4));
+    if (shot === 3) {
+      // Cut to the next fixed vantage after the last trailer enters the frame.
+      if (z - roadsideZ > 60 || roadsideZ - z > 26) roadsideZ = z + 21;
+      camera.position.set(4.44, 1.86, roadsideZ);
+      camera.lookAt(-2.18, 1.91, roadsideZ - 12);
+    } else {
+      camera.lookAt(-1.75, shot === 1 ? 1.87 : 2.08, z - (shot === 2 ? 10 : 4));
+    }
     horizon.position.set(0, 106, camera.position.z - 265);
+    updateCrowd(time, camera.position.z);
     renderer.render(scene, camera);
     if (delta > 0 && delta < 0.5 && !paused) {
       frames++;

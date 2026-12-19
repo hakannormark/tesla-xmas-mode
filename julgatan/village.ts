@@ -12,14 +12,17 @@ export class Lights {
   private positions: number[] = [];
   private sizes: number[] = [];
   private colors: number[] = [];
-  add(x: number, y: number, z: number, size: number, color = 0xffac50) {
+  private sparks: number[] = [];
+  add(x: number, y: number, z: number, size: number, color = 0xffac50, spark = 0) {
     this.positions.push(x, y, z);
     this.sizes.push(size);
+    this.sparks.push(spark);
     this.colors.push(...new T.Color(color).toArray());
   }
   mesh() {
     const geo = new T.BufferGeometry();
     geo.setAttribute('position', new T.Float32BufferAttribute(this.positions, 3));
+    geo.setAttribute('spark', new T.Float32BufferAttribute(this.sparks, 1));
     geo.setAttribute('size', new T.Float32BufferAttribute(this.sizes, 1));
     geo.setAttribute('tint', new T.Float32BufferAttribute(this.colors, 3));
     return new T.Points(
@@ -28,15 +31,30 @@ export class Lights {
         uniforms: { convoy },
         vertexShader: `
         attribute float size;
+        attribute float spark;
         attribute vec3 tint;
         varying vec3 hue;
         varying float fade;
+        varying float sparkle;
         uniform float convoy;
         void main(){
-          vec4 mv = modelViewMatrix*vec4(position,1.);
-          float z = (modelMatrix*vec4(position,1.)).z;
-          float wave = exp(-.035*(z-convoy)*(z-convoy));
-          fade = (1.-smoothstep(30.,115.,-mv.z))*(.8+.55*wave);
+          vec3 p=position;
+          float age=convoy-position.z;
+          float rise=clamp((age+5.-spark*8.)/23.,0.,1.);
+          sparkle=step(.001,spark);
+          if(sparkle>.5){
+            float phi=spark*63.+rise*4.;
+            p.x+=sin(phi)*(.25+rise*1.35);
+            p.z+=cos(phi)*(.25+rise*1.35);
+            p.y+=rise*3.65;
+          }
+          vec4 mv = modelViewMatrix*vec4(p,1.);
+          float z = (modelMatrix*vec4(p,1.)).z;
+          float delay=abs(position.x)>5.?position.y*.91:0.;
+          float distanceToGlow=z-convoy+delay;
+          float wave = exp(-.039*distanceToGlow*distanceToGlow);
+          fade = (1.-smoothstep(30.,100.,-mv.z))*(.8+.7*wave);
+          if(sparkle>.5)fade*=sin(3.14159*rise)*(.65+.35*sin(spark*91.+age*1.7));
           hue = tint;
           // Keep the halo centred on the bulb while clearing its opaque housing.
           mv.xyz *= 1.-min(.3,size*.18/max(1.,-mv.z));
@@ -46,11 +64,14 @@ export class Lights {
         fragmentShader: `
         varying vec3 hue;
         varying float fade;
+        varying float sparkle;
         void main(){
           float r=length(gl_PointCoord-.5)*2.;
           float haze=pow(max(0.,1.-r),3.)*.52;
           float core=1.-smoothstep(.015,.083,r);
-          gl_FragColor=vec4((hue*haze+mix(hue,vec3(1.),.61)*core)*fade,1.);
+          vec2 crossDist=abs(gl_PointCoord-.5);
+          float rays=sparkle*exp(-min(crossDist.x,crossDist.y)*46.)*max(0.,1.-r);
+          gl_FragColor=vec4((hue*(haze+rays)+mix(hue,vec3(1.),.61)*core)*fade,1.);
         }`,
         transparent: true,
         blending: T.AdditiveBlending,
@@ -128,6 +149,7 @@ export async function landscape(scene: T.Scene, lights: Lights) {
         iron.push(rail);
       }
       lights.add(x, 4.32, lampZ, 5.7);
+      for (let j = 1; j <= 16; j++) lights.add(x, 4.31, lampZ, 0.24 + 0.26 * (j % 3), 0xffb358, j / 16);
       drifts.push(pose(x, 0.09, lampZ, 0, 0.48, 0.28, 0.66));
       if (z + 15 < 150 && (z + 183) % 60 !== 30) {
         // A shallow catenary between the collars of adjacent lamps.

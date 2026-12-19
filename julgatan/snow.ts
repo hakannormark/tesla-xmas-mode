@@ -78,6 +78,8 @@ export async function makeSnow() {
       float amber = 1.-baked.b;
       float lampZ = mod(p.y+176.2+7.5,15.)-7.5;
       float lampX = abs(p.x)-5.96;
+      float wake = exp(-.023*(p.y-convoy+3.)*(p.y-convoy+3.));
+      amber += (.22+.38*wake)*exp(-.15*lampX*lampX-.09*lampZ*lampZ);
       ao *= 1.-.94*exp(-lampX*lampX*3.-lampZ*lampZ*1.7);
       float verge = smoothstep(7.5,12.,abs(p.x));
       ao *= 1.-verge*.64;
