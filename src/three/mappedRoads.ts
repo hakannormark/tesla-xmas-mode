@@ -158,7 +158,7 @@ export function streetGeometry(roads: OsmRoadRibbon[], elevation?: (x: number,z:
 }
 
 // Soft wind-drifted snowbanks along both edges of each mapped street, tapering cleanly at junctions.
-export function snowbankGeometry(roads: OsmRoadRibbon[], elevation?: (x: number, z: number) => number, junctions?: Map<string, Junction>): THREE.BufferGeometry {
+export function snowbankGeometry(roads: OsmRoadRibbon[], elevation?: (x: number, z: number) => number, junctions?: Map<string, Junction>, crossings:Point[] = []): THREE.BufferGeometry {
   const positions: number[] = [];
   const indices: number[] = [];
   const uvs: number[] = [];
@@ -171,14 +171,21 @@ export function snowbankGeometry(roads: OsmRoadRibbon[], elevation?: (x: number,
   const junctionList = junctions ? [...junctions.values()] : [];
 
   for (const road of roads) {
-    if (road.tunnel) continue;
+    if (road.tunnel || road.bridge) continue;
     const vertices = road.points.filter((p, i, all) => !i || p.x !== all[i - 1].x || p.z !== all[i - 1].z);
     if (vertices.length < 2) continue;
     const points = vertices.flatMap((b, i) => {
       if (!i) return [b];
       const a = vertices[i - 1];
-      const near = Math.min(Math.hypot(a.x,a.z),Math.hypot(b.x,b.z)) < 100;
-      const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (near ? 2.8 : 6)));
+      const dx=b.x-a.x,dz=b.z-a.z;
+      const ratio=THREE.MathUtils.clamp(-(a.x*dx+a.z*dz)/(dx*dx+dz*dz),0,1);
+      const near = Math.hypot(a.x+dx*ratio,a.z+dz*ratio)<100;
+      // Even at distant crossings keep two samples within the lowered opening.
+      const crossingNearby = !near && crossings.some(c => {
+        const t=THREE.MathUtils.clamp(((c.x-a.x)*dx+(c.z-a.z)*dz)/(dx*dx+dz*dz),0,1);
+        return (a.x+t*dx-c.x)**2+(a.z+t*dz-c.z)**2 < 16;
+      });
+      const steps = Math.max(1, Math.ceil(Math.hypot(dx,dz) / (near || crossingNearby ? 1.25 : 6)));
       return Array.from({ length: steps }, (_, j) => {
         const t = (j + 1) / steps;
         return { x: THREE.MathUtils.lerp(a.x, b.x, t), z: THREE.MathUtils.lerp(a.z, b.z, t) };
@@ -215,16 +222,23 @@ export function snowbankGeometry(roads: OsmRoadRibbon[], elevation?: (x: number,
             if (clear < junctionClear) junctionClear = clear;
           }
         }
-        const scale = endTaper * junctionClear;
-        const wave = 1.12 + 0.17 * Math.sin(traveled * 1.53 + sideSign) + 0.25 * Math.sin(traveled * 0.24 + sideSign * 1.7) + 0.08 * Math.cos(traveled * 0.43);
+        let crossingClear=1;
+        for (const crossing of crossings) {
+          const dist2=(p.x-crossing.x)**2+(p.z-crossing.z)**2;
+          if(dist2<16) crossingClear=Math.min(crossingClear,THREE.MathUtils.smoothstep(dist2,4,16));
+        }
+        const scale = endTaper * junctionClear * crossingClear;
+        const lump=.5+.5*Math.sin(3.84*p.x + 2.74*p.z + sideSign);
+        const wave = .96 + .17*lump + 0.17 * Math.sin(traveled * 1.53 + sideSign) + 0.25 * Math.sin(traveled * 0.24 + sideSign * 1.7) + 0.08 * Math.cos(traveled * 0.43);
         const driftWobble = Math.sin(traveled * 0.19 + sideSign * 2.3) * 0.16 * scale;
         const start = positions.length / 3;
         for (let k = 0; k < cols; k++) {
           const [lateral, rise, shade] = profile[sideSign === 1 ? cols - 1 - k : k];
-          const offset = sideSign * (half + lateral * (1 + driftWobble));
-          const y = THREE.MathUtils.lerp(-.06, rise * wave, scale);
+          const crumble = Math.sin(k*14.37 + 4.76*p.x + p.z*2.11 + sideSign);
+          const offset = sideSign * (half + lateral * (1 + driftWobble) + Math.min(.058,lateral*.25)*crumble*scale);
+          const y = THREE.MathUtils.lerp(-.06, rise * (wave+.13*crumble), scale);
           // Bake the colder packed trough and moonlit crest into each section.
-          const tone = THREE.MathUtils.lerp(1, shade, scale);
+          const tone = THREE.MathUtils.lerp(1, shade*(.97+.08*crumble), scale);
           colors.push(tone*tone, tone, .48+.52*tone);
           const x = p.x + (nx * offset) / alignment;
           const z = p.z + (nz * offset) / alignment;

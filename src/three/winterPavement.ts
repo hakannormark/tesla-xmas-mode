@@ -173,6 +173,7 @@ export const festiveBulbs = new T.ShaderMaterial({
   depthWrite: false,
   blending: T.AdditiveBlending,
   vertexShader: `
+    attribute float bulbScale;
     uniform vec3 center;
     uniform float night, clock, magic;
     varying float power;
@@ -185,9 +186,9 @@ export const festiveBulbs = new T.ShaderMaterial({
       float flare=(1.-smoothstep(5.,23.,r))*magic;
       float seed=dot(position.xz,vec2(12.54,8.35));
       power=(.3+night*.9+flare*.6)*(1.-smoothstep(58.,110.,d));
-      power*=.92+.08*sin(clock*2.+seed);
+      power*=(.92+.08*sin(clock*2.+seed))*sqrt(bulbScale);
       tint=mix(vec3(1.,.68,.3),vec3(1.,.26,.08),step(.88,fract(seed)));
-      gl_PointSize=clamp((340.+flare*175.)/d,3.,70.);
+      gl_PointSize=clamp((340.+flare*175.)*bulbScale/d,3.,70.*bulbScale);
     }`,
   fragmentShader: `
     varying float power;
@@ -200,11 +201,59 @@ export const festiveBulbs = new T.ShaderMaterial({
     }`,
 });
 
+// Pick a point on the outward curb, away from the support posts. A
+// conservative swept disc keeps the shovelled approach off roads and water.
+export function shopApproach(
+  door: Point,
+  street: Point,
+  runs: Promenade[],
+  clear: (p: Point, r: number) => boolean,
+): Promenade | undefined {
+  const aimX = street.x - door.x,
+    aimZ = street.z - door.z;
+  let best: Promenade | undefined;
+  for (const run of runs) {
+    const d = (door.x - run.start.x) * run.tx + (door.z - run.start.z) * run.tz;
+    const interval = (run.length - 1) / Math.ceil((run.length - 1) / 14);
+    for (const delta of [0, 1.3, -1.3]) {
+      const along = T.MathUtils.clamp(d + delta, 1.5, run.length - 1.5);
+      const nearest = 0.5 + Math.round((along - 0.5) / interval) * interval;
+      if (run.length >= 8 && Math.abs(along - nearest) < 0.98) continue;
+      const end = at(run, along, 0.76);
+      const dx = end.x - door.x,
+        dz = end.z - door.z;
+      const length = Math.hypot(dx, dz);
+      if (length < 1.25 || length > 12 || (best && length >= best.length)) continue;
+      if (dx * aimX + dz * aimZ < 0.72 * length * Math.hypot(aimX, aimZ)) continue;
+      if ((dx * run.tz - dz * run.tx) * run.side < 0.55 * length) continue;
+      const candidate = { start: door, tx: dx / length, tz: dz / length, length, side: 1 };
+      const count = Math.ceil(length / 0.7);
+      let valid = true;
+      for (let j = 0; j < count; j++) {
+        // A single wide disc at the doorstep would extend backwards into
+        // the shop itself. Split the first metre into smaller checks.
+        const along = ((j + 0.5) * length) / count;
+        const blocked =
+          j < 2
+            ? [-0.62, -0.21, 0.21, 0.62].some((l) => !clear(at(candidate, along, l), 0.42))
+            : !clear(at(candidate, along), 0.91);
+        if (blocked) {
+          valid = false;
+          break;
+        }
+      }
+      if (valid) best = candidate;
+    }
+  }
+  return best;
+}
+
 export function buildPromenades(
   runs: Promenade[],
   ground: (x: number, z: number) => number,
   post: (p: Point) => void,
   walks: Walk[],
+  approaches: Promenade[] = [],
 ) {
   const uv: number[] = [];
   const pos: number[] = [],
@@ -315,6 +364,35 @@ export function buildPromenades(
       }
     }
   }
+  // Shallow packed-snow tracks with raised shovel ridges and reflected
+  // window light. These share the sidewalk draw, texture and terrain datum.
+  for (const path of approaches) {
+    const count = Math.ceil(path.length / 0.72);
+    for (let i = 0; i <= count; i++) {
+      const d = (path.length * i) / count;
+      const start = pos.length / 3;
+      for (let j = 0; j < 7; j++) {
+        const edge = Math.abs(j - 3);
+        const lateral = (j - 3) * (0.26 + 0.015 * Math.sin(d * 3.1 + j));
+        const p = at(path, d, lateral);
+        const crest = edge === 2 ? 0.14 + 0.054 * Math.sin(i * 1.9 + j) : edge === 3 ? -0.05 : 0.026;
+        const height = T.MathUtils.lerp(
+          crest,
+          edge === 3 ? -0.02 : 0.104,
+          T.MathUtils.smoothstep(d, path.length - 0.7, path.length),
+        );
+        vertex(
+          p,
+          ground(p.x, p.z) + height,
+          edge === 2 ? 0.56 : edge === 3 ? 0.24 : 0.34,
+          0.16 + j * 0.11,
+          d / 4,
+          0.44 * Math.exp(-d * 0.65),
+        );
+        if (i && j) quad(start + j - 8, start + j - 1);
+      }
+    }
+  }
   const geo = new T.BufferGeometry();
   geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
@@ -322,5 +400,6 @@ export function buildPromenades(
   geo.setIndex(indices);
   const lights = new T.BufferGeometry();
   lights.setAttribute('position', new T.Float32BufferAttribute(bulbs, 3));
+  lights.setAttribute('bulbScale', new T.BufferAttribute(new Float32Array(bulbs.length / 3).fill(1), 1));
   return { geo, lights };
 }

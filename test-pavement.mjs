@@ -8,7 +8,7 @@ const server = await createServer({
 try {
   const { sidewalkTags } = await server.ssrLoadModule('/src/core/sidewalkTags.ts');
   const { mapClearance } = await server.ssrLoadModule('/src/three/mapClearance.ts');
-  const { planPromenades, buildPromenades, intersectsWalk } = await server.ssrLoadModule(
+  const { planPromenades, buildPromenades, intersectsWalk, shopApproach } = await server.ssrLoadModule(
     '/src/three/winterPavement.ts',
   );
   const road = {
@@ -66,7 +66,12 @@ try {
   assert.ok(paths.every((run) => run.start.z > 0));
   const straight = { ...road, sidewalk: sidewalkTags({ sidewalk: 'right' }) };
   const split = Array.from({ length: 10 }, (_, i) => ({
-    road: straight, ax: 3*i, az: 0, tx: 1, tz: 0, len: 3,
+    road: straight,
+    ax: 3 * i,
+    az: 0,
+    tx: 1,
+    tz: 0,
+    len: 3,
   }));
   const merged = [];
   Array.from(planPromenades(split, [], () => true, merged, true));
@@ -97,6 +102,23 @@ try {
         y + halfSpan * slope - height(x + Math.cos(yaw) * halfSpan, z - Math.sin(yaw) * halfSpan) - 0.09,
       ) < 0.001,
     );
+  }
+  const door = { x: 12, z: 12 };
+  const street = { x: 12, z: 0 };
+  const approach = shopApproach(door, street, paths, clear);
+  assert.ok(approach);
+  assert.ok(approach.tz < -0.7);
+  assert.equal(
+    shopApproach(door, street, paths, (p, r) => p.z - r > 8),
+    undefined,
+  );
+  assert.equal(shopApproach(door, street, other, clear), undefined);
+  const extended = buildPromenades(paths, height, () => {}, [], [approach]).geo;
+  assert.ok(extended.attributes.position.count > pos.count);
+  assert.ok(extended.index.array.every((i) => i < extended.attributes.position.count));
+  for (let i = pos.count; i < extended.attributes.position.count; i++) {
+    const p = extended.attributes.position;
+    assert.ok(clear({ x: p.getX(i), z: p.getZ(i) }, 0.01));
   }
   console.log('Sidewalk sides, clearance, packed snow, bulbs and slopes passed');
 } finally {

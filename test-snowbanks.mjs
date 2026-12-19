@@ -29,6 +29,31 @@ try {
   }
   assert.ok(crest > 0.4 && crest < 0.9);
   assert.equal(snowbankGeometry([{ ...a, tunnel: true }]).attributes.position.count, 0);
+  assert.equal(snowbankGeometry([{ ...a, bridge: true }]).attributes.position.count, 0);
+  const crossing = snowbankGeometry([a], slope, undefined, [{ x: 0, z: 13 }]).attributes.position;
+  let gap = 0;
+  for (let i = 0; i < crossing.count; i++) {
+    const x = crossing.getX(i),
+      z = crossing.getZ(i);
+    if (Math.abs(z - 13) < 1.9) {
+      assert.ok(crossing.getY(i) < slope(x, z));
+      gap++;
+    }
+  }
+  assert.ok(gap >= 24);
+  const { spruceBoughs, stringSpruce } = await server.ssrLoadModule('/src/three/spruceBoughs.ts');
+  const tree = spruceBoughs();
+  assert.ok(tree.index.array.every((i) => i < tree.attributes.position.count));
+  assert.ok(tree.attributes.uv.array.every((v) => v >= 0 && v <= 1));
+  assert.ok(tree.attributes.position.array.every(Number.isFinite));
+  const bulbs = [];
+  stringSpruce(bulbs, 7, 3, 11, 1, 1);
+  assert.equal(bulbs.length, 78 * 3);
+  assert.ok(bulbs.every(Number.isFinite));
+  const boughLights = [];
+  stringSpruce(boughLights, 0, 0, 0, 1, 0, tree);
+  assert.equal(boughLights.length, tree.attributes.position.count / 3);
+  assert.ok(boughLights.every(Number.isFinite));
   console.log('Snowbanks OK', position.count, 'vertices');
 } finally {
   await server.close();

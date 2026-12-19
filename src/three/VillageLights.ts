@@ -30,6 +30,7 @@ export class VillageLights {
   private closest: THREE.Vector3[] = [];
   private nextLightUpdate = 0;
   private wave: THREE.Vector3[] = [];
+  private waveSources: THREE.Vector3[] = [];
   private waveStart = -Infinity;
   private readonly pools = Array.from({length:2},() => new THREE.PointLight('#ffb96e',0,10,2));
   private readonly halos = this.pools.map(() => new THREE.Sprite(new THREE.SpriteMaterial({
@@ -88,10 +89,13 @@ export class VillageLights {
     for (const sprite of [...this.halos, ...this.sparks]) sprite.material.dispose();
   }
 
-  setLanterns(lanterns: THREE.Vector3[]): void {
+  setLanterns(lanterns: THREE.Vector3[], treetops: THREE.Vector3[] = []): void {
+    // Nearby spruce stars already have a halo in the fairy-light batch.
+    // Keep them in the moving celebration wave without doubling the bloom.
+    this.waveSources = lanterns.concat(treetops);
     // Rematch a running wave to the refreshed map and drop anchors outside it.
     this.wave = this.wave.flatMap(anchor => {
-      const current = lanterns.find(lantern => lantern.distanceToSquared(anchor) < 0.04);
+      const current = this.waveSources.find(lantern => lantern.distanceToSquared(anchor) < 0.04);
       return current ? [current] : [];
     });
     this.glow.geometry.dispose();
@@ -106,7 +110,7 @@ export class VillageLights {
 
   startWave(time: number, center: THREE.Vector3, heading: number): boolean {
     const x = Math.sin(heading), z = -Math.cos(heading);
-    const candidates = this.lanterns.flatMap(anchor => {
+    const candidates = this.waveSources.flatMap(anchor => {
       const along = (anchor.x-center.x)*x+(anchor.z-center.z)*z;
       const distance = anchor.distanceToSquared(center);
       return distance < 115**2 && along > -15 ? [{anchor,along,distance}] : [];

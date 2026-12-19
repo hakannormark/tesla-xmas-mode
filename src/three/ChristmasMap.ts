@@ -1,4 +1,5 @@
-import { buildPromenades, festiveBulbs, intersectsWalk, pavementMat, planPromenades, type Promenade } from './winterPavement';
+import { spruceBoughs, stringSpruce } from './spruceBoughs';
+import { shopApproach, buildPromenades, festiveBulbs, intersectsWalk, pavementMat, planPromenades, type Promenade } from './winterPavement';
 import { winterShrub } from './winterShrub';
 import { bootPrint, shopWalk } from './snowWalk';
 import { bakeBankLight, RoadLanterns } from './roadLanterns';
@@ -913,6 +914,10 @@ spruceAtlas.colorSpace = THREE.SRGBColorSpace;
 const spruceMaterial = new THREE.MeshBasicMaterial({
   map: spruceAtlas, alphaTest: 0.39, side: THREE.DoubleSide, color: 0x96b6dc,
 });
+const branches = spruceBoughs();
+const branchMat = new THREE.MeshBasicMaterial({
+  map: spruceAtlas, alphaTest: .38, vertexColors: true, side: THREE.DoubleSide,
+});
 const sprucePlanes = [0, 1].map(column => {
   const geo = new THREE.PlaneGeometry();
   const uv = geo.attributes.uv;
@@ -1361,7 +1366,7 @@ interface MapBuildJob {
   lakes: ChristmasMapData['lakes'];
   woodlands: OsmPoint2D[];
   yards: Array<{ x: number; z: number; yaw: number; index: number }>;
-  bankGeometry?: THREE.BufferGeometry;
+  treetops: THREE.Vector3[];
   roadLights: THREE.Vector3[];
   lanterns: THREE.Vector3[];
   vents: THREE.Vector3[];
@@ -1374,6 +1379,7 @@ interface MapBuildJob {
   shops: Map<number, THREE.Matrix4[]>;
   walks: Walk[];
   paths: Promenade[];
+  doors: {door:OsmPoint2D;street:OsmPoint2D;id:number}[];
   pathPlanner?: Generator<void>;
   lamps: {x:number; z:number; yaw:number}[];
   glbPlacements: Map<string, GlbHousePlacement[]>;
@@ -1911,13 +1917,6 @@ export class ChristmasMap {
     }
 
     if (job.phase0Step === 4) {
-      job.bankGeometry = snowbankGeometry(snapshot.roads, elevation, job.junctions);
-      this.addJobSurface(job, job.bankGeometry, bankSnow);
-      job.phase0Step = 5;
-      if (performance.now() - tStart >= budgetMs) return false;
-    }
-
-    if (job.phase0Step === 5) {
       while (job.phase0WaterIdx < snapshot.waters.length) {
         const water = snapshot.waters[job.phase0WaterIdx++];
         if (water.isPolygon) {
@@ -1935,10 +1934,10 @@ export class ChristmasMap {
         }
         if (performance.now() - tStart >= budgetMs) return false;
       }
-      job.phase0Step = 6;
+      job.phase0Step = 5;
     }
 
-    if (job.phase0Step === 6) {
+    if (job.phase0Step === 5) {
       const rings = snapshot.woodland ?? [];
       while (job.phase0WoodIdx < rings.length) {
         const ring = rings[job.phase0WoodIdx++];
@@ -1948,7 +1947,7 @@ export class ChristmasMap {
         this.addJobSurface(job, geometry, woodland, 0);
         if (performance.now() - tStart >= budgetMs) return false;
       }
-      job.phase0Step = 7;
+      job.phase0Step = 6;
     }
 
     job.clearance = mapClearance(snapshot);
@@ -2176,10 +2175,9 @@ export class ChristmasMap {
               this.jobAddDetail(job, lightPool, foot.x,.07,foot.z,streetYaw,5.6,6.2);
             }
             if (Math.hypot(b.centerX, b.centerZ) < 90) {
-              const door = local(0, 0, unit.front + .85);
+              const door = local(0, 0, unit.front + 1.16);
               const street = clearance.nearestStreet(door, 19);
-              if (street) shopWalk(door, street, id, clearance.clear, (x,z,angle) =>
-                this.jobAddDetail(job, footprint, x, .038, z, angle, .22, .42));
+              if (street) job.doors.push({door,street,id});
               for (let i=0; i<12; i++) {
                 const px = (i / 12 - .46) * unit.w;
                 const drop = .12 + .32 * Math.pow(Math.sin(i * 5.3 + id), 2);
@@ -3411,7 +3409,6 @@ export class ChristmasMap {
           traveled += len;
         }
       }
-      if (job.bankGeometry) bakeBankLight(job.bankGeometry, job.roadLights);
       job.phase2Step = 1;
       if (performance.now() - tStart >= budgetMs) return false;
     }
@@ -3446,6 +3443,9 @@ export class ChristmasMap {
           this.jobAddDetail(job, zebraMat, cx + seg.nx * lat, 0.060, cz + seg.nz * lat, yaw, 0.42, 2.45);
         }
       }
+      const banks = snowbankGeometry(snapshot.roads,elevation,junctions,zebraSpots);
+      bakeBankLight(banks,job.roadLights);
+      this.addJobSurface(job,banks,bankSnow);
       job.phase2Step = 2;
       if (performance.now() - tStart >= budgetMs) return false;
     }
@@ -3683,12 +3683,22 @@ export class ChristmasMap {
         if (performance.now() - tStart >= budgetMs) return false;
       }
       job.pathPlanner = undefined;
+      const approaches: Promenade[]=[];
+      for (const {door,street,id} of job.doors) {
+        const path=shopApproach(door,street,job.paths,(p,r) =>
+          !nearSupercharger(p,r) && clearance.clear(p,r) &&
+          !snapshot.trees?.some(t => (t.x-p.x)**2 + (t.z-p.z)**2 < (r+.24)**2));
+        if (path) approaches.push(path);
+        else shopWalk(door, street, id, clearance.clear, (x,z,angle) =>
+          this.jobAddDetail(job, footprint, x, .038, z, angle, .22, .42));
+      }
       if (job.paths.length) {
         const {geo, lights} = buildPromenades(job.paths, groundY, p => {
           this.jobAddDetail(job, lampIronMat, p.x, 1.86, p.z, 0, .09, 3.72, .09);
           this.jobAddDetail(job, lampIronMat, p.x, .28, p.z, 0, .18, .56, .18);
           this.jobAddDetail(job, lampOrbMat, p.x, 3.78, p.z, 0, .11, .13, .11);
-        }, job.walks);
+        }, job.walks, approaches);
+        job.paths.push(...approaches);
         this.addJobSurface(job, geo, pavementMat);
         job.resources.geometries.push(lights);
         if (lights.attributes.position.count) job.group.add(new THREE.Points(lights, festiveBulbs));
@@ -3952,6 +3962,11 @@ export class ChristmasMap {
         mesh.name = 'Winter spruce ' + column;
         return mesh;
       });
+      const nearTrees = new Set(planted.filter(p => p.x*p.x+p.z*p.z < 72**2)
+        .sort((a,b) => a.x*a.x+a.z*a.z-b.x*b.x-b.z*b.z).slice(0,32));
+      const closeTrees = new THREE.InstancedMesh(branches,branchMat, nearTrees.size);
+      closeTrees.count=0;
+      const fairyLights:number[]=[];
       let festiveTrees = 0;
       planted.forEach((p, i) => {
         const scale = treeScale(p);
@@ -3959,7 +3974,17 @@ export class ChristmasMap {
         const gy = groundY(p.x, p.z);
         this.jobAddDetail(job, aoShadowMat, p.x, 0.021, p.z, 0, 6.2 * scale, 6.2 * scale);
         const mesh = trees[i % 2];
-        const planes = p.x * p.x + p.z * p.z > 95 * 95 ? 2 : 3;
+        const dist2=p.x*p.x+p.z*p.z;
+        const detailed=nearTrees.has(p);
+        const planes = detailed || dist2 > 95 * 95 ? 2 : 3;
+        if (detailed) {
+          detailTransform.position.set(p.x,gy,p.z);
+          detailTransform.rotation.set(0,yaw,0);
+          detailTransform.scale.setScalar(scale);
+          detailTransform.updateMatrix();
+          closeTrees.setMatrixAt(closeTrees.count++,detailTransform.matrix);
+          this.jobAddDetail(job, powder, p.x, -.155, p.z, yaw, 1.67*scale,.27*scale,1.27*scale);
+        }
         detailTransform.position.set(p.x, gy + 2.7 * scale, p.z);
         detailTransform.scale.set(3.2 * scale, 5.42 * scale, 1);
         for (let j = 0; j < planes; j++) {
@@ -3972,14 +3997,19 @@ export class ChristmasMap {
         const festive = (nearRoad || nearPlaza) && i % 2 === 0 && festiveTrees < 28;
         if (festive) {
           festiveTrees++;
-          job.lanterns.push(new THREE.Vector3(p.x, gy + 5.38 * scale, p.z));
+          const stars = dist2 < 100**2 ? job.treetops : job.lanterns;
+          stars.push(new THREE.Vector3(p.x, gy + 5.38 * scale, p.z));
           this.jobAddDetail(job, starGold, p.x, 5.38 * scale, p.z, 0, 0.42 * scale, 0.42 * scale);
           this.jobAddDetail(job, starGold, p.x, 5.38 * scale, p.z, Math.PI / 2, 0.42 * scale, 0.42 * scale);
           this.jobAddDetail(job, lightPool, p.x, 0.068, p.z, 0, 7.5 * scale, 7.5 * scale);
           if (p.x * p.x + p.z * p.z <= 140 * 140) {
             this.jobAddDetail(job, marketRed, p.x + 0.9 * scale, 0.26, p.z + 0.6 * scale, yaw + 0.4, 0.48, 0.46, 0.48);
             this.jobAddDetail(job, marketCream, p.x - 0.85 * scale, 0.22, p.z + 0.75 * scale, yaw - 0.3, 0.42, 0.38, 0.42);
-            for (const [tier, { y, r }] of tiers.entries()) {
+            if (dist2 < 100**2) {
+              stringSpruce(fairyLights,p.x,gy,p.z,scale,yaw,detailed ? branches : undefined);
+              fairyLights.push(p.x,gy+5.38*scale,p.z);
+            }
+            else for (const [tier, { y, r }] of tiers.entries()) {
               const bulbs = 11 - tier * 2;
               for (let k = 0; k < bulbs; k++) {
                 const angle = k / bulbs * Math.PI * 2 + yaw + tier * 0.24;
@@ -3992,6 +4022,15 @@ export class ChristmasMap {
           }
         }
       });
+      if (fairyLights.length) {
+        const geo=new THREE.BufferGeometry();
+        geo.setAttribute('position',new THREE.Float32BufferAttribute(fairyLights,3));
+        job.resources.geometries.push(geo);
+        geo.setAttribute('bulbScale',new THREE.BufferAttribute(new Float32Array(fairyLights.length/3).fill(.55),1));
+        job.group.add(new THREE.Points(geo,festiveBulbs));
+      }
+      job.resources.instances.push(closeTrees);
+      if (closeTrees.count) job.group.add(closeTrees);
       for (const mesh of trees) {
         job.resources.instances.push(mesh);
         job.group.add(mesh);
@@ -4159,7 +4198,7 @@ export class ChristmasMap {
       }
     }
     roadLanterns.reset(job.roadLights);
-    this.villageLights.setLanterns(job.lanterns);
+    this.villageLights.setLanterns(job.lanterns, job.treetops);
     this.pendingJob = null;
     return true;
   }
@@ -4214,8 +4253,8 @@ export class ChristmasMap {
           lakes: [],
           woodlands: [],
           yards: [],
-          shops: new Map(), walks: [], lamps: [], paths: [],
-          roadLights: [], lanterns: [],
+          shops: new Map(), walks: [], lamps: [], paths: [], doors: [],
+          treetops: [], roadLights: [], lanterns: [],
           vents: [],
           buildingTargets: [],
           signalLensEntries: [],

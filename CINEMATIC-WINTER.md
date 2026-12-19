@@ -6,7 +6,7 @@ Experimentet utgår från `main` vid `7ec9a95eb59e45cbadfe68cd03f731ebdc80d7a0`.
 
 - Blå skymning är nytt standardval. Ljusare dis, dämpat norrsken, varma glas och mjukare strålkastarljus gör vägen tydligare. Sparade himmelsval gäller fortfarande.
 - Vägens shader använder OSM-bredd, körfält och längd i meter för packade spår, slask och iskristaller. Spåren tonas ut i korsningar. Snövallarna varierar längs vägkanten. Spåren är en visualisering av vägbanan.
-- Granar använder två snötäckta silhuetter från Julgatan. De instansieras på tre korsade plan, två bortom 95 m från kartans lokala origo. Vid närbild kan grenarna upplevas platta. Björkar har förgrenade kronor. Dekorativa väggranar placeras med kontroll mot vägar, hus och vatten. Lyktstolpar har ljusslingor. En instansierad miljö och ett gemensamt punktmoln ger ljus kring entréer, lyktor och grantoppar. När släden rör sig inom 14 meter glöder ljusen upp och klingar av under 4,2 sekunder.
+- Granar använder två snötäckta silhuetter från Julgatan. Upp till 32 granar inom 72 m från kartans lokala origo får nio lager av utstickande grenar med bakad skuggning över två korsade plan. Övriga granar har tre korsade plan, två bortom 95 m. Detaljnivån väljs när kartområdet byggs. På nära håll kan enskilda grenar fortfarande se platta ut. På dekorerade närgranar sitter ljuspunkterna på grenarnas ytterdelar. Övriga dekorerade granar inom 100 m får en spiral av 78 ljuspunkter. Trädtopparna deltar i ljusvågen när julmagin aktiveras. Björkar har förgrenade kronor. Dekorativa väggranar placeras med kontroll mot vägar, hus och vatten. Lyktstolpar har ljusslingor. En instansierad miljö och ett gemensamt punktmoln ger ljus kring entréer, lyktor och grantoppar. När släden rör sig inom 14 meter glöder ljusen upp och klingar av under 4,2 sekunder.
 - Spelbara Tesla-fordon, släden, karavanen och kartans befintliga positions- och höjdberäkning används. Vinterstationen kräver en Tesla-märkt laddstation och fri yta. Servicebilen placeras inte automatiskt vid laddare. Växthus kräver klassad byggnad och lämpliga mått. Kartan använder Tesla-märkta byggnader för Gigafactory. Utsmyckning, fasader och bakgrundsberg är konstnärliga tolkningar.
 - Modellbibliotekets skuggade Päronlunden finns redan som `public/models/houses/paronlunden.glb` med samma Git-objekt som i Vinterdepån. På avstånd bakas husens fasadfärger, riktat ljus och varma fönster till delad geometri per mall. Små trianglar utelämnas, vilket kan ge mindre detaljförluster. Växthus behåller sina material. Växling sker kring 82 m på begränsad GPU och 130 m annars, med 6 m marginal åt båda håll.
 - Tesla börjar i Eco med högst 1280 × 720 bildpunkter i motsvarande pixelbudget. Kontaktskuggor ersätter ett separat skuggpass. Ultra kan väljas i inställningarna. Vid över 35 ms i snitt per 2,5 s sänks effekter och upplösning stegvis till 85 eller 72 procent. Fyra perioder under 23 ms krävs för ett återhämtningssteg.
@@ -27,7 +27,7 @@ I inställningarna under Julmagi & Händelser kan du starta Starlink. Tryck på 
 
 Blå kväll och midnatt använder Julgatans dalbild i himmelns shader. Bilden speglas i fyra bågar. Skogskanten följer den främre bergsryggen och avlägsna fönster blinkar i ett gemensamt punktmoln. Bergen är en dekorativ bakgrund och återger inte ortens faktiska silhuett. Dag och Cyber 2099 behåller de tre bergslagren. Vid Rymdbio och förstärkt norrsken dämpas bakgrunden.
 
-Snövallarna har sex tvärsnittspunkter med bakad skuggning. Längs vägen används tätare sektioner nära kartans origo. Höjden tonas ned vid korsningar och i ändarna av vägsegmenten. Tunnlar undantas. Testet i test-snowbanks.mjs kontrollerar en sluttande fyrvägskorsning, en dubbel vägpunkt, ytornas riktning och tunnelundantaget.
+Snövallarna har sex tvärsnittspunkter med bakad skuggning. Längs vägen används tätare sektioner nära kartans origo. Höjd och sidoläge varierar över vallen. Vallen sänks vid korsningar, utplacerade övergångsställen och vägsegmentens ändar. Broar och tunnlar med kartmarkering undantas. Testet i test-snowbanks.mjs kontrollerar en sluttande fyrvägskorsning, en dubbel vägpunkt, ytornas riktning, broar, övergångsställen, grengeometri och granbelysning.
 
 ## Släden och renarna
 
@@ -59,6 +59,10 @@ När nya OSM-data hämtas läses sidewalk, sidewalk:both, sidewalk:left och side
 
 Planeringen körs i delar. Varje remsa kontrolleras mot kartans vägar, hus, vatten, träd och laddplatser. För Tesla-profilen används 115 m radie och högst 220 provpunkter. Högst 24 ljusslingor läggs till per kartområde. Kantsten, gångytor och kablar delar geometri. Lamporna ligger i ett gemensamt punktmoln som lyser upp nära släden och tonas ut mellan 58 och 110 meter. Gångspåren ligger i en återanvänd textur.
 
+## Entréer mot trottoaren
+
+Butiker inom 90 meter kan få en skottad gång på upp till 12 meter till trottoarens ytterkant. Den använder samma geometri och material som trottoaren. Ljuset från entrén, spåren och de upphöjda kanterna bakas in i underlaget. Riktningen kontrolleras mot gatan och gångens bredd mot kartans hinder. Om ingen anslutning passar visas i stället korta fotspår där marken är fri. Gångarna är dekorativa. Testet i test-pavement.mjs kontrollerar anslutningens riktning, blockering och geometri.
+
 ## Bygg och jämför
 
 Kör från projektroten med bascommitten tillgänglig lokalt.
@@ -86,12 +90,12 @@ Mätningen använder headless Chrome på Mac med Tesla-identifikation, 1152 × 6
 
 | Mätvärde | Original | Filmisk vinter |
 | --- | ---: | ---: |
-| Bilder/s | 59,9 | 60,0 |
+| Bilder/s | 60,0 | 60,0 |
 | Bildtid median / p95 i ms | 16,7 / 16,7 | 16,7 / 16,8 |
-| Ritanrop median / p95 | 1 234 / 1 277 | 653 / 719 |
-| Trianglar median / p95 | 2 052 356 / 2 077 160 | 814 708 / 863 347 |
+| Ritanrop median / p95 | 1 234 / 1 277 | 656 / 719 |
+| Trianglar median / p95 | 2 066 026 / 2 091 286 | 826 444 / 875 087 |
 
-Medianen sjönk 47 % för ritanrop och 60 % för trianglar jämfört med originalet. Föregående kartversion 04c466c uppmättes till 60,0 bilder/s, 649 ritanrop och 802 440 trianglar i median på samma profil. Med trottoarerna och ljusslingorna tillkom fyra ritanrop och cirka 1,5 % fler trianglar i median. Små skillnader mellan provkörningarna ryms inom normal variation vid 60 Hz.
+Medianen sjönk 47 % för ritanrop och 60 % för trianglar jämfört med originalet. Föregående kartversion 4508f54 uppmättes till 60,0 bilder/s, 653 ritanrop och 814 708 trianglar i median på samma profil. Den nya mätningen gav tre fler ritanrop och cirka 1,4 % fler trianglar i median. Små skillnader mellan provkörningarna ryms inom normal variation vid 60 Hz.
 
 Funktionstestet kör Ludvikademon i 15 km/h med svensk språkinställning. Det trycker två gånger på satellittåget, kontrollerar poäng, videons bildbredd och förflutna speltid, stänger filmen och öppnar originalet. Klickpositionen förutsätter standardkameran och den aktuella demorutten. En separat GPS-kontroll fick HTTP 200 från OpenStreetMap och visade Spelmansvägen följt av Nissbovägen.
 
