@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { batchTeam, dressSleigh } from './winterTeam';
 import { HolidayThemeId } from '../core/environment';
 import {
   addMorphTargets,
@@ -40,6 +41,7 @@ export interface PixarSleighStyleOptions {
 }
 
 export interface PixarSleighHandle {
+  readonly team: readonly THREE.Group[];
   group: THREE.Group;
   update(dt: number, speedKmh: number, turnRate: number, accel: number, time: number): void;
   triggerReaction(kind: 'hohoho' | 'landmark' | 'gift'): void;
@@ -104,7 +106,7 @@ function orientSegmentBetween(
   }
 }
 
-export function createPixarSantaSleigh(): PixarSleighHandle {
+export function createPixarSantaSleigh(winter = false): PixarSleighHandle {
   const root = new THREE.Group();
 
   const crimsonPaint = new THREE.MeshPhysicalMaterial({
@@ -132,6 +134,11 @@ export function createPixarSantaSleigh(): PixarSleighHandle {
   });
 
   const runnerTrimMat = goldMat.clone();
+
+  if(winter){
+    runnerTrimMat.emissive.set('#cf8726');
+    runnerTrimMat.emissiveIntensity=.33;
+  }
 
   const snowFurMat = new THREE.MeshPhysicalMaterial({
     color: '#f8f5ef',
@@ -186,6 +193,16 @@ export function createPixarSantaSleigh(): PixarSleighHandle {
     const rLamp = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), rearSleighLampMat);
     rLamp.position.set(side, 0.98, 1.92);
     sleighBodyGroup.add(rLamp);
+  }
+  if (winter) {
+    dressSleigh(sleighBodyGroup,runnerTrimMat,new THREE.MeshBasicMaterial({color:'#fff1ab',toneMapped:false}),snowFurMat);
+    for(const side of [-1,1]){
+      const light=new THREE.Sprite(new THREE.SpriteMaterial({map:getSoftGlowTexture(),color:'#ff5625',
+        transparent:true,blending:THREE.AdditiveBlending,opacity:.81,depthWrite:false}));
+      light.position.set(side*.74,.98,2.025);
+      light.scale.set(.55,.55,1);
+      sleighBodyGroup.add(light);
+    }
   }
   const bowOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), goldMat);
   bowOrb.position.set(0, 1.24, -0.78);
@@ -260,7 +277,7 @@ export function createPixarSantaSleigh(): PixarSleighHandle {
     new THREE.MeshStandardMaterial({ color: '#8a5d3b', roughness: 0.92 })
   );
   sack.scale.set(1.05, 0.92, 0.85);
-  sack.position.set(0, 1.26, 1.35);
+  sack.position.set(0, 1.26, winter ? 1.19 : 1.35);
   sleighBodyGroup.add(sack);
 
   const giftPackGroup = new THREE.Group();
@@ -530,6 +547,25 @@ export function createPixarSantaSleigh(): PixarSleighHandle {
 
   // Shared geometries across all 7 reindeer (each Mesh retains independent morphTargetInfluences)
   const torsoGeo = new THREE.CapsuleGeometry(0.24, 0.68, 10, 16);
+  if (winter) {
+    // Capsule +Y points to the rump, -Z is the back once the mesh is rotated.
+    const pos = torsoGeo.attributes.position;
+    const tones = new Float32Array(pos.count*3);
+    for(let i=0;i<pos.count;i++){
+      const x=pos.getX(i), y=pos.getY(i), z=pos.getZ(i);
+      const waist=Math.exp(-((y-.13)**2)*36);
+      const shoulder=Math.exp(-((y+.31)**2)*39);
+      const rump=Math.exp(-((y-.35)**2)*49);
+      pos.setXYZ(i,x*(1-.18*waist+.15*rump),y,z*(1.12+.17*shoulder-.19*waist)-.031*shoulder);
+      const belly=THREE.MathUtils.smoothstep(z,.08,.23);
+      const bib=1-THREE.MathUtils.smoothstep(y,-.55,-.26);
+      const tone=.62+.5*THREE.MathUtils.smoothstep(z,-.22,.06);
+      tones.set([tone+belly*.48+bib*.45,tone+belly*.92+bib*.86,tone+belly*1.6+bib*1.6],3*i);
+    }
+    torsoGeo.setAttribute('color',new THREE.BufferAttribute(tones,3));
+    torsoGeo.computeVertexNormals();
+    furMat.vertexColors=true;
+  }
   addMorphTargets(torsoGeo, {
     archSpine: (_x, y, z, out) => {
       const mid = Math.max(0, 1 - Math.abs(y) * 2.2);
@@ -565,7 +601,11 @@ export function createPixarSantaSleigh(): PixarSleighHandle {
   });
 
   const chestFluffGeo = new THREE.SphereGeometry(0.22, 10, 10);
-  const tailGeo = new THREE.ConeGeometry(0.08, 0.24, 8);
+  const tailGeo = winter ? new THREE.SphereGeometry(.084,8,6).scale(1,1.52,.83) : new THREE.ConeGeometry(0.08, 0.24, 8);
+  const breastBand = new THREE.TorusGeometry(.261,.026,6,16).scale(1,1.13,1);
+  const sideStrap = new THREE.CylinderGeometry(.021,.021,.72,6).rotateX(Math.PI/2);
+  const browTine = new THREE.CylinderGeometry(.005,.021,.215,6);
+  const browSpur = new THREE.CylinderGeometry(.004,.016,.18,6);
   const collarGeo = new THREE.TorusGeometry(0.25, 0.045, 8, 14);
   const bellGeo = new THREE.SphereGeometry(0.048, 8, 8);
   const neckGeo = new THREE.CapsuleGeometry(0.13, 0.32, 6, 10);
@@ -588,6 +628,21 @@ export function createPixarSantaSleigh(): PixarSleighHandle {
   const upperLegGeo = new THREE.CapsuleGeometry(0.058, 0.28, 4, 8);
   const shinLegGeo = new THREE.CapsuleGeometry(0.044, 0.26, 4, 8);
   const hoofGeo = new THREE.CylinderGeometry(0.05, 0.062, 0.07, 8);
+
+  if (winter) {
+    // All geometry using the shared coat shader must supply a colour attribute.
+    for (const geo of [craniumGeo, earGeo, neckGeo, upperLegGeo, shinLegGeo]) {
+      const pos=geo.attributes.position;
+      const tones=new Float32Array(pos.count*3);
+      for(let i=0;i<pos.count;i++){
+        const y=pos.getY(i);
+        const tone=geo===shinLegGeo ? .31+.36*THREE.MathUtils.smoothstep(y,-.16,.16)
+          : geo===upperLegGeo ? .7+y : geo===neckGeo ? 1.26-y : .92+y;
+        tones.fill(tone,i*3,i*3+3);
+      }
+      geo.setAttribute('color',new THREE.BufferAttribute(tones,3));
+    }
+  }
 
   const antlerGeos = [-1, 1].map((side) => {
     const mainAntlerCurve = new THREE.CatmullRomCurve3([
@@ -647,6 +702,20 @@ export function createPixarSantaSleigh(): PixarSleighHandle {
     collar.rotation.x = 0.35;
     collar.position.set(0, 0.1, -0.32);
     dg.add(collar);
+    if(winter){
+      const strap=new THREE.Mesh(breastBand,reindeerCollarMat);
+      strap.position.z=-.167;
+      dg.add(strap);
+      for(const side of [-1,1]){
+        const trace=new THREE.Mesh(sideStrap,reindeerCollarMat);
+        trace.position.set(.248*side,.026,.007);
+        trace.rotation.x=.085;
+        dg.add(trace);
+        const buckle=new THREE.Mesh(bellGeo,goldMat);
+        buckle.position.set(side*.259,.04,-.17);
+        dg.add(buckle);
+      }
+    }
 
     for (const bx of [-0.12, 0, 0.12]) {
       const bell = new THREE.Mesh(bellGeo, goldMat);
@@ -693,6 +762,15 @@ export function createPixarSantaSleigh(): PixarSleighHandle {
       headGroup.add(ear);
       ears.push(ear);
 
+      if(winter){
+        const branch=new THREE.Mesh(browTine,antlerMat);
+        branch.position.set(side*.293,.852,-.038);
+        branch.rotation.set(.34,0,-side*.75);
+        const spur=new THREE.Mesh(browSpur,antlerMat);
+        spur.position.set(side*.215,.91,-.098);
+        spur.rotation.set(-.61,0,side*.18);
+        headGroup.add(branch,spur);
+      }
       headGroup.add(new THREE.Mesh(antlerGeos[sIdx].main, antlerMat));
       headGroup.add(new THREE.Mesh(antlerGeos[sIdx].tine, antlerMat));
     }
@@ -849,6 +927,9 @@ export function createPixarSantaSleigh(): PixarSleighHandle {
     return { ...spec, segA, segB };
   });
 
+  const team=reindeerRigs.map(r=>r.group);
+  const syncTeam=winter ? batchTeam(root,team,reinSpans.flatMap(span=>[span.segA,span.segB])) : undefined;
+
   // Animation state & SpringDampers
   let gallopAccum = 0;
   const lanternPitchSpring = new SpringDamper(0, 95, 7);
@@ -908,8 +989,8 @@ export function createPixarSantaSleigh(): PixarSleighHandle {
       runnerTrimMat.color.set('#ffd166');
       runnerTrimMat.metalness = 0.88;
       runnerTrimMat.roughness = 0.2;
-      runnerTrimMat.emissive.set('#000000');
-      runnerTrimMat.emissiveIntensity = 0;
+      runnerTrimMat.emissive.set(winter ? '#cf8726' : '#000000');
+      runnerTrimMat.emissiveIntensity = winter ? .33 : 0;
     }
 
     if (styleCyberReindeer) {
@@ -1041,6 +1122,7 @@ export function createPixarSantaSleigh(): PixarSleighHandle {
 
   return {
     group: root,
+    team,
     triggerReaction(kind: 'hohoho' | 'landmark' | 'gift'): void {
       if (kind === 'hohoho') {
         hoHoHoTimer = 2.6;
@@ -1221,12 +1303,12 @@ export function createPixarSantaSleigh(): PixarSleighHandle {
             : 0;
 
         r.fl.rotation.x = pose.flUpper;
-        r.flShin.rotation.x = pose.flShin;
+        r.flShin.rotation.x = winter ? -pose.flShin : pose.flShin;
         r.fr.rotation.x = pose.frUpper;
-        r.frShin.rotation.x = pose.frShin;
-        r.bl.rotation.x = pose.blUpper;
+        r.frShin.rotation.x = winter ? -pose.frShin : pose.frShin;
+        r.bl.rotation.x = pose.blUpper - (winter ? .48*pose.blShin : 0);
         r.blShin.rotation.x = pose.blShin;
-        r.br.rotation.x = pose.brUpper;
+        r.br.rotation.x = pose.brUpper - (winter ? .48*pose.brShin : 0);
         r.brShin.rotation.x = pose.brShin;
 
         // Torso blend shapes (archSpine, extendSpine, idle breathe)
@@ -1301,6 +1383,7 @@ export function createPixarSantaSleigh(): PixarSleighHandle {
         orientSegmentBetween(span.segA, reinStart, reinMid);
         orientSegmentBetween(span.segB, reinMid, reinEnd);
       }
+      syncTeam?.();
     },
     getTrailOrigin(out: THREE.Vector3): THREE.Vector3 {
       out.set(0, 0.32, 2.05);

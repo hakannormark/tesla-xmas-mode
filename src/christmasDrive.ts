@@ -20,6 +20,7 @@ import { DriveFestivities, type JulmagiState } from './three/DriveFestivities';
 import { FsdHolidayPath } from './three/FsdHolidayPath';
 import { getTravelLaneCenters, projectOntoRoad, type RoadProjection } from './three/mappedRoads';
 import { createBokehSnowField, createPixarSkyDome, getSoftGlowTexture } from './three/pixarMaterials';
+import { teamShadows } from './three/winterTeam';
 import { createPixarSantaSleigh } from './three/pixarModels';
 import { createPixarStageOrFallback } from './three/pixarRenderer';
 import { normalizeSkyCinemaMode } from './three/SkyCinema';
@@ -69,7 +70,9 @@ if (!stage) {
 
   const telemetry = new TelemetryEngine('gps');
   const map = new ChristmasMap();
-  const sleigh = createPixarSantaSleigh();
+  const sleigh = createPixarSantaSleigh(true);
+  const teamShade = teamShadows(sleigh.group,sleigh.team);
+  scene.add(teamShade.mesh);
   const festivities = new DriveFestivities(root, hud.worldEl, scene, sleigh, map);
   const magic = new SleighMagic();
   const applyEquippedCosmetics = (eq: JulmagiState['equipped']): void => {
@@ -97,6 +100,7 @@ if (!stage) {
   const live = new LiveWorldDataManager();
 
   let cameraMode: CameraMode = 'chase';
+  let cinematicStart = 0;
   let alignWithHeading = true;
   let heading = 0;
   let hasPosition = false;
@@ -470,8 +474,14 @@ if (!stage) {
 
     let usedCinematicShot = false;
     if (cameraMode === 'cinematic') {
-      const shot = Math.floor(time / 9.0) % 3;
-      if (shot === 1) {
+      const shot = Math.floor(Math.max(0,time-cinematicStart) / 9.0) % 3;
+      if (shot === 0 && sleigh.group.visible && !festivities.skyCinema.isActive()) {
+        // Keep the entire team in frame from the rear quarter.
+        desiredTarget.set(avatar.position.x + 4.1 * east, avatar.position.y + 1.16 + aheadSlope*.34 + sleighH,
+          avatar.position.z - 4.1 * north);
+        cameraOffset.set(-10.8*east + rightX * 3.2, 4.1 - aheadSlope * 0.62, 10.8 * north + rightZ * 3.2);
+        usedCinematicShot = true;
+      } else if (shot === 1) {
         desiredTarget.set(avatar.position.x + 14 * east, avatar.position.y + 2.4 + aheadSlope * 0.4 + sleighH * 0.35, avatar.position.z - 14 * north);
         cameraOffset.set(-22 * east - rightX * 6.5, 0.35 + sleighH * 0.2, 22 * north - rightZ * 6.5);
         usedCinematicShot = true;
@@ -580,6 +590,7 @@ if (!stage) {
 
   function setCameraMode(mode: CameraMode): void {
     cameraMode = mode;
+    cinematicStart = performance.now()/1000;
     hud.setCameraMode(mode);
     follow();
   }
@@ -1300,8 +1311,9 @@ if (!stage) {
       sleigh.group.rotation.x = THREE.MathUtils.damp(sleigh.group.rotation.x, pitch, 3.5, dt);
       sleigh.update(dt, flightSpeed, frame.turnRate, frame.acceleration, time);
     }
-    shadow.scale.setScalar(flying ? 1.08 + 0.28 * lift : 1);
-    shadow.material.opacity = flying ? 0.52 - 0.22 * lift : 0.65;
+    teamShade.update(heading, activeElevation);
+    shadow.visible = !flying;
+    shadow.material.opacity = .65;
     wheelPhase += frame.speedKmh * dt;
     if (semiWrap.visible && semi.group.visible) semi.update(dt, wheelPhase, frame.isBraking, beat * 0.65, time);
     if (semiWrap.visible && semiGlbSlot.visible && semiTrailerNode) {
@@ -1361,7 +1373,8 @@ if (!stage) {
       sleigh,
       lift,
       hasActiveWorld,
-      festivities.convoyPositions
+      festivities.convoyPositions,
+      activeElevation
     );
 
     const speedNorm = Math.min(1, frame.speedKmh / 110);

@@ -234,7 +234,9 @@ export class VehicleLighting {
     }
 
     const groundLiftAtten = Math.max(0.28, 1 - sleighLiftHeight * 0.14);
-    const poolVis = env.daylightFactor < 0.82 || lightShow > 0.05;
+    // The sleigh already lights the terrain through the snow and road shaders.
+    // Avoid projecting a second, flat headlight patch through steep road sections.
+    const poolVis = (sleighLiftHeight === 0 && env.daylightFactor < 0.82) || lightShow > 0.05;
     this.headlightPool.visible = poolVis;
     this.headlightPool.scale.set(1 + sleighLiftHeight * 0.08, 1, 1 + sleighLiftHeight * 0.04);
     this.headlightPoolMat.uniforms.uSteer.value = THREE.MathUtils.clamp(frame.turnRate, -1, 1);

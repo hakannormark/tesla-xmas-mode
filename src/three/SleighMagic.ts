@@ -955,7 +955,8 @@ export class SleighMagic {
     sleigh: PixarSleighHandle,
     sleighLift: number,
     visible: boolean,
-    convoyPositions: ReadonlyArray<{ x: number; y: number; z: number; heading: number }>
+    convoyPositions: ReadonlyArray<{ x: number; y: number; z: number; heading: number }>,
+    elevation?: (x:number,z:number)=>number
   ): void {
     const speedNorm = Math.min(1, frame.speedKmh / 110);
     const targetFlight = visible && frame.isPlaidSpeed ? 1 : 0;
@@ -964,8 +965,15 @@ export class SleighMagic {
     // 1. Lightweight Warm/Theme Sleigh Ground Glow Decal (0 PointLights)
     this.groundGlowMesh.visible = visible;
     if (visible) {
-      this.groundGlowMesh.position.set(avatarPos.x, avatarPos.y + 0.09, avatarPos.z);
-      this.groundGlowMesh.rotation.y = -heading;
+      const {x,z}=avatarPos;
+      const base = elevation?.(x,z) ?? avatarPos.y;
+      this.groundGlowMesh.position.set(x,base+.095,z);
+      this.groundGlowMesh.rotation.set(0,-heading,0,'YXZ');
+      if(elevation){
+        const s=Math.sin(heading)*2, c=Math.cos(heading)*2;
+        this.groundGlowMesh.rotation.x=Math.atan2(elevation(x+s,z-c)-elevation(x-s,z+c),4);
+        this.groundGlowMesh.rotation.z=Math.atan2(elevation(x+c,z+s)-elevation(x-c,z-s),4);
+      }
       if (this.trailStyle === 'candycane') {
         const bandMix = 0.5 + 0.5 * Math.sin(time * 9.0);
         this.groundGlowMat.color.setRGB(1.0, 0.20 + bandMix * 0.72, 0.25 + bandMix * 0.68);
