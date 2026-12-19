@@ -39,11 +39,50 @@ export class VillageLights {
     color:i%4 === 0 ? '#ffd8ac' : '#fff2ca',transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,
   })));
 
+  // One additive draw for lamps, treetops and windows. Keep the last pass
+  // timestamp per anchor so the glow trails the sleigh as it drives away.
+  private readonly glow = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
+    uniforms: { clock: { value: 0 } },
+    vertexShader: `
+      attribute float passage;
+      uniform float clock;
+      varying float flash;
+      varying float fade;
+      void main() {
+        vec4 eye = modelViewMatrix * vec4(position, 1.);
+        gl_Position = projectionMatrix * eye;
+        float age = clock - passage;
+        flash = (1. - smoothstep(0., 4.2, age)) * (0.84 + 0.16 * sin(age * 8.));
+        fade = smoothstep(1., 5., -eye.z) * (1. - smoothstep(65., 155., -eye.z));
+        gl_PointSize = clamp((1580. + flash * 1850.) / max(1., -eye.z), 3., 190.);
+      }`,
+    fragmentShader: `
+      varying float flash;
+      varying float fade;
+      void main() {
+        vec2 p = gl_PointCoord * 2. - 1.;
+        float r = length(p);
+        float halo = pow(max(0., 1. - r), 3.);
+        float rays = exp(-min(abs(p.x),abs(p.y))*60.) * halo;
+        gl_FragColor = vec4(vec3(1., 0.54, 0.19), fade * (halo * (0.46 + flash) + rays * flash));
+      }`,
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+
   constructor() {
+    this.glow.visible = false;
+    this.group.add(this.glow);
     const spark = makeSparkTexture();
     for (const sprite of this.sparks) sprite.material.map = spark;
     for (const sprite of [...this.halos,...this.sparks]) sprite.visible = false;
     this.group.add(...this.pools,...this.halos,...this.sparks);
+  }
+
+  dispose(): void {
+    this.glow.geometry.dispose();
+    this.glow.material.dispose();
+    this.sparks[0].material.map?.dispose();
+    for (const sprite of [...this.halos, ...this.sparks]) sprite.material.dispose();
   }
 
   setLanterns(lanterns: THREE.Vector3[]): void {
@@ -52,6 +91,12 @@ export class VillageLights {
       const current = lanterns.find(lantern => lantern.distanceToSquared(anchor) < 0.04);
       return current ? [current] : [];
     });
+    this.glow.geometry.dispose();
+    this.glow.geometry = new THREE.BufferGeometry().setFromPoints(lanterns);
+    const times = new THREE.BufferAttribute(new Float32Array(lanterns.length).fill(-100), 1);
+    times.setUsage(THREE.DynamicDrawUsage);
+    this.glow.geometry.setAttribute('passage', times);
+    this.glow.visible = lanterns.length > 0;
     this.lanterns = lanterns;
     this.nextLightUpdate = 0;
   }
@@ -70,7 +115,17 @@ export class VillageLights {
     return true;
   }
 
-  update(time: number, center: THREE.Vector3): void {
+  update(time: number, center: THREE.Vector3, passing: boolean): void {
+    this.glow.material.uniforms.clock.value = time;
+    if (passing && this.glow.visible && time >= this.nextLightUpdate) {
+      const times = this.glow.geometry.getAttribute('passage');
+      for (let i = 0; i < this.lanterns.length; i++) {
+        if (this.lanterns[i].distanceToSquared(center) < 14 ** 2) {
+          times.setX(i, time);
+          times.needsUpdate = true;
+        }
+      }
+    }
     if (time >= this.nextLightUpdate) {
       this.nextLightUpdate = time+0.24;
       this.closest = this.lanterns.map(anchor => ({anchor,distance:anchor.distanceToSquared(center)}))

@@ -90,7 +90,7 @@ export class FsdHolidayPath {
 
           float dayScale = 1.0 - clamp(uDaylight * 0.38, 0.0, 0.38);
           float alpha = (rail * 0.68 + carpet * 0.36 + centerPulse * 0.42) * endFade * dayScale;
-          gl_FragColor = vec4(col, alpha * 0.82);
+          gl_FragColor = vec4(col, alpha * 0.29);
         }
       `,
       transparent: true,

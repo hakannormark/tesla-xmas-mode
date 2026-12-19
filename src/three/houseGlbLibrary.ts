@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { registerHouseLod } from './houseLod';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { isConstrainedGpu } from '../core/deviceProfile';
@@ -153,10 +154,14 @@ function collectKeptResources(root: THREE.Object3D): {
   return { mats, texs };
 }
 function tuneSharedMaterial(mat: THREE.Material): void {
+  if (mat.userData.shared) return;
   mat.userData = { ...mat.userData, shared: true };
   const std = mat as THREE.MeshStandardMaterial;
   if (std.emissive && (std.emissive.r > 0.08 || std.emissive.g > 0.08 || std.emissive.b > 0.08)) {
-    std.emissiveIntensity = Math.max(std.emissiveIntensity ?? 1, 2.2);
+    if (std.emissive.r > std.emissive.b) {
+      std.emissive.multiply(new THREE.Color(1, 0.58, 0.22));
+    }
+    std.emissiveIntensity = Math.max(std.emissiveIntensity ?? 1, 1.65);
   }
 }
 
@@ -541,6 +546,7 @@ export function mountInstancedHouseGroup(
   const buildFromTemplate = (tpl: HouseTemplate) => {
     if (parent.userData?.disposed === true) return;
 
+    const start = instanceBag.length;
     while (placementMatPool.length < placements.length) {
       placementMatPool.push(new THREE.Matrix4());
     }
@@ -611,6 +617,9 @@ export function mountInstancedHouseGroup(
         clone.receiveShadow = true;
         parent.add(clone);
       }
+    }
+    if (file !== VINTERVAXTHUS_GLB_FILE && tpl.scene.children.every(child => !Array.isArray((child as THREE.Mesh).material))) {
+      registerHouseLod(parent, tpl.scene, placements, placementMatPool, instanceBag, start);
     }
   };
 

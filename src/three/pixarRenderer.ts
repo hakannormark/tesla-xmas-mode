@@ -294,6 +294,7 @@ export class PixarStage {
    * light-space shadow-map texel increments to eliminate shadow-edge crawling while driving.
    */
   updateKeyShadowFocus(targetPos: THREE.Vector3, offset: THREE.Vector3): void {
+    if (!this.moonKeyLight.castShadow) return;
     const texelSize = (this.shadowExtent * 2) / Math.max(1, this.shadowMapSize);
     this.shadowFwd.copy(offset).normalize();
     this.shadowRight.crossVectors(this.shadowWorldUp, this.shadowFwd);
@@ -337,15 +338,15 @@ export class PixarStage {
     const b = THREE.MathUtils.clamp(blueHourFactor, 0, 1);
 
     if (this.fsdContrast) {
-      if (this.moonKeyLight.castShadow) {
+      if (this.moonKeyLight.castShadow || this.constrained) {
         // Unified shadow-casting key light carries both moonlight/sunlight & cozy warmth
-        this.hemiLight.intensity = 0.36 + d * 0.72 + b * 0.18;
-        this.moonKeyLight.intensity = 1.24 + d * 0.72 + b * 0.3;
+        this.hemiLight.intensity = 0.33 + d * 0.72 + b * 0.05;
+        this.moonKeyLight.intensity = 1.14 + d * 0.72 - b * 0.41;
       } else {
         this.hemiLight.intensity = 0.28 + d * 0.86 + b * 0.2;
         this.moonKeyLight.intensity = 0.44 + d * 1.15 + b * 0.24;
       }
-      this.scene.environmentIntensity = 0.42 + d * 0.42 + b * 0.14;
+      this.scene.environmentIntensity = 0.36 + d * 0.42 - b * 0.11;
       if (this.scene.fog instanceof THREE.FogExp2 && this.baseFogDensity > 0) {
         this.scene.fog.density = this.baseFogDensity * (1.06 - d * 0.42);
       }
@@ -357,10 +358,10 @@ export class PixarStage {
     if (d > 0.65) {
       this.moonKeyLight.color.set('#fff2dc');
     } else if (b > 0.4) {
-      this.moonKeyLight.color.set(this.moonKeyLight.castShadow ? '#ffc9a6' : '#ffb88c');
+      this.moonKeyLight.color.set(this.fsdContrast ? '#afcefa' : '#ffb88c');
     } else {
       this.moonKeyLight.color.set(
-        this.fsdContrast ? (this.moonKeyLight.castShadow ? '#ede2d2' : '#b4d0ff') : '#ffdfae'
+        this.fsdContrast ? (this.moonKeyLight.castShadow ? '#b1ceef' : '#b4d0ff') : '#ffdfae'
       );
     }
     this.rimLight.intensity = (this.fsdContrast ? 0.36 : 0.42) + b * 0.24 - d * 0.15;
@@ -373,18 +374,51 @@ export class PixarStage {
     this.renderer.toneMappingExposure = this.baseExposure + d * 0.08;
   }
 
+  private resolutionScale = 1;
+  private lastFrame = 0;
+  private frameCost = 0;
+  private frameCount = 0;
+  private fastWindows = 0;
+  private pressure = 0;
+  private readonly constrained = isConstrainedGpu();
+
+  adaptQuality(requested: GraphicsQuality, now: number): void {
+    const elapsed = now - this.lastFrame;
+    this.lastFrame = now;
+    if (elapsed > 0 && elapsed < 500 && !document.hidden) {
+      this.frameCost += elapsed;
+      this.frameCount++;
+    }
+    // Discard isolated compilation spikes. Recovery requires sustained headroom.
+    if (this.frameCost >= 2500) {
+      const ms = this.frameCost / this.frameCount;
+      this.fastWindows = ms < 23 ? this.fastWindows + 1 : 0;
+      if (ms > 35) this.pressure = Math.min(3, this.pressure + 1);
+      if (this.fastWindows >= 4) {
+        this.pressure = Math.max(0, this.pressure - 1);
+        this.fastWindows = 0;
+      }
+      this.frameCost = this.frameCount = 0;
+    }
+    const level = this.pressure + (requested === 'eco' ? 1 : 0);
+    const scale = level >= 3 ? 0.72 : level === 2 ? 0.85 : 1;
+    const changed = scale !== this.resolutionScale;
+    this.resolutionScale = scale;
+    this.setQuality(this.pressure ? 'eco' : requested, changed);
+  }
+
   private getTargetDpr(): number {
     if (isConstrainedGpu()) {
       const pixels = Math.max(1, this.curWidth * this.curHeight);
       const maxPixels = 1280 * 720;
-      return pixels > maxPixels ? Math.max(0.72, Math.sqrt(maxPixels / pixels)) : 1.0;
+      return this.resolutionScale * Math.min(1, Math.sqrt(maxPixels / pixels));
     }
     const cap = this.quality === 'eco' ? 1.1 : 1.5;
-    return Math.min(window.devicePixelRatio || 1, cap);
+    return this.resolutionScale * Math.min(window.devicePixelRatio || 1, cap);
   }
 
-  setQuality(quality: GraphicsQuality): void {
-    if (this.quality === quality && this.bloomPass.enabled === (quality === 'ultra')) {
+  setQuality(quality: GraphicsQuality, force = false): void {
+    if (!force && this.quality === quality && this.bloomPass.enabled === (quality === 'ultra')) {
       return;
     }
     this.quality = quality;
@@ -404,6 +438,8 @@ export class PixarStage {
   resize(width: number, height: number): void {
     this.curWidth = Math.max(1, width);
     this.curHeight = Math.max(1, height);
+    this.renderer.setPixelRatio(this.getTargetDpr());
+    if (this.quality === 'ultra') this.composer.setPixelRatio(this.getTargetDpr());
     this.camera.aspect = this.curWidth / this.curHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(this.curWidth, this.curHeight);

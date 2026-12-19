@@ -1124,7 +1124,7 @@ export class SleighMagic {
       (0.46 + speedNorm * 0.26 + this.flightFactor * 0.14 + beat * 0.08 + (this.superAuroraBoost ? 0.12 : 0)) * styleSizeMult;
     this.trailMat.uniforms.uOpacity.value = Math.min(
       0.95,
-      (styledTrail ? 0.78 : 0.54) + speedNorm * 0.22 + beat * 0.10 + (this.superAuroraBoost ? 0.10 : 0)
+      (styledTrail ? 0.78 : 0.29) + speedNorm * 0.22 + beat * 0.10 + (this.superAuroraBoost ? 0.10 : 0)
     );
 
     // 3. Soft-Fade Powder Snow Spray behind wheels & low sleigh runners + convoy trucks

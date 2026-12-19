@@ -1,3 +1,5 @@
+import { isConstrainedGpu } from './deviceProfile';
+
 export type SkyMood = 'midnight' | 'twilight' | 'daylight' | 'auto';
 export type GraphicsQuality = 'ultra' | 'eco';
 export type HolidayThemeId = 'classic' | 'nordic' | 'cyber2099';
@@ -133,8 +135,8 @@ function computeHolidayCalendar(now: Date, mode: CalendarPreviewMode): HolidayCa
 }
 
 export class EnvironmentManager {
-  private skyMood: SkyMood = 'midnight';
-  private quality: GraphicsQuality = 'ultra';
+  private skyMood: SkyMood = 'twilight';
+  private quality: GraphicsQuality = isConstrainedGpu() ? 'eco' : 'ultra';
   private frostEnabled = true;
   private theme: HolidayThemeId = 'classic';
   private calendarMode: CalendarPreviewMode = 'auto';
@@ -420,10 +422,10 @@ export class EnvironmentManager {
       fogColor = effectiveSky === 'twilight' ? '#2c2c58' : '#132854';
       horizonWarmGlow = 0.82;
     } else if (effectiveSky === 'twilight') {
-      skyTopColor = '#0b1c48';
-      skyMidColor = '#27427c';
-      skyHorizonColor = '#8c5a74';
-      fogColor = '#233262';
+      skyTopColor = '#07172c';
+      skyMidColor = '#153358';
+      skyHorizonColor = '#7791ab';
+      fogColor = '#587696';
       horizonWarmGlow = 1.0;
     }
 

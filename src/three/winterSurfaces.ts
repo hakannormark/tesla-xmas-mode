@@ -162,10 +162,11 @@ export function updateWinterGround(
 export function createWinterRoad(): THREE.MeshPhysicalMaterial {
   const material = new THREE.MeshPhysicalMaterial({
     color: '#2c3a54',
-    roughness: 0.56,
-    metalness: 0.14,
-    clearcoat: 0.74,
-    clearcoatRoughness: 0.18,
+    roughness: 0.84,
+    metalness: 0.025,
+    envMapIntensity: 0.17,
+    clearcoat: 0.045,
+    clearcoatRoughness: 0.42,
   });
   material.defines = { USE_UV: 1 };
   const uniforms = {
@@ -190,13 +191,13 @@ export function createWinterRoad(): THREE.MeshPhysicalMaterial {
     shader.uniforms.uHeadlight = uniforms.uHeadlight;
     shader.uniforms.uBeat = uniforms.uBeat;
     shader.vertexShader =
-      'attribute float junctionBlend;\nattribute float roadWidth;\nvarying float vJunction;\nvarying float vRoadWidth;\nvarying vec2 vRoad;\nvarying vec2 vRoadWorld;\n' +
+      'attribute float junctionBlend;\nattribute float laneCount;\nattribute float roadWidth;\nvarying float vJunction;\nvarying float vLanes;\nvarying float vRoadWidth;\nvarying vec2 vRoad;\nvarying vec2 vRoadWorld;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvJunction = junctionBlend; vRoadWidth = roadWidth; vRoad = uv;\nvRoadWorld = (modelMatrix * vec4(transformed, 1.0)).xz;',
+        '#include <begin_vertex>\nvJunction = junctionBlend; vRoadWidth = roadWidth; vLanes = laneCount; vRoad = uv;\nvRoadWorld = (modelMatrix * vec4(transformed, 1.0)).xz;',
       );
     shader.fragmentShader =
-      'uniform float uTime;\nuniform float uDaylight;\nuniform vec3 uAuroraTint;\nuniform vec3 uVehiclePos;\nuniform vec2 uVehicleDir;\nuniform float uBraking;\nuniform float uHeadlight;\nuniform float uBeat;\nvarying float vJunction;\nvarying float vRoadWidth;\nvarying vec2 vRoad;\nvarying vec2 vRoadWorld;\n' +
+      'uniform float uTime;\nuniform float uDaylight;\nuniform vec3 uAuroraTint;\nuniform vec3 uVehiclePos;\nuniform vec2 uVehicleDir;\nuniform float uBraking;\nuniform float uHeadlight;\nuniform float uBeat;\nvarying float vJunction;\nvarying float vLanes;\nvarying float vRoadWidth;\nvarying vec2 vRoad;\nvarying vec2 vRoadWorld;\n' +
       snowNoise +
       shader.fragmentShader
         .replace(
@@ -204,27 +205,23 @@ export function createWinterRoad(): THREE.MeshPhysicalMaterial {
           /* glsl */`
           #include <color_fragment>
           float roadW = max(3.6, vRoadWidth);
-          float twoLane = smoothstep(5.0, 5.8, roadW);
           float across = abs(vRoad.x - 0.5);
-          float acrossM = across * roadW;
-          float slush = winterNoise(vec2(vRoad.x * 13.0, vRoad.y * 0.35));
           float slushMacro = winterNoise(vRoadWorld * 0.42);
-          float shoulder = smoothstep(0.34, 0.51, across + 0.11 * slush + 0.05 * slushMacro);
-          float rutCenter = mix(0.16, 0.245, twoLane);
-          float rutHalf = mix(0.082, 0.091, twoLane);
-          float track = (abs(across - rutCenter) - rutHalf) * 26.0;
-          float ruts = exp(-track * track);
-          float puddle = smoothstep(0.54, 0.84, slushMacro);
-          float frost = (0.11 * slush + 0.24 * (1.0 - ruts)) * (1.0 - puddle * 0.45);
           float speckles = winterNoise(vRoadWorld * 4.2);
           float fineAgg = winterNoise(vRoadWorld * 14.5);
-          diffuseColor.rgb *= 0.84 + 0.14 * speckles + 0.06 * fineAgg;
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.28, 0.37, 0.50), frost);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.54, 0.66, 0.80), shoulder * 0.78);
-          float centerLine = smoothstep(0.11, 0.04, acrossM) * step(0.44, fract(vRoad.y * 0.125)) * twoLane;
-          float edgeLine = smoothstep(0.10, 0.035, abs(across - 0.415) * roadW) * smoothstep(4.2, 5.0, roadW);
-          float laneMark = clamp(centerLine + edgeLine * 0.72, 0.0, 1.0) * (1.0 - vJunction) * (1.0 - slush * 0.28);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.84, 0.95), laneMark * 0.56);
+          float laneWidth = roadW / max(1.0, vLanes);
+          float lateral = (fract(vRoad.x * vLanes) - 0.5) * laneWidth;
+          float wander = winterNoise(vec2(vRoad.y * 0.09, floor(vRoad.x * vLanes))) - 0.5;
+          float rutDist = abs(abs(lateral + wander * 0.26) - min(0.79, laneWidth * 0.31));
+          float edge = rutDist + (speckles - 0.5) * 0.085;
+          float ruts = 1.0 - smoothstep(0.085, 0.235 + slushMacro * 0.17, edge);
+          float ridge = exp(-abs(edge - 0.32) * 14.0);
+          float shoulder = smoothstep(0.33, 0.50, across + 0.07 * (slushMacro - 0.5));
+          float puddle = smoothstep(0.59, 0.88, slushMacro) * ruts;
+          vec3 ice = vec3(0.068, 0.094, 0.14) * (0.78 + 0.44 * speckles);
+          vec3 crust = mix(vec3(0.38, 0.47, 0.59), vec3(0.66, 0.78, 0.91), shoulder);
+          crust *= 0.76 + 0.27 * slushMacro + 0.14 * fineAgg + 0.21 * ridge;
+          diffuseColor.rgb = mix(crust, ice, ruts * (1.0 - 0.72 * shoulder));
           vec3 packed = mix(vec3(0.085, 0.11, 0.15), vec3(0.16, 0.20, 0.27), winterNoise(vRoadWorld * 0.78));
           packed = mix(packed, vec3(0.46, 0.58, 0.72), shoulder * 0.52);
           diffuseColor.rgb = mix(diffuseColor.rgb, packed * (0.86 + 0.16 * speckles + 0.06 * fineAgg), vJunction);
@@ -235,27 +232,15 @@ export function createWinterRoad(): THREE.MeshPhysicalMaterial {
           /* glsl */`
           #include <roughnessmap_fragment>
           float rutSheen = mix(max(ruts, puddle * 0.65) * (1.0 - shoulder * 0.82), 0.38 + puddle * 0.35, vJunction);
-          roughnessFactor = clamp(mix(roughnessFactor + 0.12 * shoulder, 0.18, rutSheen * 0.78) + (fineAgg - 0.5) * 0.08, 0.14, 0.92);
+          roughnessFactor = clamp(mix(roughnessFactor + 0.12 * shoulder, 0.38, rutSheen * 0.7) + (fineAgg - 0.5) * 0.08, 0.14, 0.92);
           `,
         )
         .replace(
           '#include <normal_fragment_maps>',
           /* glsl */`
           #include <normal_fragment_maps>
-          float aggA = fineAgg;
-          float aggB = winterNoise(vRoadWorld * 14.5 + vec2(0.37, 0.0));
-          float aggC = winterNoise(vRoadWorld * 14.5 + vec2(0.0, 0.37));
-          vec2 aggGrad = vec2(aggB - aggA, aggC - aggA);
-          float slA = winterNoise(vRoadWorld * 1.9 + vec2(0.0, 4.1));
-          float slB = winterNoise(vRoadWorld * 1.9 + vec2(0.28, 4.1));
-          float slC = winterNoise(vRoadWorld * 1.9 + vec2(0.0, 4.38));
-          vec2 slGrad = vec2(slB - slA, slC - slA);
-          float wetSmooth = mix(1.0, 0.32, clamp(rutSheen, 0.0, 1.0));
-          vec3 roadPerturb = mat3(viewMatrix) * vec3(
-            aggGrad.x * 0.24 * wetSmooth + slGrad.x * 0.14,
-            0.0,
-            aggGrad.y * 0.24 * wetSmooth + slGrad.y * 0.14
-          );
+          float grain = (fineAgg - 0.5) * (0.105 - 0.075 * rutSheen);
+          vec3 roadPerturb = mat3(viewMatrix) * vec3(grain, 0.0, (speckles - 0.5) * 0.08);
           normal = normalize(normal + roadPerturb);
           `,
         )
@@ -271,11 +256,11 @@ export function createWinterRoad(): THREE.MeshPhysicalMaterial {
           float roadLat = abs(toRoad.x * uVehicleDir.y - toRoad.y * uVehicleDir.x);
           float headBeam = smoothstep(-0.5, 2.2, roadFwd) * (1.0 - smoothstep(14.0, 34.0, roadFwd))
             * exp(-pow(roadLat / max(1.5, 1.35 + roadFwd * 0.23), 2.0));
-          vec3 headRefl = vec3(1.0, 0.94, 0.78) * headBeam * (0.28 + rutMask * 0.30) * uHeadlight;
+          vec3 headRefl = vec3(1.0, 0.94, 0.78) * headBeam * (0.11 + rutMask * 0.16) * uHeadlight;
           float rearDist = dot(toRoad, -uVehicleDir);
           float brakeBeam = smoothstep(-0.6, 1.2, rearDist) * (1.0 - smoothstep(3.5, 11.5, rearDist)) * exp(-roadLat * roadLat * 0.38);
           vec3 tailRefl = vec3(0.95, 0.14, 0.22) * brakeBeam * (0.20 + uBraking * 0.64) * (0.55 + 0.45 * rutMask);
-          gl_FragColor.rgb += (auroraRefl + headRefl + tailRefl) * roadMask * nightWeight;
+          gl_FragColor.rgb += (0.18 * auroraRefl + headRefl + 0.46 * tailRefl) * roadMask * nightWeight;
           #include <dithering_fragment>
           `,
         );
@@ -327,10 +312,14 @@ export function shapeChristmasSky(material: THREE.ShaderMaterial): void {
     .replace('float band2 = exp(-pow((y - (0.43 + w2)) * 9.0, 2.0));',
       'float band2 = exp(-pow((y - (0.32 + w2 * 0.64)) * 11.0, 2.0));')
     .replace('gl_FragColor = vec4(col, 1.0);', /* glsl */`
+      // Preserve the full aurora for the interactive spectacle.
+      float dusk = (1.0 - smoothstep(0.38, 0.95, uDaylight)) * (1.0 - uSuperAurora);
+      vec3 duskSky = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.27, y));
+      col = mix(col, duskSky * 0.79 + col * 0.11, dusk * 0.96);
       vec2 wisps = vec2(az*3.0 + uTime*0.014, y*19.0);
       float cloud = winterNoise(wisps) * 0.72 + winterNoise(wisps*2.8) * 0.28;
       float cloudLayer = smoothstep(0.57,0.79,cloud) * exp(-pow((y-0.075)*15.0,2.0));
-      col = mix(col, mix(vec3(0.42,0.35,0.57), vec3(0.84,0.89,0.98), uDaylight), cloudLayer*0.34);
+      col = mix(col, mix(vec3(0.42,0.35,0.57), vec3(0.84,0.89,0.98), uDaylight), cloudLayer*0.12);
       float curtainBase = 0.15+0.06*sin(az*5.0-uTime*0.07)+0.035*sin(az*9.0+0.4);
       float fromRim = y-curtainBase;
       float curtain = smoothstep(-0.033,0.018,fromRim)*exp(-max(0.0,fromRim)*7.0);
@@ -349,10 +338,10 @@ export function shapeChristmasSky(material: THREE.ShaderMaterial): void {
       }
       vec3 aurora = mix(auroraA, auroraB, smoothstep(-0.35,0.8,sin(az*2.7+0.8)+fromRim*2.0));
       vec3 curtainGlow = aurora * (band * 0.38 + 0.10 * exp(-abs(fromRim) * 39.0) * folds) * nightVis * (0.55 + 0.45 * min(uAuroraBoost, 2.2)) * (1.0 + uSuperAurora * 0.35);
-      col += curtainGlow / (vec3(1.0) + curtainGlow * 0.55);
+      col += (1.0 - 0.82 * dusk) * curtainGlow / (vec3(1.0) + curtainGlow * 0.55);
       vec3 moonRight = normalize(cross(uMoonDirection, vec3(0.0,1.0,0.0)));
       vec3 moonUp = cross(moonRight,uMoonDirection);
-      vec2 lunar = vec2(dot(dir,moonRight),dot(dir,moonUp)) / 0.054;
+      vec2 lunar = vec2(dot(dir,moonRight),dot(dir,moonUp)) / 0.028;
       float lunarRadius = length(lunar);
       if (dot(dir,uMoonDirection) > 0.0 && lunarRadius < 3.0) {
         float fullness = 0.5 - 0.5 * cos(uMoonPhase * 6.28318);

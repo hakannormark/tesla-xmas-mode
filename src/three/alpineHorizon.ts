@@ -51,7 +51,7 @@ const RIDGE_FRAG = /* glsl */`
           vec3(1.0, 0.96, 0.90),
           uDaylight
         );
-    ridgeCol = mix(ridgeCol, ridgeCol + crestGlow * 0.22, peakMask * sideLight);
+    ridgeCol = mix(ridgeCol, ridgeCol + crestGlow * 0.055, peakMask * sideLight);
 
     // Distance-layered aerial perspective toward horizon haze
     vec3 skyHaze = mix(
@@ -60,7 +60,7 @@ const RIDGE_FRAG = /* glsl */`
       smoothstep(0.02, 0.78, vNormH) * (0.38 + uDaylight * 0.28 + uBlueHour * 0.24)
     );
     float aerial = clamp(uLayerHaze * (0.74 + (1.0 - vNormH) * 0.34), 0.0, 0.90);
-    vec3 col = mix(ridgeCol, skyHaze, aerial);
+    vec3 col = mix(ridgeCol, skyHaze, 0.16 + 0.57 * aerial);
 
     // Seamless ground-to-mountain base fade directly into scene FogExp2 color
     float baseFade = 1.0 - smoothstep(-3.0, 14.0 + uLayerHaze * 24.0, vHeight);
@@ -110,7 +110,7 @@ export function createAlpineHorizon(): AlpineHorizonHandle {
     const stride = 12;
     for (let i = 0; i <= sectors; i++) {
       const a = (2 * Math.PI * i) / sectors;
-      const peak = peakAt(a, layer);
+      const peak = peakAt(a, layer) + 2.1 * Math.sin(97 * a) + 1.7 * Math.cos(151 * a);
       const crease = Math.cos(a * 35 + layer.seed);
       for (let j = 0; j < stride; j++) {
         const t = j / (stride - 1);
@@ -228,6 +228,7 @@ export function createAlpineHorizon(): AlpineHorizonHandle {
   for (let i = 0; i < 4; i++) {
     const az = saddleAz + candleOffsets[i];
     const pillar = new THREE.Group();
+    pillar.scale.setScalar(0.62);
     pillar.position.set(Math.sin(az) * candleRadius, rootY, Math.cos(az) * candleRadius);
     pillar.rotation.y = az;
 
@@ -374,7 +375,7 @@ export function createAlpineHorizon(): AlpineHorizonHandle {
       } else if (d > 0.6) {
         tintTarget.setRGB(1.06, 1.12, 1.2);
       } else if (b > 0.4) {
-        tintTarget.setRGB(1.05, 0.94, 1.04);
+        tintTarget.setRGB(0.13, 0.23, 0.33);
       } else if (env.theme === 'nordic') {
         tintTarget.set('#86acd4');
       } else {

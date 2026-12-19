@@ -45,12 +45,12 @@ const { stage, fallbackEl } = createPixarStageOrFallback(stageHost, {
   fov: 45,
   far: 850,
   fogColor: '#0b1630',
-  fogDensity: 0.0036,
-  bloomStrength: 0.44,
+  fogDensity: 0.0072,
+  bloomStrength: 0.29,
   bloomRadius: 0.55,
   bloomThreshold: 0.78,
-  initialQuality: 'ultra',
-  exposure: 1.04,
+  initialQuality: isConstrainedGpu() ? 'eco' : 'ultra',
+  exposure: 0.93,
   fsdContrast: true,
 });
 
@@ -413,9 +413,9 @@ if (!stage) {
     snowfall.group
   );
 
-  // Unified shadow-casting key light (collapses 4 global lights to 3 across the whole scene)
-  stage.enableKeyShadow({
-    mapSize: isConstrainedGpu() ? 512 : 1024,
+  // Constrained GPUs use the contact decals instead of a second scene pass.
+  if (!isConstrainedGpu()) stage.enableKeyShadow({
+    mapSize: 1024,
     extent: 60,
     far: 165,
     normalBias: 0.08,
@@ -1279,7 +1279,7 @@ if (!stage) {
 
     const beat = festivities.getBeatEnergy();
     const lightShow = festivities.getLightShowIntensity();
-    stage!.setQuality(env.quality);
+    stage!.adaptQuality(env.quality, now);
     stage!.setAtmosphere(env.daylightFactor, env.blueHourFactor, env.fogColor);
 
     const airspeed = frame.isMoving && fix ? frame.speedKmh : 0;
@@ -1296,7 +1296,7 @@ if (!stage) {
       sleigh.update(dt, flightSpeed, frame.turnRate, frame.acceleration, time);
     }
     shadow.scale.setScalar(flying ? 1.08 + 0.28 * lift : 1);
-    shadow.material.opacity = flying ? 0.28 - 0.12 * lift : 0.34;
+    shadow.material.opacity = flying ? 0.52 - 0.22 * lift : 0.65;
     wheelPhase += frame.speedKmh * dt;
     if (semiWrap.visible && semi.group.visible) semi.update(dt, wheelPhase, frame.isBraking, beat * 0.65, time);
     if (semiWrap.visible && semiGlbSlot.visible && semiTrailerNode) {
@@ -1480,7 +1480,7 @@ if (!stage) {
     const brakeFactor = frame.isBraking ? 1 : frame.speedKmh < 2.2 ? 0.55 : 0;
     updateWinterGround(groundMaterial, time, env.daylightFactor, avatar.position, heading, headlightFactor, env.theme);
     updateChristmasMapAtmosphere(time, env.daylightFactor, avatar.position, heading, brakeFactor, headlightFactor, env.theme, beat, lightShow);
-    map.animate(time, avatar.position);
+    map.animate(time, avatar.position, flying && frame.isMoving);
     stage!.updateKeyShadowFocus(orbit.target, shadowOffset);
 
     const superAurora = festivities.getSuperAuroraIntensity();

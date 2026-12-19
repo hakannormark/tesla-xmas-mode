@@ -83,6 +83,7 @@ export function junctionGeometry(nodes: Map<string,Junction>, elevation?: (x:num
   geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
   geometry.setAttribute('junctionBlend',new THREE.Float32BufferAttribute(new Float32Array(count).fill(1),1));
   geometry.setAttribute('roadWidth',new THREE.Float32BufferAttribute(widths,1));
+  geometry.setAttribute('laneCount',new THREE.Float32BufferAttribute(new Float32Array(count).fill(1),1));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
@@ -95,6 +96,7 @@ export function streetGeometry(roads: OsmRoadRibbon[], elevation?: (x: number,z:
   const uvs: number[] = [];
   const blends: number[] = [];
   const widths: number[] = [];
+  const lanes: number[] = [];
   for (const road of roads) {
     const vertices = road.points.filter((p, i, all) => !i || p.x !== all[i - 1].x || p.z !== all[i - 1].z);
     if (vertices.length < 2) continue;
@@ -134,6 +136,7 @@ export function streetGeometry(roads: OsmRoadRibbon[], elevation?: (x: number,z:
         const x = p.x+dx*side,z = p.z+dz*side;
         blends.push(blend);
         widths.push(road.widthM);
+        lanes.push(road.widthM < 5.2 ? 1 : getEffectiveLanes(road));
         uvs.push(lane/across,traveled);
         positions.push(x,(elevation?.(x,z) ?? 0)+0.047,z);
         if (i && lane > 0) {
@@ -148,6 +151,7 @@ export function streetGeometry(roads: OsmRoadRibbon[], elevation?: (x: number,z:
   geometry.setIndex(indices);
   geometry.setAttribute('junctionBlend',new THREE.Float32BufferAttribute(blends,1));
   geometry.setAttribute('roadWidth',new THREE.Float32BufferAttribute(widths,1));
+  geometry.setAttribute('laneCount',new THREE.Float32BufferAttribute(lanes,1));
   geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
   geometry.computeVertexNormals();
   return geometry;
@@ -205,19 +209,19 @@ export function snowbankGeometry(roads: OsmRoadRibbon[], elevation?: (x: number,
           }
         }
         const scale = endTaper * junctionClear;
-        const wave = 0.86 + 0.18 * Math.sin(traveled * 0.24 + sideSign * 1.7) + 0.08 * Math.cos(traveled * 0.43);
+        const wave = 1.12 + 0.17 * Math.sin(traveled * 1.53 + sideSign) + 0.25 * Math.sin(traveled * 0.24 + sideSign * 1.7) + 0.08 * Math.cos(traveled * 0.43);
         const driftWobble = Math.sin(traveled * 0.19 + sideSign * 2.3) * 0.16 * scale;
         const profile = sideSign === 1
           ? [
               { offset: half + 1.92 + driftWobble * 1.2, y: -0.05 },
-              { offset: half + 1.18 + driftWobble, y: THREE.MathUtils.lerp(-0.04, 0.26 * wave, scale) },
-              { offset: half + 0.64 + driftWobble * 0.55, y: THREE.MathUtils.lerp(-0.04, 0.34 * wave, scale) },
+              { offset: half + 1.18 + driftWobble, y: THREE.MathUtils.lerp(-0.04, 0.31 * wave, scale) },
+              { offset: half + 0.64 + driftWobble * 0.55, y: THREE.MathUtils.lerp(-0.04, 0.44 * wave, scale) },
               { offset: half + 0.05, y: THREE.MathUtils.lerp(-0.04, 0.015, scale) },
             ]
           : [
               { offset: -(half + 0.05), y: THREE.MathUtils.lerp(-0.04, 0.015, scale) },
-              { offset: -(half + 0.64 + driftWobble * 0.55), y: THREE.MathUtils.lerp(-0.04, 0.34 * wave, scale) },
-              { offset: -(half + 1.18 + driftWobble), y: THREE.MathUtils.lerp(-0.04, 0.26 * wave, scale) },
+              { offset: -(half + 0.64 + driftWobble * 0.55), y: THREE.MathUtils.lerp(-0.04, 0.44 * wave, scale) },
+              { offset: -(half + 1.18 + driftWobble), y: THREE.MathUtils.lerp(-0.04, 0.31 * wave, scale) },
               { offset: -(half + 1.92 + driftWobble * 1.2), y: -0.05 },
             ];
 
