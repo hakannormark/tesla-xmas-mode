@@ -33,6 +33,7 @@ export interface OsmExtractResult {
   charger: string | null;
   isNearRealTunnel: boolean;
   buildings: OsmBuilding[];
+  distantBuildings: OsmBuilding[];
   trees: OsmPoint2D[];
   woodland: OsmPoint2D[][];
   streetLamps: OsmPoint2D[];
@@ -745,6 +746,10 @@ export async function fetchAndExtractOsm(
   else nextBiome = 'highway';
 
   const distSq = (x: number, z: number) => x * x + z * z;
+  // OSM element order is unrelated to proximity. Spend finite prop budgets locally.
+  for (const points of [streetLamps, crossings, trafficSignals, trees]) {
+    points.sort((a, b) => distSq(a.x, a.z) - distSq(b.x, b.z));
+  }
   buildings.sort((a, b) => distSq(a.centerX, a.centerZ) - distSq(b.centerX, b.centerZ));
   forests.sort((a, b) => distSq(a.centerX, a.centerZ) - distSq(b.centerX, b.centerZ));
 
@@ -782,6 +787,8 @@ export async function fetchAndExtractOsm(
     charger: nextCharger,
     isNearRealTunnel: nextTunnel,
     buildings: buildings.slice(0, maxBuildings),
+    distantBuildings: buildings.slice(maxBuildings, maxBuildings + 180)
+      .filter(b => b.centerX ** 2 + b.centerZ ** 2 <= 380 ** 2 && b.footprint.length <= 96),
     trees,
     woodland,
     streetLamps: streetLamps.slice(0, 120),

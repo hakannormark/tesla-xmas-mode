@@ -1041,7 +1041,8 @@ if (!stage) {
               frame.isMoving,
               frame.speedKmh,
               true,
-              frame.headingDeg
+              frame.headingDeg,
+              routeDemo
             )
           : director.update(
               dt,

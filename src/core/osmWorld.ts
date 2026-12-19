@@ -80,6 +80,7 @@ export interface OsmMapSnapshot {
   originLat: number;
   originLon: number;
   buildings: OsmBuilding[];
+  distantBuildings?: OsmBuilding[];
   roads: OsmRoadRibbon[];
   waters: OsmWaterFeature[];
   forests: OsmForestPatch[];
@@ -528,7 +529,8 @@ export class OsmWorldDirector {
     isMoving: boolean,
     speedKmh = 55,
     gpsReady = true,
-    headingDeg = 0
+    headingDeg = 0,
+    route?: { pointAhead(meters: number): { lat: number; lon: number } }
   ): OsmWorldState {
     if (this.landmarkPulse > 0) {
       this.landmarkPulse = Math.max(0, this.landmarkPulse - dt * 0.25);
@@ -568,11 +570,12 @@ export class OsmWorldDirector {
         !this.inflightAbort &&
         (this.lastFetchMs === 0 ||
           (now - this.lastFetchMs >= 7000 &&
-            (forwardPastOrigin >= 150 || distFromOrigin >= 260)) ||
+            (forwardPastOrigin >= 70 || distFromOrigin >= 180)) ||
           (now - this.lastFetchMs >= 14000 && (!this.isLiveOsm || this.retryMap)))
       ) {
         this.lastFetchMs = now;
-        void this.fetchLiveOsm(lat, lon, isMoving ? speedKmh : 0, headingDeg);
+        const ahead = isMoving ? Math.max(0, Math.min(105, speedKmh * 2.45)) : 0;
+        void this.fetchLiveOsm(lat, lon, ahead, headingDeg, route?.pointAhead(ahead));
       }
     } else {
       // Curated offline Swedish Street-View corridors
@@ -759,19 +762,18 @@ export class OsmWorldDirector {
     });
   }
 
-  private async fetchLiveOsm(lat: number, lon: number, speedKmh = 0, headingDeg = 0): Promise<void> {
+  private async fetchLiveOsm(lat: number, lon: number, lookaheadM: number, headingDeg: number, target?: { lat: number; lon: number }): Promise<void> {
     this.inflightAbort?.abort();
     const ctrl = new AbortController();
     this.inflightAbort = ctrl;
     const timer = setTimeout(() => ctrl.abort(), 16000);
 
     try {
-      // Bias chunk center forward along heading so upcoming roads & buildings pre-load far ahead
-      const lookaheadM = Math.max(0, Math.min(170, speedKmh * 3.2));
+      // Prefer the known route over a straight projection through a turn.
       const hRad = (headingDeg * Math.PI) / 180;
       const cosLat = Math.max(0.05, Math.cos((lat * Math.PI) / 180));
-      const fetchLat = lat + (Math.cos(hRad) * lookaheadM) / 110540;
-      const fetchLon = lon + (Math.sin(hRad) * lookaheadM) / (111320 * cosLat);
+      const fetchLat = target?.lat ?? lat + (Math.cos(hRad) * lookaheadM) / 110540;
+      const fetchLon = target?.lon ?? lon + (Math.sin(hRad) * lookaheadM) / (111320 * cosLat);
 
       const nomUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat.toFixed(
         5
@@ -824,6 +826,7 @@ export class OsmWorldDirector {
         originLat: extracted.originLat,
         originLon: extracted.originLon,
         buildings: extracted.buildings,
+        distantBuildings: extracted.distantBuildings,
         trees: extracted.trees,
         woodland: extracted.woodland,
         streetLamps: extracted.streetLamps,

@@ -210,6 +210,18 @@ export class RouteDemoDrive {
     }
   }
 
+  // Sample the real route through bends without advancing the simulation.
+  pointAhead(meters: number): LatLon {
+    let i = this.index;
+    let d = this.offset + Math.max(0, meters);
+    while (i < this.segLens.length - 1 && d > this.segLens[i]) {
+      d -= this.segLens[i++];
+    }
+    const a = this.waypoints[i], b = this.waypoints[i + 1];
+    const t = Math.min(1, d / this.segLens[i]);
+    return { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t };
+  }
+
   getInitialPosition(): { lat: number; lon: number; headingDeg: number } {
     const a = this.waypoints[0];
     const b = this.waypoints[1];

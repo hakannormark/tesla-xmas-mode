@@ -1,3 +1,4 @@
+import { skyline } from './skyline';
 import { facadeCost, facadeSlots } from './facadeBudget';
 import { SnowLight, snowField } from './snowLight';
 import { spruceBoughs, stringSpruce } from './spruceBoughs';
@@ -1380,6 +1381,7 @@ interface ModularBatchBuffer {
 }
 
 interface MapBuildJob {
+  skyline: ReturnType<typeof skyline>;
   snowLight: SnowLight;
   key: string;
   snapshot: OsmMapSnapshot;
@@ -1711,6 +1713,7 @@ export class ChristmasMap {
   private discardPendingJob(immediate = false): void {
     const job = this.pendingJob;
     if (!job) return;
+    job.skyline.mesh.removeFromParent();
     if (immediate) {
       disposeResourceBag(job.resources);
     } else {
@@ -1752,6 +1755,9 @@ export class ChristmasMap {
       list = [];
       job.glbPlacements.set(placement.file, list);
     }
+    const ready = job.skyline.waitFor(job.snapshot.buildings[job.buildingIndex - 1].id);
+    const mounted = placement.onMounted;
+    placement.onMounted = height => { mounted?.(height); ready(); };
     list.push(placement);
   }
 
@@ -3411,8 +3417,13 @@ export class ChristmasMap {
         }
         placeLamp(lx, lz, hit ? hit.cx - lx : 0, hit ? hit.cz - lz : 1, 1.12, 0.08);
       }
-      let lampSideIdx = 0;
-      for (const road of snapshot.roads) {
+      const orderedRoads = snapshot.roads.map(road => {
+        let distance = Infinity;
+        for (const p of road.points) distance = Math.min(distance, p.x*p.x + p.z*p.z);
+        return { road, distance };
+      }).sort((a,b) => a.distance - b.distance);
+      for (const { road } of orderedRoads) {
+        let lampSideIdx = 0;
         let nextMark = 14;
         let traveled = 0;
         for (let i = 1; i < road.points.length; i++) {
@@ -3766,12 +3777,14 @@ export class ChristmasMap {
 
       // Decorative evergreens on clear verges, independent of mapped forest polygons.
       let remaining = isConstrainedGpu() ? 54 : 96;
-      for (const seg of roadSegs) {
+      const verges = roadSegs.slice().sort((a,b) =>
+        a.ax*a.ax + a.az*a.az - b.ax*b.ax - b.az*b.az);
+      for (const seg of verges) {
         if (!remaining) break;
-        if (seg.road.tunnel || seg.len < 6) continue;
+        if (seg.road.tunnel || seg.road.bridge || seg.len < 6) continue;
         for (let d = Math.min(9, seg.len * 0.5); d < seg.len && remaining; d += 19) {
-          const side = Math.sin(seg.ax + seg.bz + d) > 0 ? 1 : -1;
-          const offset = side * (seg.widthM * 0.5 + 4.6 + Math.abs(Math.sin(d + seg.ax)) * 2);
+          const side = Math.sin(seg.tx * 4 + seg.tz * 7 + d) > 0 ? 1 : -1;
+          const offset = side * (seg.widthM * 0.5 + 4.6 + Math.abs(Math.sin(d + seg.tx)) * 2);
           const x = seg.ax + d * seg.tx + seg.nx * offset;
           const z = seg.az + d * seg.tz + seg.nz * offset;
           if (x * x + z * z > 175 ** 2) continue;
@@ -3821,6 +3834,7 @@ export class ChristmasMap {
           this.jobAddDetail(job, lightPool, spot.x, 0.066, spot.z, 0, 3.8, 3.8);
         }
       }
+      planted.sort((a,b) => a.x*a.x + a.z*a.z - b.x*b.x - b.z*b.z);
       job.phase3Planted = planted;
       job.phase3PlazaSpots = plazaSpots;
       job.phase3Step = 2;
@@ -4194,6 +4208,8 @@ export class ChristmasMap {
     this.street.setWalks(job.walks);
     job.group.add(this.celebrationGroup, this.street.group);
     job.group.position.set(0, 0, 0);
+    job.skyline.activate();
+    job.group.add(job.skyline.mesh);
     this.activeContent = job.group;
     snowField.activate(job.snowLight);
     this.group.add(this.activeContent);
@@ -4259,13 +4275,19 @@ export class ChristmasMap {
         this.buildKey = nextKey;
         this.buildHouseMode = this.houseMode;
         this.discardPendingJob();
+        const horizon = skyline(snapshot, elevation);
+        horizon.preview(this.mapData.snapshot);
+        this.group.add(horizon.mesh);
+        const resources = createResourceBag();
+        resources.geometries.push(horizon.mesh.geometry);
         this.pendingJob = {
+          skyline: horizon,
           snowLight: new SnowLight(),
           key: nextKey,
           snapshot,
           elevation,
           group: new THREE.Group(),
-          resources: createResourceBag(),
+          resources,
           phase: 0,
           phase0Step: 0,
           phase0WaterIdx: 0,

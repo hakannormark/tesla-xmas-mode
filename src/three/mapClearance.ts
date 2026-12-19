@@ -27,7 +27,7 @@ export function mapClearance(snapshot: OsmMapSnapshot) {
   const roads = snapshot.roads.flatMap(r => r.points.slice(1).map((b,i) => ({a:r.points[i],b,width:r.widthM/2})));
   const ribbons = snapshot.waters.filter(w => !w.isPolygon)
     .flatMap(w => w.points.slice(1).map((b,i) => ({a:w.points[i],b,width:w.widthM/2})));
-  const outlines = [...snapshot.buildings.map(b => b.footprint), ...snapshot.waters.filter(w => w.isPolygon).map(w => w.points)]
+  const outlines = [...snapshot.buildings.map(b => b.footprint), ...(snapshot.distantBuildings ?? []).map(b => b.footprint), ...snapshot.waters.filter(w => w.isPolygon).map(w => w.points)]
     .map(ring => ({
       ring, minX:Math.min(...ring.map(p => p.x)), maxX:Math.max(...ring.map(p => p.x)),
       minZ:Math.min(...ring.map(p => p.z)), maxZ:Math.max(...ring.map(p => p.z)),

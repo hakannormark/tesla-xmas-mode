@@ -266,10 +266,10 @@ export function buildWindowSnapshot(centerX: number, centerZ: number, version: n
     }
   }
   nearBuildings.sort((a, b) => a.dSq - b.dSq);
-  const buildings: OsmBuilding[] = nearBuildings
-    .slice(0, MAX_WINDOW_BUILDINGS)
-    .map(({ b }, idx) => ({
-      id: `demo-${Math.round(b.cx)}-${Math.round(b.cz)}-${idx}`,
+  const windowBuildings: OsmBuilding[] = nearBuildings
+    .slice(0, MAX_WINDOW_BUILDINGS + 180)
+    .map(({ b }) => ({
+      id: `demo-${b.cx.toFixed(2)}-${b.cz.toFixed(2)}`,
       footprint: b.ring.map((p) => shiftPt(p.x, p.z)),
       centerX: (b.cx - centerX) * cosScale,
       centerZ: b.cz - centerZ,
@@ -283,6 +283,9 @@ export function buildWindowSnapshot(centerX: number, centerZ: number, version: n
       kind: b.kind,
       name: b.name,
     }));
+
+  const buildings = windowBuildings.slice(0, MAX_WINDOW_BUILDINGS);
+  const distantBuildings = windowBuildings.slice(MAX_WINDOW_BUILDINGS);
 
   // 3. Waters within 460m
   const waterRadius = 460;
@@ -365,6 +368,7 @@ export function buildWindowSnapshot(centerX: number, centerZ: number, version: n
     originLon: winLon,
     roads,
     buildings,
+    distantBuildings,
     waters,
     forests,
     pois,
@@ -501,7 +505,7 @@ export class LocalDemoDrive {
     frame.northPoleDistanceKm = (90 - frame.latitude) * 111.32;
     frame.northPoleRelativeBearingDeg = (360 - frame.headingDeg) % 360;
 
-    if (wrapped || Math.hypot(curX - this.windowCenterX, curZ - this.windowCenterZ) > 165) {
+    if (wrapped || Math.hypot(curX - this.windowCenterX, curZ - this.windowCenterZ) > 88) {
       const rad = (heading * Math.PI) / 180;
       this.windowCenterX = curX + Math.sin(rad) * 65;
       this.windowCenterZ = curZ - Math.cos(rad) * 65;

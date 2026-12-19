@@ -87,6 +87,12 @@ Efter ändringen gav samma test 114 MiB i Ludvika och som mest 157 MiB i stickpr
 
 Kör `node test-westminster.mjs` och `node test-westminster.mjs --desktop` mot den lokala förhandsvisningen. Testet använder livekartor och OSRM, ökar farten till 90 km/h efter ruttbytet och kontrollerar även GPS-knappen. Gränsen 650 MiB är ett regressionstest för den observerade kraschen och ingen garanti för telefonens kapacitet.
 
+## Tidigare kartvisning
+
+När kartdata kommer visar Vinterstad nya hus med förenklade väggar, snötak och upplysta fönster direkt från byggnadskonturerna. Gamla hus ligger kvar under områdesbytet. När det nya området tar över visas de enkla husen bara i bakgrunden och där en husmodell fortfarande laddas. Om filen uteblir står huset kvar. Extrapasset använder ett gemensamt indexerat nät och väljer bort mycket komplexa konturer. Bakgrundshusen är visuella tills de ingår i det detaljerade området.
+
+Mobilprofilens första Ludvikakarta har 52 detaljerade och 56 extra hus, med 740 trianglar för de extra husen. Husens identitet följer platsen i stället för avståndsordningen. Det kan ändra vilken fasad ett hus fick i äldre versioner. Upp till 180 extra hus hämtas ur redan mottagna data. Det lokala kartfönstret förnyas vid 88 meter från mitten mot tidigare 165. Livekartan begär nästa område efter 70 meter framåt förbi mitten mot tidigare 150, med minst sju sekunder mellan anrop. Det kan öka datatrafiken. Demorutter följer vägens kurvor vid val av nästa område. GPS använder färdriktningen. Träd, lyktor och övergångsställen nära kartans mitt prioriteras. Kartdata måste fortfarande nå webbläsaren innan första området kan visas.
+
 ## Bygg och jämför
 
 Kör från projektroten med bascommitten tillgänglig lokalt.
@@ -103,6 +109,7 @@ Kör i ett andra terminalfönster med Google Chrome installerat.
 npm install --no-save --package-lock=false playwright-core@1.66.1
 node test-snowbanks.mjs
 node test-snow-light.mjs
+node test-skyline.mjs
 node test-winter-team.mjs
 node test-road-lanterns.mjs
 node test-street-details.mjs
@@ -116,11 +123,11 @@ Mätningen använder headless Chrome på Mac med Tesla-identifikation, 1152 × 6
 | Mätvärde | Original | Filmisk vinter |
 | --- | ---: | ---: |
 | Bilder/s | 60,0 | 60,0 |
-| Bildtid median / p95 i ms | 16,7 / 16,8 | 16,7 / 16,7 |
-| Ritanrop median / p95 | 1 238 / 1 282 | 666 / 717 |
-| Trianglar median / p95 | 2 066 722 / 2 091 466 | 834 004 / 882 647 |
+| Bildtid median / p95 i ms | 16,7 / 16,7 | 16,7 / 16,8 |
+| Ritanrop median / p95 | 1 238 / 1 281 | 699 / 733 |
+| Trianglar median / p95 | 2 062 332 / 2 077 208 | 788 611 / 917 654 |
 
-Medianen sjönk 46 % för ritanrop och 60 % för trianglar jämfört med originalet. Föregående kartversion 7a7e5c9 gav 60,0 bilder/s, 659 ritanrop och 826 396 trianglar i median på samma profil. Den nya mätningen gav sju fler ritanrop och 0,9 % fler trianglar i median. Antalet adventsljus ändrades från tre till fyra mellan körningarna. Skärmens uppdateringsfrekvens begränsar jämförelsen av bildhastighet.
+Medianen sjönk 44 % för ritanrop och 62 % för trianglar jämfört med originalet. Skärmens uppdateringsfrekvens begränsar jämförelsen av bildhastighet.
 
 Funktionstestet kör Ludvikademon i 15 km/h med svensk språkinställning. Det trycker två gånger på satellittåget, kontrollerar poäng, videons bildbredd och förflutna speltid, stänger filmen och öppnar originalet. Klickpositionen förutsätter standardkameran och den aktuella demorutten. En separat GPS-kontroll fick HTTP 200 från OpenStreetMap och visade Spelmansvägen följt av Nissbovägen.
 
