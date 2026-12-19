@@ -23,6 +23,12 @@ Julgatan och kartan använder samma geometri för fasader och vinterklädda figu
 
 I inställningarna under Julmagi & Händelser kan du starta Starlink. Tryck på ett ljus i tåget för 25 grundpoäng en gång per passage. Flyg, önskestjärnor och djur har prioritet vid överlapp. Satellitträffar beräknas bara vid tryck. Rymdbio höjer blicken och vidgar synfältet under himmelsvisning i följläge. Månen tonas ned under filmen. Manuell kamera och kartvy får behålla sitt utsnitt.
 
+## Dalen och snövallarna
+
+Blå kväll och midnatt använder Julgatans dalbild i himmelns shader. Bilden speglas i fyra bågar. Skogskanten följer den främre bergsryggen och avlägsna fönster blinkar i ett gemensamt punktmoln. Bergen är en dekorativ bakgrund och återger inte ortens faktiska silhuett. Dag och Cyber 2099 behåller de tre bergslagren. Vid Rymdbio och förstärkt norrsken dämpas bakgrunden.
+
+Snövallarna har sex tvärsnittspunkter med bakad skuggning. Längs vägen används tätare sektioner nära kartans origo. Höjden tonas ned vid korsningar och i ändarna av vägsegmenten. Tunnlar undantas. Testet i test-snowbanks.mjs kontrollerar en sluttande fyrvägskorsning, en dubbel vägpunkt, ytornas riktning och tunnelundantaget.
+
 ## Bygg och jämför
 
 Kör från projektroten med bascommitten tillgänglig lokalt.
@@ -37,6 +43,7 @@ Kör i ett andra terminalfönster med Google Chrome installerat.
 
 ```sh
 npm install --no-save --package-lock=false playwright-core@1.66.1
+node test-snowbanks.mjs
 node benchmark-winter.mjs
 node test-winter.mjs
 ```
@@ -45,12 +52,12 @@ Mätningen använder headless Chrome på Mac med Tesla-identifikation, 1152 × 6
 
 | Mätvärde | Original | Filmisk vinter |
 | --- | ---: | ---: |
-| Bilder/s | 60,0 | 60,0 |
-| Bildtid median / p95 i ms | 16,7 / 16,7 | 16,7 / 16,7 |
-| Ritanrop median / p95 | 1 234 / 1 277 | 843 / 903 |
-| Trianglar median / p95 | 2 066 018 / 2 091 286 | 783 860 / 828 871 |
+| Bilder/s | 59,9 | 60,0 |
+| Bildtid median / p95 i ms | 16,7 / 16,8 | 16,7 / 16,8 |
+| Ritanrop median / p95 | 1 234 / 1 278 | 834 / 893 |
+| Trianglar median / p95 | 2 062 444 / 2 077 164 | 787 684 / 832 703 |
 
-Medianen sjönk 32 % för ritanrop och 62 % för trianglar. Föregående kartversion 0ff7b83 uppmättes till 848 ritanrop och 1 210 005 trianglar i median på samma profil. Båda nådde bildskärmens 60 Hz. En skild kontroll med simulerad GPS (60.126399, 15.175947) och nätverk gav Spelmansvägen följt av Nissbovägen via OpenStreetMaps reservanrop efter HTTP 502 från Overpass.
+Medianen sjönk 32 % för ritanrop och 62 % för trianglar. Föregående kartversion 695e07b uppmättes till 843 ritanrop och 783 860 trianglar i median på samma profil. Båda nådde bildskärmens 60 Hz. En skild kontroll med simulerad GPS (60.126399, 15.175947) och nätverk gav Spelmansvägen följt av Nissbovägen via OpenStreetMaps reservanrop efter HTTP 502 från Overpass.
 
 Funktionstestet kör Ludvikademon i 15 km/h med svensk språkinställning. Det trycker två gånger på satellittåget, kontrollerar poäng, videons bildbredd och förflutna speltid, stänger filmen och öppnar originalet. Klickpositionen förutsätter standardkameran och den aktuella demorutten. En separat GPS-kontroll fick HTTP 200 från OpenStreetMap och visade Spelmansvägen följt av Nissbovägen.
 

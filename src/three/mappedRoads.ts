@@ -162,6 +162,12 @@ export function snowbankGeometry(roads: OsmRoadRibbon[], elevation?: (x: number,
   const positions: number[] = [];
   const indices: number[] = [];
   const uvs: number[] = [];
+  const colors:number[] = [];
+  // Offsets and relative heights of the ploughed edge, crown and soft outer shoulder.
+  const profile = [
+    [.06, -.025, .53], [.29,.31,.73], [.57,.50,1.06], [.88,.49,1.02],
+    [1.32,.29,.86], [1.92,-.06,.80],
+  ];
   const junctionList = junctions ? [...junctions.values()] : [];
 
   for (const road of roads) {
@@ -171,7 +177,8 @@ export function snowbankGeometry(roads: OsmRoadRibbon[], elevation?: (x: number,
     const points = vertices.flatMap((b, i) => {
       if (!i) return [b];
       const a = vertices[i - 1];
-      const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 5.0));
+      const near = Math.min(Math.hypot(a.x,a.z),Math.hypot(b.x,b.z)) < 100;
+      const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (near ? 2.8 : 6)));
       return Array.from({ length: steps }, (_, j) => {
         const t = (j + 1) / steps;
         return { x: THREE.MathUtils.lerp(a.x, b.x, t), z: THREE.MathUtils.lerp(a.z, b.z, t) };
@@ -181,7 +188,7 @@ export function snowbankGeometry(roads: OsmRoadRibbon[], elevation?: (x: number,
     const half = road.widthM * 0.5;
     for (const sideSign of [1, -1] as const) {
       let traveled = 0;
-      const cols = 4;
+      const cols = profile.length;
       for (let i = 0; i < points.length; i++) {
         const p = points[i];
         const prev = points[Math.max(0, i - 1)];
@@ -203,31 +210,22 @@ export function snowbankGeometry(roads: OsmRoadRibbon[], elevation?: (x: number,
         let junctionClear = 1;
         for (const node of junctionList) {
           const dist = Math.hypot(bankSampleX - node.point.x, bankSampleZ - node.point.z);
-          if (dist < node.radius * 2.25) {
-            const clear = THREE.MathUtils.smoothstep(dist, node.radius * 1.15, node.radius * 2.25);
+          if (dist < node.radius * 1.86) {
+            const clear = THREE.MathUtils.smoothstep(dist, node.radius * 1.03, node.radius * 1.86);
             if (clear < junctionClear) junctionClear = clear;
           }
         }
         const scale = endTaper * junctionClear;
         const wave = 1.12 + 0.17 * Math.sin(traveled * 1.53 + sideSign) + 0.25 * Math.sin(traveled * 0.24 + sideSign * 1.7) + 0.08 * Math.cos(traveled * 0.43);
         const driftWobble = Math.sin(traveled * 0.19 + sideSign * 2.3) * 0.16 * scale;
-        const profile = sideSign === 1
-          ? [
-              { offset: half + 1.92 + driftWobble * 1.2, y: -0.05 },
-              { offset: half + 1.18 + driftWobble, y: THREE.MathUtils.lerp(-0.04, 0.31 * wave, scale) },
-              { offset: half + 0.64 + driftWobble * 0.55, y: THREE.MathUtils.lerp(-0.04, 0.44 * wave, scale) },
-              { offset: half + 0.05, y: THREE.MathUtils.lerp(-0.04, 0.015, scale) },
-            ]
-          : [
-              { offset: -(half + 0.05), y: THREE.MathUtils.lerp(-0.04, 0.015, scale) },
-              { offset: -(half + 0.64 + driftWobble * 0.55), y: THREE.MathUtils.lerp(-0.04, 0.44 * wave, scale) },
-              { offset: -(half + 1.18 + driftWobble), y: THREE.MathUtils.lerp(-0.04, 0.31 * wave, scale) },
-              { offset: -(half + 1.92 + driftWobble * 1.2), y: -0.05 },
-            ];
-
         const start = positions.length / 3;
         for (let k = 0; k < cols; k++) {
-          const { offset, y } = profile[k];
+          const [lateral, rise, shade] = profile[sideSign === 1 ? cols - 1 - k : k];
+          const offset = sideSign * (half + lateral * (1 + driftWobble));
+          const y = THREE.MathUtils.lerp(-.06, rise * wave, scale);
+          // Bake the colder packed trough and moonlit crest into each section.
+          const tone = THREE.MathUtils.lerp(1, shade, scale);
+          colors.push(tone*tone, tone, .48+.52*tone);
           const x = p.x + (nx * offset) / alignment;
           const z = p.z + (nz * offset) / alignment;
           positions.push(x, (elevation?.(x, z) ?? 0) + y, z);
@@ -243,6 +241,7 @@ export function snowbankGeometry(roads: OsmRoadRibbon[], elevation?: (x: number,
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();

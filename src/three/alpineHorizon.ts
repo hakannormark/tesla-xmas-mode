@@ -61,6 +61,7 @@ const RIDGE_FRAG = /* glsl */`
     );
     float aerial = clamp(uLayerHaze * (0.74 + (1.0 - vNormH) * 0.34), 0.0, 0.90);
     vec3 col = mix(ridgeCol, skyHaze, 0.16 + 0.57 * aerial);
+    col *= 1. - .32*uBlueHour*smoothstep(.55,1.,vNormH);
 
     // Seamless ground-to-mountain base fade directly into scene FogExp2 color
     float baseFade = 1.0 - smoothstep(-3.0, 14.0 + uLayerHaze * 24.0, vHeight);
@@ -77,6 +78,7 @@ export function createAlpineHorizon(): AlpineHorizonHandle {
   const group = new THREE.Group();
   group.name = 'Alpine sky backdrop';
   const sectors = 256;
+  const ridges: THREE.Mesh[] = [];
   const ridgeMats: THREE.ShaderMaterial[] = [];
   const layers = [
     { radius: 655, low: 16, high: 103, seed: 2.8, blue: '#465b84', snow: '#b5abce', haze: 0.66 },
@@ -162,6 +164,7 @@ export function createAlpineHorizon(): AlpineHorizonHandle {
     ridgeMats.push(mat);
     const mesh = new THREE.Mesh(geometry, mat);
     mesh.renderOrder = ridgeRenderOrders[layerIdx]; // outer 655m = -5, mid 498m = -4, inner 374m = -2
+    ridges.push(mesh);
     group.add(mesh);
   }
 
@@ -295,49 +298,62 @@ export function createAlpineHorizon(): AlpineHorizonHandle {
   }
   adventGroup.visible = false;
   group.add(adventGroup);
-  const mistMats: THREE.SpriteMaterial[] = [];
-  for (let m = 0; m < 16; m++) {
-    const a = (m / 16) * Math.PI * 2;
-    const mat = new THREE.SpriteMaterial({
-      map: glowTex,
-      color: m % 2 === 0 ? '#7d9ac4' : '#969ab8',
-      transparent: true,
-      opacity: 0.08,
-      depthTest: false,
-      depthWrite: false,
-      fog: false,
-    });
-    mistMats.push(mat);
-    const mist = new THREE.Sprite(mat);
-    mist.scale.set(185, 28, 1);
-    mist.position.set(Math.sin(a) * 355, 6 + (m % 2) * 2.5, Math.cos(a) * 355);
-    mist.renderOrder = -1;
-    group.add(mist);
+  // The nearest ridge is a continuous strip of small tree silhouettes.
+  // Bake its skyline and the window clusters once, in the same angular frame.
+  const forest: number[] = [];
+  const windows: number[] = [];
+  const ridgeHeight = (a:number) => peakAt(a,layers[2]) + 2.1*Math.sin(97*a) + 1.7*Math.cos(151*a);
+  const pos = (a:number, y:number, r:number) => [Math.sin(a)*r, y, Math.cos(a)*r];
+  for (let i=0; i<1800; i++) {
+    const a = (i+.32*Math.sin(i*37.4)) * Math.PI*2/1800;
+    // Match the interpolated mesh edge, including the final wrap-around segment.
+    const sector = a*sectors/(2*Math.PI);
+    const step = 2*Math.PI/sectors;
+    const h = THREE.MathUtils.lerp(ridgeHeight(Math.floor(sector)*step),ridgeHeight(Math.ceil(sector)*step),sector%1);
+    const crown = 1.1 + .68*Math.sin(61*a) + .47*Math.cos(124*a);
+    const tip = h + crown*(1.55+Math.sin(i*31.7)*.7+Math.cos(i*13.8)*.58);
+    forest.push(...pos(a-.0022,h-2,373), ...pos(a,tip,373), ...pos(a+.0022,h-2,373));
+    if(i%53===0){
+      for(let j=0;j<12;j++){
+        const angle=a+.006*j+.004*Math.sin(i+j*3);
+        windows.push(...pos(angle,Math.max(3,ridgeHeight(angle)*.69+Math.sin(i*7+j)*1.4),334));
+      }
+    }
   }
-
-  const chalets: Array<{ mat: THREE.SpriteMaterial; phase: number; baseOpacity: number; warmAlt: boolean }> = [];
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2 + (i % 3) * 0.08;
-    const warmAlt = i % 3 === 0;
-    const mat = new THREE.SpriteMaterial({
-      map: glowTex,
-      color: warmAlt ? '#ffd886' : '#ffb85c',
-      transparent: true,
-      opacity: 0.34,
-      blending: THREE.AdditiveBlending,
-      depthTest: false,
-      depthWrite: false,
-      fog: false,
-    });
-    const sp = new THREE.Sprite(mat);
-    const sc = 4.4 + (i % 4) * 1.1;
-    sp.scale.set(sc, sc * 0.72, 1);
-    const r = 362 - (i % 3) * 8;
-    sp.position.set(Math.sin(a) * r, 6.5 + (i % 5) * 2.0, Math.cos(a) * r);
-    sp.renderOrder = -1;
-    group.add(sp);
-    chalets.push({ mat, phase: i * 1.15, baseOpacity: 0.28 + (i % 3) * 0.08, warmAlt });
-  }
+  const treesGeo = new THREE.BufferGeometry();
+  treesGeo.setAttribute('position',new THREE.Float32BufferAttribute(forest,3));
+  const trees = new THREE.Mesh(treesGeo,new THREE.MeshBasicMaterial({
+    color:'#253f5a',side:THREE.DoubleSide,transparent:true,opacity:.87,fog:false,depthWrite:false,
+  }));
+  trees.material.forceSinglePass=true;
+  trees.renderOrder=-2;
+  group.add(trees);
+  const points = new THREE.BufferGeometry();
+  points.setAttribute('position',new THREE.Float32BufferAttribute(windows,3));
+  const lights = new THREE.Points(points,new THREE.ShaderMaterial({
+    uniforms:{night:{value:0},clock:{value:0},warm:{value:new THREE.Color()}},
+    vertexShader:`
+      uniform float clock;
+      varying float flicker;
+      void main(){
+        float id=float(gl_VertexID);
+        vec4 mv=modelViewMatrix*vec4(position,1.);
+        gl_Position=projectionMatrix*mv;
+        flicker=.8+.2*sin(clock*1.5+id*2.7);
+        gl_PointSize=5.+2.*sin(id*1.76);
+      }`,
+    fragmentShader:`
+      uniform vec3 warm;
+      uniform float night;
+      varying float flicker;
+      void main(){
+        float d=length(gl_PointCoord-.5)*2.;
+        gl_FragColor=vec4(warm,night*flicker*(1.-smoothstep(.0,.84,d)));
+      }`,
+    transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,
+  }));
+  lights.renderOrder=-1;
+  group.add(lights);
 
   const tintTarget = new THREE.Color();
   const cyberDayColor = new THREE.Color('#c8bce8');
@@ -345,22 +361,9 @@ export function createAlpineHorizon(): AlpineHorizonHandle {
   const fogSmoothed = new THREE.Color('#0b1630');
   const horizonTarget = new THREE.Color('#344572');
   const midnightHorizonTarget = new THREE.Color('#344572');
-  const mistA = new THREE.Color();
-  const mistB = new THREE.Color();
-  const mistAccentDay = new THREE.Color('#e6eef8');
-  const mistAccentNight = new THREE.Color('#b6b2cc');
-  const mistCyberA = new THREE.Color('#5c529a');
-  const mistCyberB = new THREE.Color('#8a3e78');
   const waxLitColor = new THREE.Color('#fff3d4');
   const waxUnlitColor = new THREE.Color('#e6dfd2');
   const waxWorkColor = new THREE.Color();
-  const chaletCyberColor = new THREE.Color('#5ceeff');
-  const chaletWarmAltColor = new THREE.Color('#ffd886');
-  const chaletWarmColor = new THREE.Color('#ffb85c');
-  const prevMistA = new THREE.Color();
-  const prevMistB = new THREE.Color();
-  let lastMistOpacity = -1;
-  let lastChaletCyber: boolean | null = null;
   let fogInitialized = false;
 
   return {
@@ -405,43 +408,16 @@ export function createAlpineHorizon(): AlpineHorizonHandle {
         mat.uniforms.uCyberMode.value = isCyber ? 1.0 : 0.0;
       }
 
-      // Soft atmospheric valley mist ribbon blended heavily toward active fog & horizon haze
-      const mistOpacity = isCyber ? 0.06 : 0.055 + b * 0.025 + d * 0.04;
-      if (isCyber) {
-        mistA.copy(fogSmoothed).lerp(mistCyberA, 0.45);
-        mistB.copy(fogSmoothed).lerp(mistCyberB, 0.42);
-      } else {
-        mistA.copy(fogSmoothed).lerp(horizonTarget, 0.48);
-        mistB.copy(fogSmoothed).lerp(d > 0.55 ? mistAccentDay : mistAccentNight, 0.32);
-      }
-      if (
-        Math.abs(mistOpacity - lastMistOpacity) > 1e-4 ||
-        !mistA.equals(prevMistA) ||
-        !mistB.equals(prevMistB)
-      ) {
-        lastMistOpacity = mistOpacity;
-        prevMistA.copy(mistA);
-        prevMistB.copy(mistB);
-        for (let idx = 0; idx < mistMats.length; idx++) {
-          const m = mistMats[idx];
-          m.opacity = mistOpacity;
-          m.color.copy(idx % 2 === 0 ? mistA : mistB);
-        }
-      }
-
-      // Distant hillside chalet lights fade gracefully out in daylight and haze
-      const nightVis = THREE.MathUtils.clamp(1 - d * 1.18, 0.0, 1.0);
-      const hazeAtten = 0.72 - b * 0.14;
-      const cyberChanged = lastChaletCyber !== isCyber;
-      lastChaletCyber = isCyber;
-      for (let i = 0; i < chalets.length; i++) {
-        const ch = chalets[i];
-        const tw = 0.76 + 0.24 * Math.sin(time * 2.1 + ch.phase);
-        ch.mat.opacity = ch.baseOpacity * tw * nightVis * hazeAtten;
-        if (cyberChanged) {
-          ch.mat.color.copy(isCyber ? chaletCyberColor : ch.warmAlt ? chaletWarmAltColor : chaletWarmColor);
-        }
-      }
+      const nightVis = THREE.MathUtils.clamp(1 - d * 1.18, 0, 1);
+      const valley = !isCyber && d<.6;
+      ridges[0].visible = ridges[1].visible = !valley;
+      ridges[2].scale.y = valley ? .79 : 1;
+      trees.scale.y = lights.scale.y = ridges[2].scale.y;
+      trees.material.color.copy(fogSmoothed).multiplyScalar(.42);
+      lights.visible = nightVis>.01;
+      lights.material.uniforms.clock.value=time;
+      lights.material.uniforms.night.value=nightVis*.91;
+      lights.material.uniforms.warm.value.set(isCyber ? '#5ceeff' : '#ffc47a');
 
       // Horizon Alpine Advent Candles (1..4) lit left-to-right with diagonal burn-down staircase
       const nCandles = env.holidayCalendar.adventCandles;

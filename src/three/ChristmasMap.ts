@@ -187,6 +187,8 @@ const shutterMat = new THREE.MeshStandardMaterial({
 });
 const lightStringPalette = ['#fff4d4', '#fa4934', '#ffce80', '#ffe6ad', '#ffb44d'];
 const lightStrings = lightStringPalette.map(color => new THREE.MeshBasicMaterial({color, toneMapped: false}));
+const bankSnow = createWinterGround('#ccddf2', .86);
+bankSnow.vertexColors = true;
 const powder = createWinterGround('#ccddf2', 0.86);
 const snowmanSnow = new THREE.MeshStandardMaterial({color:'#fff4ea',roughness:0.76});
 const coal = new THREE.MeshStandardMaterial({color:'#342d3c',roughness:0.78});
@@ -1021,6 +1023,7 @@ export function updateChristmasMapAtmosphere(
 ): void {
   updateWinterRoad(asphalt, time, daylight, vehiclePos, heading, braking, headlight, theme, beat);
   updateWinterGround(verge, time, daylight, vehiclePos, heading, headlight, theme);
+  updateWinterGround(bankSnow, time, daylight, vehiclePos, heading, headlight, theme);
   updateWinterGround(powder, time, daylight, vehiclePos, heading, headlight, theme);
 
   const nightFactor = Math.max(0.06, 1 - daylight * 0.90);
@@ -1033,7 +1036,7 @@ export function updateChristmasMapAtmosphere(
   gigaSkylightMat.emissive.set(theme === 'cyber2099' ? '#1ec4dc' : '#3578b8');
   gigaSkylightMat.emissiveIntensity = (0.06 + nightFactor * 0.26) * (1 + beat * 0.12 + lightShow * 0.28);
 
-  lightPool.opacity = 0.04 + nightFactor * 0.74;
+  lightPool.opacity = 0.04 + nightFactor * 0.83;
   const orbScale = 0.38 + nightFactor * 0.68 + lightShow * 0.25;
   lampOrbMat.color.copy(lampOrbBaseColor).multiplyScalar(orbScale);
   lantern.color.copy(lanternBaseColor).multiplyScalar(orbScale);
@@ -1891,7 +1894,7 @@ export class ChristmasMap {
     }
 
     if (job.phase0Step === 4) {
-      this.addJobSurface(job, snowbankGeometry(snapshot.roads, elevation, job.junctions), powder);
+      this.addJobSurface(job, snowbankGeometry(snapshot.roads, elevation, job.junctions), bankSnow);
       job.phase0Step = 5;
       if (performance.now() - tStart >= budgetMs) return false;
     }
@@ -3340,7 +3343,7 @@ export class ChristmasMap {
         }
         this.jobAddDetail(job, firWreath, px + ax * 0.11, 3.72, pz + az * 0.11, yaw, 0.22, 0.22, 0.22);
         this.jobAddDetail(job, berries, px + ax * 0.18, 3.92, pz + az * 0.18, 0, 0.06, 0.06, 0.06);
-        this.jobAddDetail(job, lightPool, px + ax * (armReach * 0.92), 0.062, pz + az * (armReach * 0.92), yaw, 8.5, 11.5);
+        this.jobAddDetail(job, lightPool, px + ax * (armReach * 0.92), 0.062, pz + az * (armReach * 0.92), yaw, 10.2, 13.1);
         job.lanterns.push(new THREE.Vector3(px + ax * armReach, groundY(px, pz) + 4.35, pz + az * armReach));
       };
       for (const lamp of snapshot.streetLamps ?? []) {

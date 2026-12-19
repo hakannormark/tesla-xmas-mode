@@ -3,6 +3,7 @@ import type { EnvironmentState, HolidayThemeId } from '../core/environment';
 import type { LiveWorldState } from '../core/liveWorldData';
 import { createMarsSurfaceTexture, createMoonSurfaceTexture } from './pixarMaterials';
 
+import valleyUrl from '../../julgatan/textures/dal.webp';
 import tracksUrl from '../../julgatan/textures/spar.webp';
 
 const tracks = new THREE.TextureLoader().load(tracksUrl);
@@ -37,6 +38,7 @@ export function createWinterGround(baseColor = '#a6bce0', roughness = 0.93): THR
   material.userData.winterUniforms = uniforms;
   material.customProgramCacheKey = () => 'winter-ground-fsd-v4';
   material.onBeforeCompile = shader => {
+    shader.uniforms.trackAtlas = {value: tracks};
     shader.uniforms.uTime = uniforms.uTime;
     shader.uniforms.uDaylight = uniforms.uDaylight;
     shader.uniforms.uVehiclePos = uniforms.uVehiclePos;
@@ -58,7 +60,7 @@ export function createWinterGround(baseColor = '#a6bce0', roughness = 0.93): THR
         `,
       );
     shader.fragmentShader =
-      'uniform float uTime;\nuniform float uDaylight;\nuniform vec3 uVehiclePos;\nuniform vec2 uVehicleDir;\nuniform float uHeadlight;\nuniform vec3 uGroundTint;\nvarying vec3 vSnowWorldPos;\n' +
+      'uniform sampler2D trackAtlas; uniform float uTime;\nuniform float uDaylight;\nuniform vec3 uVehiclePos;\nuniform vec2 uVehicleDir;\nuniform float uHeadlight;\nuniform vec3 uGroundTint;\nvarying vec3 vSnowWorldPos;\n' +
       snowNoise +
       shader.fragmentShader
         .replace(
@@ -70,14 +72,16 @@ export function createWinterGround(baseColor = '#a6bce0', roughness = 0.93): THR
             winterNoise(vSnowWorld * 0.065) * 3.0;
           float drifts = 0.5 + 0.5 * cos(sweep);
           float broad = winterNoise(vSnowWorld * 0.075);
-          float powder = winterNoise(vSnowWorld * 3.2);
-          float fineGrain = winterNoise(vSnowWorld * 9.5);
-          vec3 cool = vec3(0.62, 0.74, 0.96);
+          // Warp and rotate the grain away from the straight tracks baked into the road atlas.
+          vec2 wind = mat2(.8,.6,-.6,.8) * vSnowWorld;
+          float powder = texture2D(trackAtlas,wind*.124+vec2(broad,drifts)*.54).r;
+          float fineGrain = texture2D(trackAtlas,wind.yx*.57+vec2(drifts,broad)).r;
+          vec3 cool = vec3(.56, .65, .81);
           vec3 warm = vec3(1.14, 1.10, 1.06);
           diffuseColor.rgb *= mix(cool, warm, broad * 0.68 + drifts * 0.27);
           diffuseColor.rgb *= (0.82 + 0.24 * smoothstep(0.15, 0.9, broad * 0.64 + drifts * 0.36))
-            * (0.91 + 0.11 * powder + 0.06 * fineGrain);
-          diffuseColor.rgb *= mix(vec3(0.72, 0.80, 0.94), vec3(1.06, 1.07, 1.08), uDaylight);
+            * (0.78 + 0.22 * powder + 0.14 * fineGrain);
+          diffuseColor.rgb *= mix(vec3(.86, .83, .88), vec3(1.06, 1.07, 1.08), uDaylight);
           diffuseColor.rgb *= uGroundTint;
           `,
         )
@@ -117,7 +121,7 @@ export function createWinterGround(baseColor = '#a6bce0', roughness = 0.93): THR
             float sRnd = winterHash(spCell);
             if (sRnd > 0.78) {
               vec2 jitter = vec2(winterHash(spCell + 1.37), winterHash(spCell + 7.91)) * 0.64 + 0.18;
-              float radial = smoothstep(0.24, 0.03, length(spFrac - jitter));
+              float radial = 1.0 - smoothstep(0.03, 0.24, length(spFrac - jitter));
               if (radial > 0.01) {
                 vec3 facetN = normalize(vec3(
                   (winterHash(spCell + 3.13) - 0.5) * 0.92,
@@ -310,6 +314,14 @@ export const moonDirection = new THREE.Vector3(-0.29,0.22,-0.93).normalize();
 export const marsDirection = new THREE.Vector3(0.46, 0.215, 0.86).normalize(); // Ecliptic SE/SSE sky
 
 export function shapeChristmasSky(material: THREE.ShaderMaterial): void {
+  const valley = new THREE.TextureLoader().load(valleyUrl, () => {
+    material.uniforms.uValleyReady.value = 1;
+  });
+  valley.wrapS = THREE.MirroredRepeatWrapping;
+  // The sky dome writes display RGB directly. Keep the WebP in that same space.
+  valley.colorSpace = THREE.NoColorSpace;
+  material.uniforms.uValleyReady = { value: 0 };
+  material.uniforms.uValley = { value: valley };
   material.uniforms.uSkyFilm = { value: 0 };
   material.uniforms.uMoonDirection = { value: moonDirection };
   material.uniforms.uMoonMap = { value: createMoonSurfaceTexture() };
@@ -334,6 +346,21 @@ export function shapeChristmasSky(material: THREE.ShaderMaterial): void {
       float cloud = winterNoise(wisps) * 0.72 + winterNoise(wisps*2.8) * 0.28;
       float cloudLayer = smoothstep(0.57,0.79,cloud) * exp(-pow((y-0.075)*15.0,2.0));
       col = mix(col, mix(vec3(0.42,0.35,0.57), vec3(0.84,0.89,0.98), uDaylight), cloudLayer*0.12);
+      // Mirror four arcs around the horizon. Integer periods keep the north/south seam closed.
+      if (uDaylight < .6 && uThemeMode < 1.5 && y < .48) {
+        float arc = az * .636619772 + .61 + .085*sin(az*3.);
+        float height = .071 + y*1.23 + .017*sin(az*5.) + .009*cos(az*9.);
+        // Supply a continuous angular derivative across the atan wrap.
+        vec2 dAz=vec2(dFdx(arc),dFdy(arc));
+        dAz-=4.*round(dAz*.25);
+        vec3 valley=textureGrad(uValley,vec2(arc,height),vec2(dAz.x,dFdx(height)),vec2(dAz.y,dFdy(height))).rgb;
+        float veil = smoothstep(-.012,.076,y)*(1.-smoothstep(.3,.48,y));
+        float aerial = .10 + .32*(1.-smoothstep(.02,.16,y));
+        vec3 hills = mix(valley*vec3(.86,.89,.92),uHorizonColor,aerial*.62);
+        hills *= mix(.59,1.,smoothstep(.0,.32,uDaylight));
+        float mask = (1.-.94*uSuperAurora*smoothstep(.04,.2,y)) * (1.-.55*uSkyFilm*smoothstep(.09,.19,y));
+        col = mix(col,hills,veil*mask*uValleyReady);
+      }
       float curtainBase = 0.15+0.06*sin(az*5.0-uTime*0.07)+0.035*sin(az*9.0+0.4);
       float fromRim = y-curtainBase;
       float curtain = smoothstep(-0.033,0.018,fromRim)*exp(-max(0.0,fromRim)*7.0);
@@ -401,7 +428,7 @@ export function shapeChristmasSky(material: THREE.ShaderMaterial): void {
       }
       gl_FragColor = vec4(col, 1.0);
     `);
-  material.fragmentShader = 'uniform float uSkyFilm; uniform vec3 uMoonDirection;\nuniform sampler2D uMoonMap;\nuniform float uMoonPhase;\nuniform vec3 uMarsDirection;\nuniform sampler2D uMarsMap;\nuniform float uMarsVis;\n' + snowNoise + material.fragmentShader;
+  material.fragmentShader = 'uniform sampler2D uValley; uniform float uValleyReady; uniform float uSkyFilm; uniform vec3 uMoonDirection;\nuniform sampler2D uMoonMap;\nuniform float uMoonPhase;\nuniform vec3 uMarsDirection;\nuniform sampler2D uMarsMap;\nuniform float uMarsVis;\n' + snowNoise + material.fragmentShader;
 }
 
 const midnightHorizonTarget = new THREE.Color('#344572');
