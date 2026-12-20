@@ -844,6 +844,7 @@ export class AmbientTraffic {
     for (let k = 0; k < MOVING_ROSTER.length; k++) {
       const { role, flow } = MOVING_ROSTER[k];
       const root = new THREE.Group();
+      root.visible = false;
       const isSemi = role === 'semi_coca' || role === 'semi_tesla';
       const dims = vehicleDimensions(role, false);
       const laneSlot = isSemi ? semiLaneCounter++ : nonSemiLaneCounter++;
@@ -1182,7 +1183,8 @@ export class AmbientTraffic {
         const dz = candZ - playerPos.z;
         const ahead = dx * fwdX + dz * fwdZ;
         const effMinAhead = travelDotFwd >= 0.2 ? 58 : minAheadGate;
-        if (ahead < effMinAhead || ahead > 240) continue;
+        // Keep spawns inside the 205 m recycling radius, including lateral distance.
+        if (ahead < effMinAhead || dx * dx + dz * dz > 200 * 200) continue;
 
         // Never spawn a crossing vehicle whose footprint or immediate path cuts across the player's approaching corridor
         if (Math.abs(travelDotFwd) < 0.6) {
@@ -1329,25 +1331,30 @@ export class AmbientTraffic {
       }
     }
 
-    if (bestScore === Infinity) {
-      car.hasPose = false;
-      car.group.visible = false;
-      car.turnArc = undefined;
-      car.blockedSec = 0;
-      car.avoidLat = 0;
-      return;
-    }
+    // Hide the old model until update writes its new transform. Reserve the
+    // new footprint immediately so subsequent placements cannot reuse it.
+    car.group.visible = false;
+    car.hasPose = false;
+    car.turnArc = undefined;
+    car.blockedSec = 0;
+    car.avoidLat = 0;
+    if (bestScore === Infinity) return;
 
     car.roadIdx = bestRoadIdx;
     car.dist = bestDist;
     car.dir = bestDir;
-    car.turnArc = undefined;
-    car.hasPose = false;
-    car.blockedSec = 0;
-    car.avoidLat = 0;
     const dr = this.drivableRoads[bestRoadIdx];
-    const sInit = dr ? sampleRoad(dr, bestDist, _roadSample) : undefined;
-    const actualSameDir = sInit ? (sInit.tx * bestDir) * fwdX + (sInit.tz * bestDir) * fwdZ >= 0.2 : isSameDir;
+    const sample = sampleRoad(dr, bestDist, _roadSample);
+    const offset = bestDir * getTravelRightOffset(dr, car);
+    car.worldX = car.renderX = sample.x + sample.nx * offset;
+    car.worldZ = car.renderZ = sample.z + sample.nz * offset;
+    car.poseTx = sample.tx * bestDir;
+    car.poseTz = sample.tz * bestDir;
+    car.smoothYaw = Math.atan2(car.poseTx, car.poseTz);
+    car.smoothPitch = car.smoothRoll = car.trailerAngle = 0;
+    if (car.trailerNode) car.trailerNode.rotation.y = 0;
+    car.hasPose = true;
+    const actualSameDir = car.poseTx * fwdX + car.poseTz * fwdZ >= 0.2;
     const isHighway = dr?.road.highway === 'motorway' || dr?.road.highway === 'trunk';
     const speedKmh = isHighway
       ? actualSameDir
@@ -2042,7 +2049,7 @@ export class AmbientTraffic {
 
     for (let k = 0; k < this.movingFleet.length; k++) {
       const car = this.movingFleet[k];
-      if (!car.hasPose && !car.group.visible) {
+      if (!car.hasPose) {
         car.blockedSec += dt;
         if (car.blockedSec < 0.7) continue;
         car.blockedSec = 0;
@@ -2069,23 +2076,7 @@ export class AmbientTraffic {
       let poseTx = car.poseTx;
       let poseTz = car.poseTz;
 
-      if (!car.hasPose) {
-        car.dir = legalRoadDir(dr.road, car.dir);
-        const initSample = sampleRoad(dr, car.dist, _roadSample);
-        const initOff = getTravelRightOffset(dr, car);
-        poseX = initSample.x + initSample.nx * car.dir * initOff;
-        poseZ = initSample.z + initSample.nz * car.dir * initOff;
-        poseTx = initSample.tx * car.dir;
-        poseTz = initSample.tz * car.dir;
-        car.worldX = poseX;
-        car.worldZ = poseZ;
-        car.renderX = poseX;
-        car.renderZ = poseZ;
-        car.poseTx = poseTx;
-        car.poseTz = poseTz;
-        car.smoothYaw = Math.atan2(poseTx, poseTz);
-        car.hasPose = true;
-      } else if (car.turnArc) {
+      if (car.turnArc) {
         const ev = evalCubicBezier(car.turnArc, car.turnArc.t, _bezierSample);
         poseX = ev.x;
         poseZ = ev.z;
@@ -2113,22 +2104,7 @@ export class AmbientTraffic {
         const minSpawn = car.flow === 'same_dir' ? 115 : 138;
         const maxSpawn = car.flow === 'same_dir' ? 205 : 225;
         this.placeTrafficAhead(car, k, playerPos, playerHeading, minSpawn, maxSpawn, convoyPositions);
-        if (!car.hasPose) continue;
-        dr = this.drivableRoads[car.roadIdx];
-        const s = sampleRoad(dr, car.dist, _roadSample);
-        const off = getTravelRightOffset(dr, car);
-        poseX = s.x + s.nx * car.dir * off;
-        poseZ = s.z + s.nz * car.dir * off;
-        poseTx = s.tx * car.dir;
-        poseTz = s.tz * car.dir;
-        car.worldX = poseX;
-        car.worldZ = poseZ;
-        car.renderX = poseX;
-        car.renderZ = poseZ;
-        car.poseTx = poseTx;
-        car.poseTz = poseTz;
-        car.smoothYaw = Math.atan2(poseTx, poseTz);
-        car.hasPose = true;
+        continue;
       }
 
       // Full-OBB direction-aware pairwise spacing + convoy separation + full-footprint player corridor yield
@@ -2812,13 +2788,25 @@ export class AmbientTraffic {
       const car = this.movingFleet[k];
       if (!car.hasPose || !car.group.visible) continue;
       const align = car.poseTx * pf.fwdX + car.poseTz * pf.fwdZ;
-      if (align <= 0.55) continue;
 
       // Signed longitudinal offset of vehicle center along player forward axis (+ = ahead, - = cab/front passing)
       const relAlong = (car.renderX - pf.px) * pf.fwdX + (car.renderZ - pf.pz) * pf.fwdZ;
       if (relAlong < -(car.halfLength + 11) || relAlong > car.halfLength + 30) continue;
 
       const relLat = (car.renderX - pf.px) * pf.rightX + (car.renderZ - pf.pz) * pf.rightZ;
+      // Check the rendered footprint, including angled vehicles. The lead deer
+      // is nearly 10 m ahead and the damped lateral pass may not have happened yet.
+      if (Math.abs(relLat) < car.halfLength + 4) {
+        const yaw = playerHeading + car.smoothYaw;
+        const lateralReach = Math.abs(Math.sin(yaw)) * car.halfLength +
+          Math.abs(Math.cos(yaw)) * car.halfWidth;
+        const gap = Math.abs(relLat) - lateralReach;
+        const side = 1 - THREE.MathUtils.smoothstep(gap, 1.25, 1.8);
+        const approach = 1 - THREE.MathUtils.smoothstep(relAlong - car.halfLength, 11, 20);
+        const departure = THREE.MathUtils.smoothstep(relAlong + car.halfLength, -6, -2);
+        emergencyLiftY = Math.max(emergencyLiftY, (car.isSemi ? 4.4 : 2.5) * side * approach * departure);
+      }
+      if (align <= 0.55) continue;
       const reqClearance = 1.15 + car.halfWidth + 0.55;
       if (Math.abs(relLat) >= reqClearance + 0.6) continue;
 
@@ -2834,17 +2822,6 @@ export class AmbientTraffic {
           ? Math.max(-1.05, neededPlayerLat * env)
           : Math.max(-maxLeftShift, neededPlayerLat * env);
         desiredShift = Math.min(desiredShift, clampedLeft);
-      }
-
-      // Narrow-road or oncoming-blocked safety net: lift sleigh over cab height instead of clipping through it
-      const resultingGap = Math.abs(relLat - desiredShift);
-      const hardMinGap = 1.05 + car.halfWidth;
-      if (resultingGap < hardMinGap && relAlong > -(car.halfLength + 4.5) && relAlong < car.halfLength + 7.5) {
-        const closeEnv =
-          THREE.MathUtils.smoothstep(relAlong, -(car.halfLength + 4.5), -(car.halfLength + 1.5)) *
-          (1 - THREE.MathUtils.smoothstep(relAlong, car.halfLength + 3.5, car.halfLength + 7.5));
-        const targetLift = car.isSemi ? 4.4 : 2.5;
-        emergencyLiftY = Math.max(emergencyLiftY, targetLift * closeEnv);
       }
     }
 

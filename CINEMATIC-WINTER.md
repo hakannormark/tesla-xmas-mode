@@ -107,6 +107,14 @@ I skymning och vid midnatt syns stjärnorna och två långsamt rörliga ljusgard
 
 Himlens shader använder stjärnorna som redan beräknats och samma periodiska textur som snön. Inga nya bildfiler eller renderingspass behövs. test-aurora.mjs kontrollerar färger ovanför dalen i tre ljuslägen. Föregående version 7709b66 gav 57,6 respektive 60,0 bilder/s i två körningar med samma antal ritanrop i median.
 
+## Fordonsmöten på Spelmansvägen
+
+Två lastbilar kunde visas på kartans nollpunkt när trafiksystemet upprepade gånger valde en väg över 300 meter åt sidan. Den gamla kontrollen mätte bara avståndet framåt. Fordonen hamnade utanför simuleringsradien på 205 meter innan modellen hade fått en giltig position.
+
+Trafiken väljer nu vägar inom 200 meters radie, reserverar platsen direkt och visar modellen först när position och riktning har uppdaterats. Det gäller även när ett fordon återanvänds. Slädens höjdanpassning tar hänsyn till fordonets synliga vinkel och avståndet till den främsta renen.
+
+Kör `node test-traffic-placement.mjs` för att kontrollera avlägsna parallellvägar, återplacering, avstånd mellan fordon och höjdanpassning. På standardrutten ska starten vara fri från stillastående lastbilar. Kontrollera även mötet på Snöåvägen. Lokalt i Chrome med Tesla-profil vid 1152 × 648 gav jämförelsen 59,9 bilder/s i experimentet och 60,0 i originalet. Båda hade 16,8 ms vid 95:e percentilen. Mätningen avser datorn.
+
 ## Bygg och jämför
 
 Kör från projektroten med bascommitten tillgänglig lokalt.
