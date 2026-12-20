@@ -1612,7 +1612,7 @@ export class DriveHud {
     const dispSpeed = units.speedValue(frame.speedKmh);
     const speedUnitStr = units.speedUnit();
     if (this.speedUnitEl.textContent !== speedUnitStr) this.speedUnitEl.textContent = speedUnitStr;
-    const speedStr = String(dispSpeed);
+    const speedStr = frame.source === 'gps' && frame.gpsStatus !== 'active' ? '–' : String(dispSpeed);
     if (this.lastSpeedText !== speedStr) {
       this.lastSpeedText = speedStr;
       this.speedEl.textContent = speedStr;

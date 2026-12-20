@@ -1423,7 +1423,7 @@ if (!stage) {
       idleOrbitAngle = 0;
       idleOrbitDismissed = false;
       wasStoppedWithManualTakeover = false;
-    } else if (frame.speedKmh < 1.5) {
+    } else if (fix && frame.speedKmh < 1.5) {
       idleStoppedSec += dt;
       idleMovingSec = 0;
       if (!alignWithHeading && idleOrbitDismissed && idleStoppedSec > 0.5) {
@@ -1667,8 +1667,8 @@ if (!stage) {
         aircraftModels.set(id, vis.root);
       }
       const d = i18n.t().drive;
-      const ahead = matchedRoad && map.nextStreet(matchedRoad, position, direction);
-      const streetLabel = matchedRoad?.name || (snapshot ? d.streetYourPos : gpsFix ? d.streetFetching : d.waitingGps);
+      const ahead = fix && matchedRoad ? map.nextStreet(matchedRoad, position, direction) : undefined;
+      const streetLabel = !fix ? d.waitingGps : matchedRoad?.name || (snapshot ? d.streetYourPos : d.streetFetching);
       const viewHeading = Math.atan2(orbit.target.x - camera.position.x, camera.position.z - orbit.target.z);
 
       const elevationM = trial
@@ -1684,7 +1684,7 @@ if (!stage) {
         placeName: snapshot ? osm.placeName : '',
         streetLabel,
         aheadJunction: ahead,
-        maxspeedKmh: matchedRoad?.maxspeed,
+        maxspeedKmh: fix ? matchedRoad?.maxspeed : undefined,
         fsdActive: fsdPath.isEnabled(),
         elevationM,
         gradePct,

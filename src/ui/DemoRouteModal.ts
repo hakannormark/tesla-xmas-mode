@@ -330,6 +330,7 @@ export class DemoRouteModal {
     this.setStatus(`${d.demoRouteLoading} (${i18n.getLocale() === 'en' ? preset.nameEn : preset.nameSv})…`);
     try {
       const waypoints = await fetchOsrmRoute(preset.start, preset.end);
+      if (!waypoints) return this.setStatus(d.demoRouteUnavailable, true);
       this.setOpen(false);
       this.onStartRoute({
         kind: 'route',
@@ -339,7 +340,6 @@ export class DemoRouteModal {
       });
     } finally {
       this.busy = false;
-      this.setStatus('');
     }
   }
 
@@ -364,6 +364,7 @@ export class DemoRouteModal {
       }
       this.setStatus(`${d.demoRouteLoading} (${from.label} → ${to.label})…`);
       const waypoints = await fetchOsrmRoute(from, to);
+      if (!waypoints) return this.setStatus(d.demoRouteUnavailable, true);
       this.setOpen(false);
       this.onStartRoute({
         kind: 'route',
@@ -385,6 +386,7 @@ export class DemoRouteModal {
     this.setStatus(`${d.demoRouteLoading}…`);
     try {
       const waypoints = await fetchOsrmRoute(this.pointA, this.pointB);
+      if (!waypoints) return this.setStatus(d.demoRouteUnavailable, true);
       this.setOpen(false);
       this.onStartRoute({
         kind: 'route',

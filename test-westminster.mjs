@@ -39,6 +39,20 @@ try {
     await page.waitForTimeout(2500);
     await sample();
   }
+  if (process.argv.includes('--repeat')) {
+    for (let i = 0; i < 2; i++) {
+      for (const [id, street] of [
+        ['default_demo', /Spelmansvägen/i],
+        ['london', /Westminster|Bridge Street|Parliament Street/i],
+      ]) {
+        await page.click('[data-demo-route]');
+        await page.click('[data-preset-id=' + id + ']');
+        await waitForStreet(street);
+        await page.waitForTimeout(3000);
+        await sample();
+      }
+    }
+  }
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

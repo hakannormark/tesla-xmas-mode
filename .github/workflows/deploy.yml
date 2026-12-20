@@ -29,8 +29,8 @@ jobs:
           cache: 'npm'
       - name: Install dependencies
         run: npm ci
-      - name: Build production bundle
-        run: npm run build
+      - name: Test logic, build both worlds and verify in Chrome
+        run: npm run verify
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact

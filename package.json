@@ -10,13 +10,17 @@
     "build:comparison": "npm run build:world && node build-comparison.mjs --preview",
     "build:julgatan": "tsc -p julgatan && node julgatan/build.mjs",
     "preview": "vite preview --host",
-    "deploy:cf": "npm run build && npx wrangler pages deploy dist --project-name=christmas-elonverse --branch=main"
+    "deploy:cf": "npm run verify && npx wrangler pages deploy dist --project-name=christmas-elonverse --branch=main",
+    "test": "node --test --test-concurrency=1 test-flight-data.mjs test-giga-cinema.mjs test-gps.mjs test-pavement.mjs test-road-lanterns.mjs test-skyline.mjs test-snow-light.mjs test-snowbanks.mjs test-street-details.mjs test-traffic-placement.mjs test-winter-team.mjs",
+    "test:browser": "node test-resilience.mjs",
+    "verify": "npm test && npm run build && npm run test:browser"
   },
   "dependencies": {
     "three": "^0.170.0"
   },
   "devDependencies": {
     "@types/three": "^0.170.0",
+    "playwright-core": "1.66.1",
     "typescript": "^5.7.2",
     "vite": "^6.0.3"
   }

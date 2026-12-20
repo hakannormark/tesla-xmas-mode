@@ -260,6 +260,7 @@ export interface TranslationDict {
     demoAddrToPlaceholder: string;
     demoStartRouteBtn: string;
     demoRouteLoading: string;
+    demoRouteUnavailable: string;
     demoRouteGeocoding: string;
     demoRouteNeedBothAddr: string;
     demoRouteNotFound: string;
@@ -635,6 +636,7 @@ const SV: TranslationDict = {
     demoAddrToPlaceholder: 't.ex. Kungsgatan 10, Stockholm',
     demoStartRouteBtn: 'Starta demorutt',
     demoRouteLoading: 'Hämtar körväg',
+    demoRouteUnavailable: 'Kunde inte hämta en körväg. Försök igen eller välj Ludvika som fungerar offline.',
     demoRouteGeocoding: 'Söker adresser',
     demoRouteNeedBothAddr: 'Fyll i både start- och måladress.',
     demoRouteNotFound: 'Kunde inte hitta en eller båda adresserna.',
@@ -1010,6 +1012,7 @@ const EN: TranslationDict = {
     demoAddrToPlaceholder: 'e.g. Sausalito, CA',
     demoStartRouteBtn: 'Start Demo Route',
     demoRouteLoading: 'Fetching driving route',
+    demoRouteUnavailable: 'Could not load a driving route. Try again or choose Ludvika for an offline drive.',
     demoRouteGeocoding: 'Looking up addresses',
     demoRouteNeedBothAddr: 'Please enter both a start and destination address.',
     demoRouteNotFound: 'Could not find one or both addresses.',

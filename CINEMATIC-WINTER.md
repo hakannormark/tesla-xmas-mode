@@ -146,6 +146,32 @@ Blå timmen har tunnare och blåare dis med oförändrad kart- och detaljradie. 
 
 Mätningen visar ingen förlust i bildfrekvens vid 60 Hz på testdatorn. Den mäter inte återstående GPU-kapacitet eller prestandan i bilen.
 
+## Driftkontroll och regressionstester
+
+Vid GPS-fel nollställs rörelsen direkt. Om GPS slutar skicka mätningar under färd går gränsen vid 4,5 sekunder. En stillastående position kan ligga kvar utan nya mätningar. Mätaren visar ett streck när farten är okänd. Körsträckan fryses och parkeringspanoreringen kräver en giltig position. Vid tillfälligt signalbortfall efter rörelse kan telemetrin indikera tunnel i högst 20 sekunder från senaste mätningen. Därefter visas knappen för nytt försök. Nekad behörighet avbryter bevakningen direkt. Ett nytt försök ignorerar försenade svar från den gamla bevakningen.
+
+En nätbaserad demorutt startar bara när OSRM ger minst två olika, giltiga punkter. Vid fel ligger den aktuella körningen kvar. Ludvika fungerar med lokala data.
+
+`npm run verify` kör elva logiktester, bygger båda världarna och öppnar produktionsbygget i Chrome med simulerad GPS och simulerade nätfel. Kontrollera att Google Chrome är installerat. GitHub Pages och `npm run deploy:cf` kör kontrollen före publicering. Testerna kräver ingen verklig position. Webbläsartester som använder levande kartdata, bildjämförelser eller längre körningar körs separat.
+
+Starta `npm run preview -- --port 4173` efter bygget och kör i en annan terminal.
+
+```sh
+node test-endurance.mjs http://127.0.0.1:4173/ 30
+node test-westminster.mjs http://127.0.0.1:4173/ --repeat
+node test-aurora.mjs http://127.0.0.1:4173/
+```
+
+Långtidstestet växlar hastighet, fordon, kamera och händelse var femtonde sekund på den lokala rutten. Chrome med Teslaprofil, 1152 × 648, gav följande resultat för basversionen 07959f4 under 30 minuter i samma flik.
+
+| Minut | 5 | 10 | 15 | 20 | 25 | 30 |
+|---|---|---|---|---|---|---|
+| JavaScript-minne efter skräpinsamling, MiB | 35 | 36 | 36 | 36 | 37 | 36 |
+
+Medianen för webbläsarens animationsanrop var 60 per sekund över 120 intervall. Högsta samplade JavaScript-minne före skräpinsamling var 177 MiB. På den uppdaterade versionen klarade Chrome med Pixel 7-profil fem växlingar mellan Ludvika och Westminster med högst 226 MiB i mätpunkterna. Dessa mått omfattar inte hela processen, GPU-minnet eller separata arbetstrådar. Testerna kördes på dator.
+
+Norrskenstestet jämför medianen av fem bilder per himmelsläge med daghimlen. Det minskar påverkan från tillfälliga ljus och tar med den turkosa delen av norrskenet i skymning.
+
 ## Bygg och jämför
 
 Kör från projektroten med bascommitten tillgänglig lokalt.
@@ -159,7 +185,6 @@ npm run preview -- --port 4173
 Kör i ett andra terminalfönster med Google Chrome installerat.
 
 ```sh
-npm install --no-save --package-lock=false playwright-core@1.66.1
 node test-snowbanks.mjs
 node test-snow-light.mjs
 node test-skyline.mjs

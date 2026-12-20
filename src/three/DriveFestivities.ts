@@ -2363,7 +2363,7 @@ export class DriveFestivities {
     }
 
     // Stopped red-light / parked cameo tracking
-    if (hasActiveWorld && frame.speedKmh < 3.0) {
+    if (hasActiveWorld && frame.gpsStatus === 'active' && frame.speedKmh < 3.0) {
       this.stoppedSec += dt;
     } else {
       this.stoppedSec = Math.max(0, this.stoppedSec - dt * 4.0);

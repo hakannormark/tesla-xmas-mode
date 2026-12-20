@@ -132,32 +132,27 @@ export const FAMOUS_DEMO_ROUTES: readonly DemoRoutePreset[] = [
   },
 ];
 
-function interpolateLine(a: LatLon, b: LatLon, steps = 24): LatLon[] {
-  const out: LatLon[] = [];
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    out.push({
-      lat: a.lat + (b.lat - a.lat) * t,
-      lon: a.lon + (b.lon - a.lon) * t,
-    });
-  }
-  return out;
-}
-
-export async function fetchOsrmRoute(a: LatLon, b: LatLon): Promise<LatLon[]> {
+export async function fetchOsrmRoute(a: LatLon, b: LatLon): Promise<LatLon[] | null> {
   const url = `https://router.project-osrm.org/route/v1/driving/${a.lon.toFixed(6)},${a.lat.toFixed(6)};${b.lon.toFixed(6)},${b.lat.toFixed(6)}?overview=full&geometries=geojson`;
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
     if (!res.ok) throw new Error('OSRM HTTP error');
     const json = await res.json();
     const coords = json?.routes?.[0]?.geometry?.coordinates;
-    if (Array.isArray(coords) && coords.length >= 2) {
-      return coords.map(([lon, lat]: [number, number]) => ({ lat, lon }));
+    if (!Array.isArray(coords)) return null;
+    const points: LatLon[] = [];
+    for (const pair of coords) {
+      if (!Array.isArray(pair)) return null;
+      const [lon, lat] = pair;
+      if (!Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180) return null;
+      const previous = points[points.length - 1];
+      if (!previous || previous.lat !== lat || previous.lon !== lon) points.push({ lat, lon });
     }
+    return points.length >= 2 ? points : null;
   } catch {
-    // Fall back to direct great-circle interpolation
+    // Preserve the current drive instead of cutting through buildings.
+    return null;
   }
-  return interpolateLine(a, b, 24);
 }
 
 export async function geocodeAddress(
@@ -200,7 +195,8 @@ export class RouteDemoDrive {
   constructor(opts: { name: string; countryCode?: string | null; waypoints: LatLon[] }) {
     this.name = opts.name;
     this.countryCode = opts.countryCode ?? null;
-    this.waypoints = opts.waypoints.length >= 2 ? opts.waypoints : interpolateLine(FAMOUS_DEMO_ROUTES[1].start, FAMOUS_DEMO_ROUTES[1].end, 20);
+    if (opts.waypoints.length < 2) throw new RangeError('Route needs at least two points');
+    this.waypoints = opts.waypoints;
     for (let i = 0; i < this.waypoints.length - 1; i++) {
       const a = this.waypoints[i];
       const b = this.waypoints[i + 1];

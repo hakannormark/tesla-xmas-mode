@@ -28,6 +28,9 @@ export interface TelemetryFrame {
 
 const DEFAULT_LAT = 59.3293; // Stockholm fallback until GPS fix
 const DEFAULT_LON = 18.0686;
+const MOVING_FIX_TIMEOUT_MS = 4500;
+const WATCH_TIMEOUT_MS = 8000;
+const TUNNEL_GRACE_MS = 20000;
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -74,7 +77,7 @@ export class TelemetryEngine {
   private prevGpsTimeMs: number | null = null;
   private lastGpsFixMs = 0;
   private wasMovingBeforeGpsLoss = false;
-  private gpsUnavailableError = false;
+  private watchGeneration = 0;
 
   private latitude = DEFAULT_LAT;
   private longitude = DEFAULT_LON;
@@ -133,7 +136,6 @@ export class TelemetryEngine {
       this.startGpsWatch();
     } else {
       this.stopGpsWatch();
-      this.gpsUnavailableError = false;
     }
   }
 
@@ -161,34 +163,42 @@ export class TelemetryEngine {
     return this.forceTunnel;
   }
 
-  private startGpsWatch(): void {
-    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-      this.gpsStatus = 'error';
-      return;
-    }
-    if (this.watchId !== null) return;
+  // Keep the last position and heading for the map, never the old velocity.
+  private clearGpsMotion(): void {
+    this.rawSpeedKmh = this.smoothedSpeedKmh = this.prevSmoothedSpeedMs = 0;
+    this.rawTurnRate = this.smoothedTurnRate = this.smoothedAccel = 0;
+    this.prevGpsTimeMs = this.prevGpsHeadingDeg = this.accuracyMeters = null;
+  }
 
+  private startGpsWatch(): void {
+    if (this.watchId !== null) return;
+    this.clearGpsMotion();
+    this.wasMovingBeforeGpsLoss = false;
     this.gpsStatus = 'searching';
     this.lastGpsFixMs = performance.now();
-    this.gpsUnavailableError = false;
-
-    this.watchId = navigator.geolocation.watchPosition(
-      (pos) => this.handleGpsPosition(pos),
-      (err) => this.handleGpsError(err),
-      {
-        enableHighAccuracy: true,
-        maximumAge: 1000,
-        timeout: 8000,
-      }
-    );
+    const generation = ++this.watchGeneration;
+    try {
+      this.watchId = navigator.geolocation.watchPosition(
+        pos => {
+          if (generation === this.watchGeneration) this.handleGpsPosition(pos);
+        },
+        err => {
+          if (generation === this.watchGeneration) this.handleGpsError(err);
+        },
+        { enableHighAccuracy: true, maximumAge: 1000, timeout: WATCH_TIMEOUT_MS }
+      );
+    } catch {
+      // Unavailable geolocation or a browser policy blocking access.
+      this.gpsStatus = 'error';
+    }
   }
 
   private stopGpsWatch(): void {
-    if (this.watchId !== null && typeof navigator !== 'undefined' && 'geolocation' in navigator) {
-      navigator.geolocation.clearWatch(this.watchId);
-    }
+    this.watchGeneration++;
+    if (this.watchId !== null) navigator.geolocation.clearWatch(this.watchId);
     this.watchId = null;
     this.gpsStatus = 'off';
+    this.wasMovingBeforeGpsLoss = false;
   }
 
   private handleGpsPosition(pos: GeolocationPosition): void {
@@ -207,7 +217,6 @@ export class TelemetryEngine {
     this.longitude = longitude;
     this.accuracyMeters = Number.isFinite(accuracy) ? accuracy : null;
     this.gpsStatus = 'active';
-    this.gpsUnavailableError = false;
 
     const speedKmh = speed !== null && Number.isFinite(speed) && speed >= 0 ? speed * 3.6 : movingFix ? meters / seconds * 3.6 : 0;
     this.rawSpeedKmh = speedKmh;
@@ -235,17 +244,16 @@ export class TelemetryEngine {
     this.lastGpsFixMs = now;
   }
 
-  private handleGpsError(err: GeolocationPositionError): void {
-    if (err.code === err.PERMISSION_DENIED) {
-      this.gpsStatus = 'error';
-      this.gpsUnavailableError = false;
-    } else {
-      // POSITION_UNAVAILABLE or TIMEOUT
-      this.gpsStatus = this.wasMovingBeforeGpsLoss ? 'searching' : 'error';
-      if (this.wasMovingBeforeGpsLoss) {
-        this.gpsUnavailableError = true;
-      }
+  private handleGpsError(err?: GeolocationPositionError): void {
+    this.clearGpsMotion();
+    if (err?.code === 1) { // PERMISSION_DENIED
+      this.stopGpsWatch();
+      if (!this.forceTunnel) this.tunnelBlend = 0;
     }
+    // A temporary outage can recover on the same watch. Offer manual
+    // retry after the grace period even if the browser goes completely quiet.
+    this.gpsStatus = this.wasMovingBeforeGpsLoss &&
+      performance.now() - this.lastGpsFixMs < TUNNEL_GRACE_MS ? 'searching' : 'error';
   }
 
   /**
@@ -308,7 +316,13 @@ export class TelemetryEngine {
     } else if (this.source === 'gps') {
       // Gently decay turn rate when no new GPS sample arrives for a moment
       const msSinceFix = performance.now() - this.lastGpsFixMs;
-      if (msSinceFix > 2200) {
+      // Stationary browsers need not keep reporting identical positions.
+      if (this.gpsStatus === 'active' && this.rawSpeedKmh > 0 && msSinceFix > MOVING_FIX_TIMEOUT_MS) {
+        this.handleGpsError();
+      } else if (this.gpsStatus === 'searching' &&
+                 msSinceFix >= (this.wasMovingBeforeGpsLoss ? TUNNEL_GRACE_MS : WATCH_TIMEOUT_MS)) {
+        this.gpsStatus = 'error';
+      } else if (msSinceFix > 2200) {
         this.rawTurnRate = lerp(this.rawTurnRate, 0, safeDt * 1.5);
       }
     }
@@ -330,13 +344,7 @@ export class TelemetryEngine {
     this.tripKm += (this.smoothedSpeedKmh / 3600) * safeDt;
 
     // Tunnel detection: manual override OR GPS stall while previously moving (> 15 km/h)
-    let autoTunnel = false;
-    if (this.source === 'gps' && this.wasMovingBeforeGpsLoss) {
-      const msSinceFix = performance.now() - this.lastGpsFixMs;
-      if (msSinceFix > 4500 || this.gpsUnavailableError) {
-        autoTunnel = true;
-      }
-    }
+    const autoTunnel = this.source === 'gps' && this.gpsStatus === 'searching' && this.wasMovingBeforeGpsLoss;
     const targetTunnel = this.forceTunnel || autoTunnel ? 1 : 0;
     const tunnelAlpha = 1 - Math.exp(-safeDt * 2.4);
     this.tunnelBlend = lerp(this.tunnelBlend, targetTunnel, tunnelAlpha);
