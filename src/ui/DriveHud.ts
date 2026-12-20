@@ -1503,7 +1503,7 @@ export class DriveHud {
     if (!this.festivities) return;
     const isEn = i18n.getLocale() === 'en';
     const cinema = this.festivities.skyCinema;
-    const active = cinema.isActive();
+    const active = cinema.isActive() && !cinema.isAutoStartPending();
     const info = cinema.getActiveClip();
     const mode = this.festivities.getSkyCinemaMode();
     const surface = this.festivities.getSkyCinemaSurface();

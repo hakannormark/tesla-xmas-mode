@@ -1775,20 +1775,20 @@ export class DriveFestivities {
     const picked = pickNextSkyCinemaClip(context, this.skyCinema.getActiveClip()?.clip.id);
     this.lastCinemaIdx = picked.index;
     const isMuted = this.audio.getMixMode() === 'muted';
-    if (!isMuted) {
-      this.audio.playSkyCinemaChime();
-    }
+    this.cinemaCooldownSec = getCinemaIntervalSeconds(this.cinemaInterval);
     this.skyCinema.setVolume(Math.max(0.75, this.audio.getVolume()));
     void this.skyCinema.playClipObject(picked.clip, picked.index, picked.total, {
       allowMutedFallback: true,
       forceMuted: isMuted,
+      onFirstFrame: () => {
+        if (!this.skyCinema.isMuted()) this.audio.playSkyCinemaChime();
+        this.sleighAlert = 1.0;
+        this.sleigh.triggerReaction('landmark');
+        const isEn = i18n.getLocale() === 'en';
+        const t = i18n.t();
+        this.announce(`🎬 ${t.drive.cinemaStartedToast} · ${isEn ? picked.clip.title : (picked.clip.titleSv ?? picked.clip.title)}`, 4.5);
+      },
     });
-    this.sleighAlert = 1.0;
-    this.sleigh.triggerReaction('landmark');
-    this.cinemaCooldownSec = getCinemaIntervalSeconds(this.cinemaInterval);
-    const isEn = i18n.getLocale() === 'en';
-    const t = i18n.t();
-    this.announce(`🎬 ${t.drive.cinemaStartedToast} · ${isEn ? picked.clip.title : (picked.clip.titleSv ?? picked.clip.title)}`, 4.5);
   }
 
   toggleSkyCinema(): void {
@@ -2454,7 +2454,7 @@ export class DriveFestivities {
       !this.gigaCinema.group.visible ||
       this.gigaCinema.getVisibleCount() === 0;
     this.skyCinema.setSkyVisible(wantSkyCinema);
-    this.audio.setSpeechDucking(this.skyCinema.isActive() && !this.skyCinema.isMuted());
+    this.audio.setSpeechDucking(this.skyCinema.isActive() && !this.skyCinema.isAutoStartPending() && !this.skyCinema.isMuted());
     this.launchText = live.spaceXLive ? `🚀 ${live.nextSpaceXName} · ${live.nextSpaceXCountdown}` : '';
 
     // Cooldown-gated Sky Cinema auto-trigger ("Sällsynt Stjärnstund" + stopped-car pause)

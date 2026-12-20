@@ -117,6 +117,12 @@ Alla fyra lägen i Rymdbio projiceras på 700 meters avstånd. Filmen, ljusslöj
 
 Kör `node test-sky-layers.mjs http://127.0.0.1:5183/` mot Vites utvecklingsserver med Chrome och playwright-core. Testet kontrollerar avstånd, lägesbyten och satellitens pixlar framför respektive bakom Mars. Kör `node test-winter.mjs http://127.0.0.1:4173/` och `node test-flying-roadster.mjs http://127.0.0.1:4173/` mot produktionsbygget för klick och videouppspelning.
 
+### Första automatiska visningen
+
+Filmen laddas direkt. Vid automatisk start väntar projektionen, titeln och ljudsignalen tills uppspelningen gått framåt och en användbar bild finns. Kamerariktningen för visningen tas vid den tidpunkten. Om Chrome blockerar ljudet görs ett nytt försök utan ljud. Om bildkopieringen förblir svart kan spelaren byta videoelement och därefter använda videon direkt som textur. En start som hängt sig avbryts efter 15 sekunder.
+
+Kör `node test-auto-cinema.mjs http://127.0.0.1:5183/` mot Vites utvecklingsserver. Testet fördröjer första hämtningen, blockerar autostart med ljud, simulerar tomma bildrutor och jämför pixlar i himlen med och utan film vid två automatiska visningar. Lägg till `--black-canvas` för att tvinga fram direktuppspelning via videotexturen.
+
 ## Norrsken och stjärnhimmel
 
 I skymning och vid midnatt syns stjärnorna och två långsamt rörliga ljusgardiner ovanför dalen. Den lägre har en smaragdgrön kant och den övre skiftar mellan blått och violett. Färgerna anpassas till temat. Ljuset dämpas nära bergskammen och under Rymdbio. Dagsljus släcker de nya ljusgardinerna. Supernorrskenets befintliga effekt får företräde vid aktivering.

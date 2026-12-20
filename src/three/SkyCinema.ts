@@ -388,7 +388,7 @@ export class SkyCinema {
   private lastDrawnVideoTime = -1;
   private lastFrameDrawMs = 0;
   private playStartMs = 0;
-  private stillSeekTried = false;
+  private onFirstFrame?: () => void;
   private rvfcActive = false;
   private playToken = 0;
   private hasRequestedPlayback = false;
@@ -831,10 +831,13 @@ export class SkyCinema {
 
   private armVideoFrameCallback(): void {
     if (this.rvfcActive || !('requestVideoFrameCallback' in this.video)) return;
+    const token = this.playToken;
+    const source = this.video;
     this.rvfcActive = true;
     (this.video as HTMLVideoElement & {
       requestVideoFrameCallback: (cb: () => void) => number;
     }).requestVideoFrameCallback(() => {
+      if (token !== this.playToken || source !== this.video) return;
       this.rvfcActive = false;
       if (!this.hasNonBlackFrame || !this.hasVideoFrame || this.video.currentTime !== this.lastDrawnVideoTime) {
         this.blitVideoFrame(true);
@@ -849,7 +852,7 @@ export class SkyCinema {
     if (!this.hasDecodedVideoFrame()) return false;
     const now = performance.now();
     const curTime = this.video.currentTime;
-    if (!force && this.hasVideoFrame) {
+    if (!force) {
       if (this.hasNonBlackFrame) {
         if (curTime === this.lastDrawnVideoTime) return true;
         if (now - this.lastFrameDrawMs < 30) return true;
@@ -878,7 +881,6 @@ export class SkyCinema {
 
     this.lastDrawnVideoTime = curTime;
     this.lastFrameDrawMs = now;
-    this.hasVideoFrame = true;
     if (!this.hasNonBlackFrame && this.checkCanvasHasVideoPixels()) {
       this.hasNonBlackFrame = true;
       this.hasEverDecodedVideo = true;
@@ -886,6 +888,8 @@ export class SkyCinema {
         trackEvent('cinema_video_recovered', { mode: this.mode });
       }
     }
+    if (!this.hasNonBlackFrame) return false;
+    this.hasVideoFrame = true;
     this.videoTex.needsUpdate = true;
     this.screenMat.uniforms.uHasVideo.value = 1;
     return true;
@@ -895,7 +899,7 @@ export class SkyCinema {
     clip: SkyCinemaClip,
     index: number,
     total: number,
-    opts?: { allowMutedFallback?: boolean; forceMuted?: boolean }
+    opts?: { allowMutedFallback?: boolean; forceMuted?: boolean; onFirstFrame?: () => void }
   ): Promise<void> {
     const token = ++this.playToken;
 
@@ -906,14 +910,17 @@ export class SkyCinema {
     this.hasPlaced = false;
     this.offScreenSec = 0;
     this.state = 'entering';
-    this.group.visible = this.skyVisible;
     this.hasVideoFrame = false;
     this.hasNonBlackFrame = false;
     this.decoderKicked = false;
-    this.lastProbeMs = 0;
+    this.lastProbeMs = -Infinity;
     this.lastDrawnVideoTime = -1;
+    this.lastFrameDrawMs = -Infinity;
     this.playStartMs = performance.now();
-    this.stillSeekTried = false;
+    this.onFirstFrame = opts?.onFirstFrame;
+    this.reveal = 0;
+    this.group.visible = false;
+    this.frameCtx.clearRect(0, 0, this.frameCanvas.width, this.frameCanvas.height);
     this.rvfcActive = false;
     if (this.directVideoTex) {
       this.directVideoTex.dispose();
@@ -934,35 +941,28 @@ export class SkyCinema {
     this.video.muted = Boolean(opts?.forceMuted);
     this.video.load();
 
-    // On first clip, ensure Chromium commits the visible <video> layer and decodes first keyframe BEFORE play()
-    if (!this.hasEverDecodedVideo) {
-      await Promise.all([
-        this.waitForVideoFrameReady(this.video, 1600),
-        new Promise<void>((r) => requestAnimationFrame(() => r())),
-      ]);
-      if (token !== this.playToken) return;
-      this.blitVideoFrame(true);
-    }
-
+    // Call play in the initiating task, including on a cold decoder. A
+    // browser can defer loading until play(), or reject unmuted autoplay.
+    const source = this.video;
     try {
-      await this.video.play();
-      if (token !== this.playToken) return;
-      this.armVideoFrameCallback();
-      this.blitVideoFrame(true);
+      await source.play();
     } catch {
-      if (token !== this.playToken) return;
-      if (opts?.allowMutedFallback) {
-        this.video.muted = true;
-        try {
-          await this.video.play();
-          if (token !== this.playToken) return;
-          this.armVideoFrameCallback();
-          this.blitVideoFrame(true);
-        } catch {
-          // Keep visual frame ready or stay softly visible if blocked
-        }
+      if (token !== this.playToken || source !== this.video) return;
+      if (!opts?.allowMutedFallback || source.muted) {
+        this.stop();
+        return;
+      }
+      source.muted = true;
+      try {
+        await source.play();
+      } catch {
+        if (token === this.playToken && source === this.video) this.stop();
+        return;
       }
     }
+    if (token !== this.playToken || source !== this.video) return;
+    this.armVideoFrameCallback();
+    this.blitVideoFrame(true);
   }
 
   toggle(): void {
@@ -1001,7 +1001,7 @@ export class SkyCinema {
     if (!visible) {
       this.group.visible = false;
     } else if (this.state !== 'idle') {
-      this.group.visible = true;
+      this.group.visible = this.reveal > 0;
     }
   }
 
@@ -1010,7 +1010,7 @@ export class SkyCinema {
   }
 
   getHasVideoFrame(): boolean {
-    return Boolean(this.directVideoTex) || this.hasVideoFrame || this.hasDecodedVideoFrame();
+    return this.hasVideoFrame;
   }
 
   getActiveClip(): { clip: SkyCinemaClip; index: number; total: number } | null {
@@ -1045,6 +1045,59 @@ export class SkyCinema {
     }
   }
 
+  private updateVideoFrame(): void {
+    if (this.directVideoTex && this.hasDecodedVideoFrame() && !this.video.paused && !this.video.ended) {
+      const vtTime = this.video.currentTime;
+      if (!this.hasNonBlackFrame || vtTime !== this.lastDrawnVideoTime) {
+        this.lastDrawnVideoTime = vtTime;
+        this.directVideoTex.needsUpdate = true;
+      }
+    } else if (
+      this.hasDecodedVideoFrame() &&
+      (!this.hasNonBlackFrame || (!this.video.paused && (!this.rvfcActive || performance.now() - this.lastFrameDrawMs > 180)))
+    ) {
+      this.blitVideoFrame(false);
+    }
+
+    if (
+      this.isActive() &&
+      !this.video.paused &&
+      !this.video.ended &&
+      this.video.currentTime >= 0.85 &&
+      !this.hasNonBlackFrame &&
+      !this.decoderKicked
+    ) {
+      this.decoderKicked = true;
+      trackEvent('cinema_video_kick', { mode: this.mode });
+      void this.recoverFirstFrameWithFreshElement(this.playToken);
+    } else if (
+      this.isActive() &&
+      !this.video.paused &&
+      !this.video.ended &&
+      this.video.currentTime >= 1.9 &&
+      !this.hasNonBlackFrame &&
+      this.decoderKicked &&
+      !this.directVideoTex &&
+      this.hasDecodedVideoFrame()
+    ) {
+      const vt = new THREE.VideoTexture(this.video);
+      vt.colorSpace = THREE.SRGBColorSpace;
+      vt.minFilter = THREE.LinearFilter;
+      vt.magFilter = THREE.LinearFilter;
+      vt.generateMipmaps = false;
+      vt.needsUpdate = true;
+      this.lastDrawnVideoTime = this.video.currentTime;
+      this.directVideoTex = vt;
+      this.screenMat.uniforms.uVideo.value = vt;
+      this.hasVideoFrame = true;
+      this.screenMat.uniforms.uHasVideo.value = 1;
+    }
+  }
+
+  isAutoStartPending(): boolean {
+    return Boolean(this.onFirstFrame);
+  }
+
   update(
     dt: number,
     time: number,
@@ -1062,6 +1115,20 @@ export class SkyCinema {
     );
     const relocateTarget =
       preferForwardPlacement || Math.abs(camTrackDelta) <= 0.55 ? placementHeading : cameraYaw;
+
+    if (this.isActive()) this.updateVideoFrame();
+    // Do not lock in the heading, show a blank projection or announce
+    // playback while the first visible frame is still being decoded.
+    if (this.state === 'entering' && !this.hasPlaced) {
+      if (!this.hasVideoFrame || this.video.paused || this.video.currentTime <= 0) {
+        if (performance.now() - this.playStartMs < 15000) return;
+        this.stop();
+      } else {
+        const ready = this.onFirstFrame;
+        this.onFirstFrame = undefined;
+        ready?.();
+      }
+    }
 
     if (this.state === 'entering') {
       this.reveal = Math.min(1, this.reveal + dt / 1.15);
@@ -1099,6 +1166,7 @@ export class SkyCinema {
       if (this.reveal <= 0.001) {
         this.reveal = 0;
         this.state = 'idle';
+        this.onFirstFrame = undefined;
         this.group.visible = false;
         this.hasPlaced = false;
         this.offScreenSec = 0;
@@ -1144,75 +1212,6 @@ export class SkyCinema {
     const driftRoll = Math.sin(time * 0.3) * 0.008;
     const themeMode = theme === 'cyber2099' ? 2.0 : theme === 'nordic' ? 1.0 : 0.0;
     const smoothReveal = THREE.MathUtils.smoothstep(this.reveal, 0, 1);
-
-    if (this.directVideoTex && this.hasDecodedVideoFrame() && !this.video.paused && !this.video.ended) {
-      const vtTime = this.video.currentTime;
-      if (!this.hasNonBlackFrame || vtTime !== this.lastDrawnVideoTime) {
-        this.lastDrawnVideoTime = vtTime;
-        this.directVideoTex.needsUpdate = true;
-      }
-    } else if (
-      this.hasDecodedVideoFrame() &&
-      (!this.hasNonBlackFrame || (!this.video.paused && (!this.rvfcActive || performance.now() - this.lastFrameDrawMs > 180)))
-    ) {
-      this.blitVideoFrame(false);
-    }
-
-    if (
-      this.isActive() &&
-      !this.video.paused &&
-      !this.video.ended &&
-      this.video.currentTime >= 0.85 &&
-      !this.hasNonBlackFrame &&
-      !this.decoderKicked
-    ) {
-      this.decoderKicked = true;
-      trackEvent('cinema_video_kick', { mode: this.mode });
-      void this.recoverFirstFrameWithFreshElement(this.playToken);
-    } else if (
-      this.isActive() &&
-      this.video.paused &&
-      !this.video.ended &&
-      !this.hasNonBlackFrame &&
-      !this.stillSeekTried &&
-      this.hasDecodedVideoFrame() &&
-      performance.now() - this.playStartMs >= 650
-    ) {
-      this.stillSeekTried = true;
-      try {
-        const target = Math.min(
-          1.8,
-          Math.max(
-            0.6,
-            Number.isFinite(this.video.duration) && this.video.duration > 2 ? this.video.duration * 0.2 : 1.5
-          )
-        );
-        this.video.currentTime = target;
-      } catch {
-        // Ignore seek errors on still-frame recovery
-      }
-    } else if (
-      this.isActive() &&
-      !this.video.paused &&
-      !this.video.ended &&
-      this.video.currentTime >= 1.9 &&
-      !this.hasNonBlackFrame &&
-      this.decoderKicked &&
-      !this.directVideoTex &&
-      this.hasDecodedVideoFrame()
-    ) {
-      const vt = new THREE.VideoTexture(this.video);
-      vt.colorSpace = THREE.SRGBColorSpace;
-      vt.minFilter = THREE.LinearFilter;
-      vt.magFilter = THREE.LinearFilter;
-      vt.generateMipmaps = false;
-      vt.needsUpdate = true;
-      this.lastDrawnVideoTime = this.video.currentTime;
-      this.directVideoTex = vt;
-      this.screenMat.uniforms.uVideo.value = vt;
-      this.hasVideoFrame = true;
-      this.screenMat.uniforms.uHasVideo.value = 1;
-    }
 
     this.screenMat.uniforms.uTime.value = time;
     this.screenMat.uniforms.uReveal.value = smoothReveal;
