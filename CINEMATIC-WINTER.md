@@ -95,11 +95,19 @@ Mobilprofilens första Ludvikakarta har 52 detaljerade och 56 extra hus, med 740
 
 ## Flygande Roadster
 
-På 8040991 laddades flying-roadster.glb men gatans dimma färgade hela bilen grå. På en stående mobil hamnade den dessutom bakom gatuskylten som fångade tryck. Flygmodellen använder nu dimfri lack och två blå motorstråk i ett gemensamt nät med åtta trianglar per synlig bil. Vägfordonen behåller sin ljussättning.
+På 8040991 laddades flying-roadster.glb men gatans dimma färgade hela bilen grå. På en stående mobil hamnade den dessutom bakom gatuskylten som fångade tryck. Flygmodellen använder nu ett eget avståndsberoende blådis och två blå motorstråk i ett gemensamt nät med åtta trianglar per synlig bil. Vägfordonen behåller sin ljussättning.
 
 I följeläget anpassas bilens visade höjd till gatuskylt och reglage. Flygets kompassriktning och rapporterade höjd i detaljkortet är oförändrade. Fri kamerarotation, kartvy och filmvisning använder ordinarie projektion. Flyg utanför synfältet flyttas inte till mitten. Befintliga regionala reservflyg används när närliggande liverapporter saknas.
 
 Testet test-flying-roadster.mjs ersätter flygsvaret med en kontrollerad position längs Spelmansvägen. Det kontrollerar att GLB-filen laddas, att röda pixlar finns över etiketten och att tryck på bilen öppnar rätt flygkort i mobil- och Tesla-profil i Chrome. Ange en publik /dev/-adress som argument för att testa ett publicerat bygge.
+
+## Djup i himlen
+
+Flygplanens Roadsters behåller sin täckande kaross och får svagare rött egenljus. Flygplanet visas på 115–185 meters avstånd. Starlink och stjärnfall flyttas ut med samma skalfaktor för rörelse och storlek. Mars får en osynlig djupskiva på 225 meter som följer planetens bana och synlighet.
+
+Alla fyra lägen i Rymdbio projiceras på 700 meters avstånd. Filmen, ljusslöjan och textplattan ritas före de genomskinliga bergslagren. Film och slöja tonas ut över dalbildens högsta toppar. Giga-bio använder fortfarande fasaderna.
+
+Kör `node test-sky-layers.mjs http://127.0.0.1:5183/` mot Vites utvecklingsserver med Chrome och playwright-core. Testet kontrollerar avstånd, lägesbyten och satellitens pixlar framför respektive bakom Mars. Kör `node test-winter.mjs http://127.0.0.1:4173/` och `node test-flying-roadster.mjs http://127.0.0.1:4173/` mot produktionsbygget för klick och videouppspelning.
 
 ## Norrsken och stjärnhimmel
 

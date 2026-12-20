@@ -193,7 +193,7 @@ function normalizeVehicleTemplate(raw: THREE.Group, id: VehicleGlbId): VehicleTe
       if (id === 'flying_roadster') {
         std.fog = false;
         if (std.isMeshStandardMaterial && std.emissive.getHex() === 0) {
-          std.emissive.copy(std.color).multiplyScalar(std.color.r > std.color.g * 2 ? .72 : .22);
+          std.emissive.copy(std.color).multiplyScalar(std.color.r > std.color.g * 2 ? .38 : .18);
           std.emissiveIntensity = 1;
           std.metalness = Math.min(.48, std.metalness);
         }

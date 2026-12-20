@@ -36,7 +36,7 @@ import {
 import { VehicleLighting } from './three/VehicleLighting';
 import { applyChristmasSkyEnv, createWinterGround, shapeChristmasSky, updateWinterGround } from './three/winterSurfaces';
 import { DriveHud, type CameraMode, type VehicleKind } from './ui/DriveHud';
-import { FlightVisibility } from './three/flightVisibility';
+import { FlightVisibility, softenFlight } from './three/flightVisibility';
 import { FlightStars } from './ui/FlightStars';
 
 const root = document.querySelector<HTMLElement>('#app')!;
@@ -403,6 +403,16 @@ if (!stage) {
   shapeChristmasSky(sky.material);
   sky.mesh.renderOrder = -3;
 
+  // Mars is painted into the skydome. Give its visible disk depth after
+  // the ridges and before the satellites without drawing it a second time.
+  const marsDepth = new THREE.Mesh(
+    new THREE.CircleGeometry(1, 32),
+    new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true, depthWrite: true })
+  );
+  marsDepth.renderOrder = -0.5;
+  const diskNormal = new THREE.Vector3(0, 0, -1);
+  const marsDistance = 225;
+
   const snowfall = createBokehSnowField(340, { minX: -45, maxX: 45, minY: 1, maxY: 38, minZ: -55, maxZ: 55 });
   const horizon = createAlpineHorizon();
   scene.add(
@@ -410,6 +420,7 @@ if (!stage) {
     liveRelief,
     outerSkirt,
     sky.mesh,
+    marsDepth,
     horizon.group,
     map.group,
     fsdPath.mesh,
@@ -782,6 +793,7 @@ if (!stage) {
   const projection = new THREE.Vector3();
 
   const flightTemplate = createAccurateStarmanRoadster({ forSky: true });
+  softenFlight(flightTemplate);
   const flightBounds = new THREE.Box3().setFromObject(flightTemplate);
   const corners: THREE.Vector3[] = [];
   for (const x of [flightBounds.min.x, flightBounds.max.x]) {
@@ -1481,7 +1493,7 @@ if (!stage) {
       : 0;
     if (skyFraming > .001) {
       const pitch = Math.atan2(orbit.target.y - camera.position.y, Math.hypot(orbit.target.x - camera.position.x, orbit.target.z - camera.position.z));
-      camera.rotateX(THREE.MathUtils.clamp(.015 - pitch, 0, .22) * skyFraming);
+      camera.rotateX(THREE.MathUtils.clamp(.063 - pitch, 0, .27) * skyFraming);
     }
     if (alignWithHeading && cameraMode === 'chase') {
       cameraRoll = THREE.MathUtils.damp(
@@ -1529,6 +1541,14 @@ if (!stage) {
     sky.mesh.position.copy(camera.position);
     sky.material.uniforms.uTime.value = time;
     applyChristmasSkyEnv(sky.material, env, liveState, beat, flightFactor, lightShow);
+    const mars = sky.material.uniforms.uMarsDirection.value;
+    const visibility = sky.material.uniforms.uMarsVis.value;
+    marsDepth.visible = visibility > 0.02;
+    if (marsDepth.visible) {
+      marsDepth.position.copy(camera.position).addScaledVector(mars, marsDistance);
+      marsDepth.quaternion.setFromUnitVectors(diskNormal, mars);
+      marsDepth.scale.setScalar(marsDistance * 0.025 * THREE.MathUtils.smoothstep(visibility, 0.02, 0.7));
+    }
     if (sky.material.uniforms.uSuperAurora) {
       sky.material.uniforms.uSuperAurora.value = effectiveSuperAurora;
     }
@@ -1620,7 +1640,8 @@ if (!stage) {
           mountVehicleGlb('flying_roadster', glbSlot, {
             rotationY: Math.PI / 2,
             scale: 1.0,
-            onMounted: () => {
+            onMounted: (instance) => {
+              softenFlight(instance);
               created.glbReady = true;
               syncSkyFlightVisual(created);
             },

@@ -85,7 +85,7 @@ export class LiveSkyRig {
     wishBurstAge: number;
   }> = [];
 
-  constructor() {
+  constructor(private readonly meteorScale = 1) {
     // 1. Live Overhead Flight Patrol Slots (up to 3)
     const glowTex = getSoftGlowTexture();
     const starTex = getStarSpriteTexture();
@@ -575,7 +575,9 @@ export class LiveSkyRig {
             THREE.MathUtils.lerp(m.startY, m.endY, p),
             -136
           );
-          m.group.scale.y = m.endX > m.startX ? 1 : -1;
+          m.group.position.multiplyScalar(this.meteorScale);
+          m.group.scale.setScalar(this.meteorScale);
+          if (m.endX < m.startX) m.group.scale.y *= -1;
         }
       }
     }

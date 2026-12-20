@@ -33,6 +33,10 @@ import {
 import { mountVehicleGlb, preloadVehicleGlbs, readInitialGlbVehicles } from './vehicleGlbLibrary';
 import { moonDirection } from './winterSurfaces';
 
+// Scale positions and sizes together. At 258–276 m both effects pass
+// behind all aircraft (115–185 m) without shrinking their tap targets.
+const DISTANT_SKY_SCALE = 1.9;
+
 function loadCinemaSurface(): SkyCinemaSurface {
   try {
     const raw = localStorage.getItem('tesla-xmas-cinema-surface-v2');
@@ -418,7 +422,7 @@ export class DriveFestivities {
   readonly skyCinema = new SkyCinema();
   readonly gigaCinema = new GigaFacadeCinema();
 
-  private readonly sky = new LiveSkyRig();
+  private readonly sky = new LiveSkyRig(DISTANT_SKY_SCALE);
   private readonly events = new PixarElonRig();
   private readonly tunnel = new BoringTunnelRenderer();
   private readonly tunnelCanvas = document.createElement('canvas');
@@ -2609,6 +2613,7 @@ export class DriveFestivities {
       moonPos: this.starmanAnchor.copy(moonDirection).multiplyScalar(145).applyAxisAngle(this.vertical, this.eventHeading),
       starshipOrigin: this.starshipOrigin,
       starlinkZ: -145,
+      starlinkScale: DISTANT_SKY_SCALE,
       mappedSupercharger,
       showRoadVehicles: !!plow,
       cybertruckYaw: plow ? Math.PI - plow.heading + this.eventHeading : 0,

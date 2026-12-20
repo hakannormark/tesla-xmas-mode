@@ -1,5 +1,25 @@
 import * as T from 'three';
 
+// Only flight models use this light aerial haze. Keep the opaque depth
+// buffer intact so stars cannot shine through the paint.
+export function softenFlight(root: T.Object3D) {
+  root.traverse((node) => {
+    if (!(node instanceof T.Mesh)) return;
+    const materials = Array.isArray(node.material) ? node.material : [node.material];
+    for (const mat of materials) {
+      if (!(mat instanceof T.MeshStandardMaterial)) continue;
+      mat.fog = false;
+      mat.onBeforeCompile = shader => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+          float haze = .15 + .22 * smoothstep(105., 205., length(vViewPosition));
+          outgoingLight = mix(outgoingLight, vec3(.085, .155, .26), haze);
+          #include <opaque_fragment>
+        `);
+      };
+    }
+  });
+}
+
 // Lower the apparent altitude just enough to clear the HUD. Only adjust
 // world Y so that heading, compass bearing and ground track stay intact.
 export class FlightVisibility {

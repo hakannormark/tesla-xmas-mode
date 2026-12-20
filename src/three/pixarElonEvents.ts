@@ -17,6 +17,7 @@ export interface ElonAnchorConfig {
   starshipOrigin: THREE.Vector3;
   starshipScale?: number;
   starlinkZ?: number;
+  starlinkScale?: number;
   cybertruckYaw?: number;
   forwardStep?: number;
   getRoadCurveX?: (z: number) => number;
@@ -149,6 +150,9 @@ export class PixarElonRig {
     this.starlinkGroup.visible = type === 'starlink';
     if (this.starlinkGroup.visible) {
       this.starlinkGroup.position.set(-75 + p * 165, 38, anchors.starlinkZ ?? -118);
+      const scale = anchors.starlinkScale ?? 1;
+      this.starlinkGroup.position.multiplyScalar(scale);
+      this.starlinkGroup.scale.setScalar(scale);
       this.starlinkGroup.rotation.z = 0.08;
     }
 

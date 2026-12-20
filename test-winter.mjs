@@ -53,8 +53,14 @@ try {
   console.log(await p.innerText('[data-cinema-title]'));
   await p.click('[data-cinema-stop]');
   await p.waitForSelector('[data-cinema-bar]', { state: 'hidden' });
-  await p.getByText('Visa original', { exact: true }).click();
-  await p.getByText('Visa vinter', { exact: true }).waitFor();
+  if (await p.locator('.drawer-scroll [data-world-switch]').count()) {
+    await p.click('[data-drawer-toggle]');
+    await p.click('.drawer-scroll [data-world-switch=original]');
+    await p.locator('.drawer-scroll [data-world-switch=winter]').waitFor({ state: 'attached' });
+  } else {
+    await p.getByText('Visa original', { exact: true }).click();
+    await p.getByText('Visa vinter', { exact: true }).waitFor();
+  }
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

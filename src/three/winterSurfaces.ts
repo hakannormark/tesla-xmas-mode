@@ -417,7 +417,8 @@ export function shapeChristmasSky(material: THREE.ShaderMaterial): void {
         float aerial = .10 + .32*(1.-smoothstep(.02,.16,y));
         vec3 hills = mix(valley*vec3(.86,.89,.92),uHorizonColor,aerial*.62);
         hills *= mix(.59,1.,smoothstep(.0,.32,uDaylight));
-        float mask = (1.-.94*uSuperAurora*smoothstep(.04,.2,y)) * (1.-.55*uSkyFilm*smoothstep(.09,.19,y));
+        float cinemaSky = uSkyFilm*smoothstep(.20,.248,y);
+        float mask = (1.-.94*uSuperAurora*smoothstep(.04,.2,y)*(1.-uSkyFilm)) * (1.-.78*cinemaSky);
         // Soft amber haze low over the valley, below the cinema surface.
         float mist = 1.-smoothstep(.01,.135,abs(y-.042));
         hills = mix(hills,vec3(.49,.356,.29),mist*.22*(1.-uSkyFilm));

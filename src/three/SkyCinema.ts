@@ -24,6 +24,10 @@ export const SKY_CINEMA_SURFACES: ReadonlyArray<{
   { id: 'both', label: 'Båda', labelEn: 'Both', shortLabel: '✨ Båda', shortLabelEn: '✨ Both' },
 ];
 
+// Beyond the 655 m outer ridge, inside the 730 m skydome. Keep depth
+// fixed even while crossfading modes so the film never moves through terrain.
+const VAULT_RADIUS = 700;
+
 export interface SkyCinemaModeSpec {
   id: SkyCinemaMode;
   label: string;
@@ -32,7 +36,6 @@ export interface SkyCinemaModeSpec {
   shortLabelEn: string;
   description: string;
   descriptionEn: string;
-  radius: number;
   elevation: number;
   azimuth: number;
   roll: number;
@@ -58,8 +61,7 @@ export const SKY_CINEMA_MODES: readonly SkyCinemaModeSpec[] = [
     shortLabelEn: 'Sky Vault',
     description: 'Stor duk som fyller himlen ned bakom bergen, lätt vinklad',
     descriptionEn: 'Wide canvas spanning across the sky behind the mountains',
-    radius: 670,
-    elevation: 0.215,
+    elevation: 0.294,
     azimuth: 0.05,
     roll: -0.035,
     heightRad: 0.36,
@@ -82,8 +84,7 @@ export const SKY_CINEMA_MODES: readonly SkyCinemaModeSpec[] = [
     shortLabelEn: 'Aurora',
     description: 'Tydlig, stor norrskensbio rakt fram ned mot horisonten',
     descriptionEn: 'Vivid wide northern lights cinema straight ahead',
-    radius: 670,
-    elevation: 0.21,
+    elevation: 0.29,
     azimuth: 0.0,
     roll: 0.0,
     heightRad: 0.35,
@@ -106,8 +107,7 @@ export const SKY_CINEMA_MODES: readonly SkyCinemaModeSpec[] = [
     shortLabelEn: 'Angled',
     description: 'Stor duk åt sidan och snett krökt över himlavalvet',
     descriptionEn: 'Off-center curved projection angled across the sky',
-    radius: 670,
-    elevation: 0.22,
+    elevation: 0.295,
     azimuth: -0.14,
     roll: 0.095,
     heightRad: 0.345,
@@ -128,10 +128,9 @@ export const SKY_CINEMA_MODES: readonly SkyCinemaModeSpec[] = [
     labelEn: 'Classic Frame',
     shortLabel: 'Ram',
     shortLabelEn: 'Frame',
-    description: 'Närmare bioduk med tydlig norrskensram',
-    descriptionEn: 'Closer cinema frame with aurora border & caption',
-    radius: 155,
-    elevation: 0.21,
+    description: 'Himmelsprojektion med tydlig norrskensram',
+    descriptionEn: 'Sky projection with aurora border and caption',
+    elevation: 0.365,
     azimuth: 0.0,
     roll: 0.012,
     heightRad: 0.235,
@@ -183,6 +182,7 @@ const SKY_PATCH_VERT = /* glsl */ `
   uniform vec2 uAngularSize;
   uniform float uDomeWrap;
   varying vec2 vUv;
+  varying float vOpenSky;
 
   void main() {
     vUv = uv;
@@ -206,6 +206,10 @@ const SKY_PATCH_VERT = /* glsl */ `
     vec3 planePos = centerDir * uRadius + rightDir * (rotAng.x * uRadius) + upDir * (rotAng.y * uRadius);
 
     vec3 finalPos = mix(planePos, spherePos, uDomeWrap);
+    // The highest painted ridges in dal.webp reach a direction Y of .20.
+    // Fade above that band as well as respecting the actual terrain depth.
+    vec3 ray = (modelMatrix * vec4(finalPos, 1.0)).xyz - cameraPosition;
+    vOpenSky = smoothstep(.20, .248, normalize(ray).y);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(finalPos, 1.0);
   }
 `;
@@ -225,6 +229,7 @@ const SCREEN_FRAG = /* glsl */ `
   uniform float uMaxAlpha;
   uniform float uVibrance;
   varying vec2 vUv;
+  varying float vOpenSky;
 
   float hash21(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -304,6 +309,7 @@ const SCREEN_FRAG = /* glsl */ `
     float dayFade = mix(1.0, 0.78, uDaylight);
     float alpha = (innerMask * contentAlpha + rimBand * 0.65 + outerHalo * 0.26) * curtainWave * uReveal * dayFade;
     alpha = clamp(alpha, 0.0, 0.98);
+    alpha *= vOpenSky;
     if (alpha < 0.004) discard;
 
     gl_FragColor = vec4(screenCol, alpha);
@@ -317,6 +323,7 @@ const VEIL_FRAG = /* glsl */ `
   uniform float uThemeMode;
   uniform float uVeilOpacity;
   varying vec2 vUv;
+  varying float vOpenSky;
 
   void main() {
     vec2 p = vUv - 0.5;
@@ -338,6 +345,7 @@ const VEIL_FRAG = /* glsl */ `
 
     float nightVis = mix(1.0, 0.42, uDaylight);
     float alpha = radialX * vertical * curtains * shimmer * uVeilOpacity * uReveal * nightVis;
+    alpha *= vOpenSky;
     if (alpha < 0.003) discard;
 
     gl_FragColor = vec4(col * 1.12, alpha);
@@ -387,7 +395,6 @@ export class SkyCinema {
   private skyVisible = true;
 
   private mode: SkyCinemaMode = loadSavedMode();
-  private curRadius: number;
   private curElevation: number;
   private curAzimuth: number;
   private curRoll: number;
@@ -408,7 +415,6 @@ export class SkyCinema {
     this.group.visible = false;
 
     const initial = getModeSpec(this.mode);
-    this.curRadius = initial.radius;
     this.curElevation = initial.elevation;
     this.curAzimuth = initial.azimuth;
     this.curRoll = initial.roll;
@@ -454,7 +460,7 @@ export class SkyCinema {
         uReveal: { value: 0 },
         uDaylight: { value: 0 },
         uThemeMode: { value: 0 },
-        uRadius: { value: this.curRadius + 12 },
+        uRadius: { value: VAULT_RADIUS + 12 },
         uElevation: { value: this.curElevation - 0.025 },
         uAzimuth: { value: this.curAzimuth },
         uRoll: { value: this.curRoll * 0.7 },
@@ -483,7 +489,7 @@ export class SkyCinema {
         uDaylight: { value: 0 },
         uThemeMode: { value: 0 },
         uHasVideo: { value: 0 },
-        uRadius: { value: this.curRadius },
+        uRadius: { value: VAULT_RADIUS },
         uElevation: { value: this.curElevation },
         uAzimuth: { value: this.curAzimuth },
         uRoll: { value: this.curRoll },
@@ -523,24 +529,21 @@ export class SkyCinema {
       toneMapped: false,
     });
     this.captionMesh = new THREE.Mesh(new THREE.PlaneGeometry(48, 6.0), this.captionMat);
-    this.captionMesh.renderOrder = 3;
+    // Transparent ridges begin at -5. Draw the full projection first,
+    // with depth testing against opaque vehicles and buildings still enabled.
+    this.veilMesh.renderOrder = -8;
+    this.screenMesh.renderOrder = -7;
+    this.captionMesh.renderOrder = -6;
+    this.captionMesh.scale.setScalar(VAULT_RADIUS / 155);
     this.captionMesh.frustumCulled = false;
     this.captionMesh.visible = this.curCaptionOpacity > 0.02;
 
     this.group.add(this.veilMesh, this.screenMesh, this.captionMesh);
-    this.applyRenderOrder();
     i18n.onChange(() => {
       if (this.isActive() && this.currentClip) {
         this.drawCaption(this.currentClip, this.activeIndex, this.currentTotal);
       }
     });
-  }
-
-  private applyRenderOrder(): void {
-    const behindHorizon = this.curRadius > 380;
-    this.veilMesh.renderOrder = behindHorizon ? -6 : 1;
-    this.screenMesh.renderOrder = behindHorizon ? -5 : 2;
-    this.captionMesh.renderOrder = behindHorizon ? -4 : 3;
   }
 
   getMode(): SkyCinemaMode {
@@ -567,7 +570,6 @@ export class SkyCinema {
   }
 
   private snapToModeSpec(spec: SkyCinemaModeSpec): void {
-    this.curRadius = spec.radius;
     this.curElevation = spec.elevation;
     this.curAzimuth = spec.azimuth;
     this.curRoll = spec.roll;
@@ -586,7 +588,6 @@ export class SkyCinema {
 
   private dampModeParams(dt: number, spec: SkyCinemaModeSpec): void {
     const k = 4.2;
-    this.curRadius = THREE.MathUtils.damp(this.curRadius, spec.radius, k, dt);
     this.curElevation = THREE.MathUtils.damp(this.curElevation, spec.elevation, k, dt);
     this.curAzimuth = THREE.MathUtils.damp(this.curAzimuth, spec.azimuth, k, dt);
     this.curRoll = THREE.MathUtils.damp(this.curRoll, spec.roll, k, dt);
@@ -1133,7 +1134,6 @@ export class SkyCinema {
     } else {
       this.dampModeParams(dt, targetSpec);
     }
-    this.applyRenderOrder();
 
     // Center the sky-vault dome around the viewer so the projection truly sits on the celestial sphere
     this.group.position.copy(center);
@@ -1219,7 +1219,6 @@ export class SkyCinema {
     this.screenMat.uniforms.uDaylight.value = daylightFactor;
     this.screenMat.uniforms.uThemeMode.value = themeMode;
     this.screenMat.uniforms.uHasVideo.value = this.hasVideoFrame ? 1 : 0;
-    this.screenMat.uniforms.uRadius.value = this.curRadius;
     this.screenMat.uniforms.uElevation.value = this.curElevation + driftEl;
     this.screenMat.uniforms.uAzimuth.value = this.curAzimuth;
     this.screenMat.uniforms.uRoll.value = this.curRoll + driftRoll;
@@ -1236,7 +1235,6 @@ export class SkyCinema {
     this.veilMat.uniforms.uReveal.value = smoothReveal;
     this.veilMat.uniforms.uDaylight.value = daylightFactor;
     this.veilMat.uniforms.uThemeMode.value = themeMode;
-    this.veilMat.uniforms.uRadius.value = this.curRadius + 12.0;
     this.veilMat.uniforms.uElevation.value = this.curElevation - 0.025 + driftEl;
     this.veilMat.uniforms.uAzimuth.value = this.curAzimuth;
     this.veilMat.uniforms.uRoll.value = (this.curRoll + driftRoll) * 0.7;
@@ -1247,8 +1245,8 @@ export class SkyCinema {
     const showCap = this.curCaptionOpacity > 0.02;
     this.captionMesh.visible = showCap;
     if (showCap) {
-      const elCap = this.curElevation - this.curHeightRad * 0.58 + driftEl;
-      const rCap = this.curRadius - 1.0;
+      const elCap = Math.max(0.23, this.curElevation - this.curHeightRad * 0.58 + driftEl);
+      const rCap = VAULT_RADIUS - 1.0;
       const cosElCap = Math.cos(elCap);
       this.captionMesh.position.set(
         Math.sin(this.curAzimuth) * cosElCap * rCap,
