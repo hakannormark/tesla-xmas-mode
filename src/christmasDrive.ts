@@ -36,6 +36,7 @@ import {
 import { VehicleLighting } from './three/VehicleLighting';
 import { applyChristmasSkyEnv, createWinterGround, shapeChristmasSky, updateWinterGround } from './three/winterSurfaces';
 import { DriveHud, type CameraMode, type VehicleKind } from './ui/DriveHud';
+import { FlightVisibility } from './three/flightVisibility';
 import { FlightStars } from './ui/FlightStars';
 
 const root = document.querySelector<HTMLElement>('#app')!;
@@ -774,6 +775,7 @@ if (!stage) {
   }
 
   const flightStars = new FlightStars(hud.worldEl);
+  const flightVisibility = new FlightVisibility();
   const aircraftModels = new Map<string, THREE.Group>();
   const flightsRoot = new THREE.Group();
   scene.add(flightsRoot);
@@ -1654,6 +1656,8 @@ if (!stage) {
       });
     }
 
+    const frameFlights = alignWithHeading && cameraMode !== 'map' && skyFraming < .01;
+    if (frameFlights && activeFlights.length) flightVisibility.update(camera);
     const flightSubDt = Math.min(0.35, Math.max(0, time - lastFlightStateSec));
     for (let fIdx = 0; fIdx < activeFlights.length; fIdx++) {
       const flight = activeFlights[fIdx];
@@ -1702,6 +1706,7 @@ if (!stage) {
       model.rotation.y = Math.PI / 2 - headRad;
       model.rotation.x = Math.sin(time * 0.9 + fIdx) * 0.06;
       model.scale.setScalar(1.95 + radius / 90);
+      if (frameFlights) flightVisibility.place(model);
     }
 
     flightStars.update(activeFlights, frame, projectFlight);

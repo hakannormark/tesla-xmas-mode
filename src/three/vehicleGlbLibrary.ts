@@ -118,6 +118,47 @@ function winterFinish(mat: THREE.MeshStandardMaterial) {
   };
 }
 
+// Two crossed ribbons at each ion nozzle, in flying-roadster.glb coordinates.
+// All sky clones share the same eight triangles and material.
+function ionTrails(): THREE.Mesh {
+  const pos: number[] = [], uv: number[] = [], indices: number[] = [];
+  for (const x of [-1.16, 1.16]) {
+    for (const vertical of [false, true]) {
+      const i = pos.length / 3;
+      for (const t of [0, 1]) {
+        for (const side of [-1, 1]) {
+          const width = side * (.24 + t * .16);
+          pos.push(x + (vertical ? 0 : width), .36 + (vertical ? width : 0), -1.26 - t * 3.8);
+          uv.push(t, side);
+        }
+      }
+      indices.push(i, i+1, i+2, i+2, i+1, i+3);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(indices);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    vertexShader: `
+      varying vec2 trail;
+      void main(){
+        trail = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
+      }`,
+    fragmentShader: `
+      varying vec2 trail;
+      void main(){
+        float light = (1.-trail.x)*(1.-abs(trail.y));
+        gl_FragColor = vec4(mix(vec3(.13,.56,1.),vec3(.86,1.,1.),light*light),light*light);
+      }`,
+  });
+  mat.forceSinglePass = true;
+  return new THREE.Mesh(geo, mat);
+}
+
 function normalizeVehicleTemplate(raw: THREE.Group, id: VehicleGlbId): VehicleTemplate {
   raw.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(raw);
@@ -147,6 +188,17 @@ function normalizeVehicleTemplate(raw: THREE.Group, id: VehicleGlbId): VehicleTe
       }
       const std = mat as THREE.MeshStandardMaterial;
       if (id === 'semi_coca') winterFinish(std);
+      // The airborne Roadster is a sky marker. Street fog otherwise turns
+      // even its LEDs into a flat silhouette at 115–185 metres.
+      if (id === 'flying_roadster') {
+        std.fog = false;
+        if (std.isMeshStandardMaterial && std.emissive.getHex() === 0) {
+          std.emissive.copy(std.color).multiplyScalar(std.color.r > std.color.g * 2 ? .72 : .22);
+          std.emissiveIntensity = 1;
+          std.metalness = Math.min(.48, std.metalness);
+        }
+        continue;
+      }
       if (std.emissiveMap || std.map) {
         if (std.emissiveMap) {
           std.emissiveIntensity = Math.min(0.85, std.emissiveIntensity ?? 0.5);
@@ -155,10 +207,11 @@ function normalizeVehicleTemplate(raw: THREE.Group, id: VehicleGlbId): VehicleTe
         std.emissiveIntensity = Math.max(std.emissiveIntensity ?? 1, 2.4);
       }
     }
-    mesh.castShadow = !hasTransparentGlass;
+    mesh.castShadow = id !== 'flying_roadster' && !hasTransparentGlass;
     mesh.receiveShadow = true;
   });
 
+  if (id === 'flying_roadster') raw.add(ionTrails());
   return {
     scene: root,
     sizeX: Math.max(size.x, 0.5),

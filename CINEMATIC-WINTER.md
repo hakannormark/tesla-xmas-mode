@@ -93,6 +93,14 @@ När kartdata kommer visar Vinterstad nya hus med förenklade väggar, snötak o
 
 Mobilprofilens första Ludvikakarta har 52 detaljerade och 56 extra hus, med 740 trianglar för de extra husen. Husens identitet följer platsen i stället för avståndsordningen. Det kan ändra vilken fasad ett hus fick i äldre versioner. Upp till 180 extra hus hämtas ur redan mottagna data. Det lokala kartfönstret förnyas vid 88 meter från mitten mot tidigare 165. Livekartan begär nästa område efter 70 meter framåt förbi mitten mot tidigare 150, med minst sju sekunder mellan anrop. Det kan öka datatrafiken. Demorutter följer vägens kurvor vid val av nästa område. GPS använder färdriktningen. Träd, lyktor och övergångsställen nära kartans mitt prioriteras. Kartdata måste fortfarande nå webbläsaren innan första området kan visas.
 
+## Flygande Roadster
+
+På 8040991 laddades flying-roadster.glb men gatans dimma färgade hela bilen grå. På en stående mobil hamnade den dessutom bakom gatuskylten som fångade tryck. Flygmodellen använder nu dimfri lack och två blå motorstråk i ett gemensamt nät med åtta trianglar per synlig bil. Vägfordonen behåller sin ljussättning.
+
+I följeläget anpassas bilens visade höjd till gatuskylt och reglage. Flygets kompassriktning och rapporterade höjd i detaljkortet är oförändrade. Fri kamerarotation, kartvy och filmvisning använder ordinarie projektion. Flyg utanför synfältet flyttas inte till mitten. Befintliga regionala reservflyg används när närliggande liverapporter saknas.
+
+Testet test-flying-roadster.mjs ersätter flygsvaret med en kontrollerad position längs Spelmansvägen. Det kontrollerar att GLB-filen laddas, att röda pixlar finns över etiketten och att tryck på bilen öppnar rätt flygkort i mobil- och Tesla-profil i Chrome. Ange en publik /dev/-adress som argument för att testa ett publicerat bygge.
+
 ## Bygg och jämför
 
 Kör från projektroten med bascommitten tillgänglig lokalt.
@@ -110,6 +118,7 @@ npm install --no-save --package-lock=false playwright-core@1.66.1
 node test-snowbanks.mjs
 node test-snow-light.mjs
 node test-skyline.mjs
+node test-flying-roadster.mjs
 node test-winter-team.mjs
 node test-road-lanterns.mjs
 node test-street-details.mjs
@@ -122,12 +131,12 @@ Mätningen använder headless Chrome på Mac med Tesla-identifikation, 1152 × 6
 
 | Mätvärde | Original | Filmisk vinter |
 | --- | ---: | ---: |
-| Bilder/s | 60,0 | 60,0 |
-| Bildtid median / p95 i ms | 16,7 / 16,7 | 16,7 / 16,8 |
+| Bilder/s, två körningar | 60,0 / 60,0 | 57,6 / 60,0 |
+| Bildtid median / p95 i ms | 16,7 / 16,7 | 16,7 / 16,7 |
 | Ritanrop median / p95 | 1 238 / 1 281 | 699 / 733 |
-| Trianglar median / p95 | 2 062 332 / 2 077 208 | 788 611 / 917 654 |
+| Trianglar median / p95 | 2 066 074 / 2 091 336 | 788 611 / 917 654 |
 
-Medianen sjönk 44 % för ritanrop och 62 % för trianglar jämfört med originalet. Skärmens uppdateringsfrekvens begränsar jämförelsen av bildhastighet.
+Övriga tabellvärden gäller den andra körningen. Medianen sjönk 44 % för ritanrop och 62 % för trianglar jämfört med originalet. Skärmens uppdateringsfrekvens begränsar jämförelsen av bildhastighet.
 
 Funktionstestet kör Ludvikademon i 15 km/h med svensk språkinställning. Det trycker två gånger på satellittåget, kontrollerar poäng, videons bildbredd och förflutna speltid, stänger filmen och öppnar originalet. Klickpositionen förutsätter standardkameran och den aktuella demorutten. En separat GPS-kontroll fick HTTP 200 från OpenStreetMap och visade Spelmansvägen följt av Nissbovägen.
 
