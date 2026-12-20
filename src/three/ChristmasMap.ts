@@ -1468,6 +1468,7 @@ export class ChristmasMap {
   private celebrationNodes: Array<{ star: THREE.Mesh; halo: THREE.Sprite; baseY: number; phase: number }> = [];
   private celebrated = new Set<string>();
   private buildingTargets: ChristmasBuildingTarget[] = [];
+  private readonly roofHeights = new Map<string, number>();
   private buildKey?: string;
   private buildHouseMode?: HouseModelMode;
   private crossings = new Map<OsmRoadRibbon, CrossingEntry[]>();
@@ -1640,6 +1641,35 @@ export class ChristmasMap {
     this.celebrationGroup.add(star, halo);
     this.activeResources.dynamicAssets.push({ material: haloMat });
     this.celebrationNodes.push({ star, halo, baseY: roofY + 0.9, phase: x * 0.37 + z * 0.21 });
+  }
+
+  // DOM labels have no depth buffer. Test the sightline against the active
+  // OSM footprints, accounting for the previous tile during a GPS rebase.
+  blocksFlight(eye: THREE.Vector3, plane: THREE.Vector3, centerHeight: number): boolean {
+    const buildings = this.mapData.snapshot?.buildings;
+    if (!buildings) return false;
+    const x = eye.x - this.activeContent.position.x, z = eye.z - this.activeContent.position.z;
+    const dx = plane.x - eye.x, dz = plane.z - eye.z;
+    const dy = plane.y + centerHeight - eye.y;
+    for (const b of buildings) {
+      const roof = this.roofHeights.get(b.id);
+      if (roof === undefined || roof <= eye.y) continue;
+      const end = Math.min(1, (roof - eye.y) / dy);
+      const reach = Math.abs(dx * end) + b.widthM;
+      if (Math.abs(b.centerX - x) > reach || Math.abs(b.centerZ - z) > Math.abs(dz * end) + b.depthM) continue;
+      const ring = b.footprint;
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i], c = ring[(i + 1) % ring.length];
+        const ex = c.x - a.x, ez = c.z - a.z;
+        const det = dx * ez - dz * ex;
+        if (Math.abs(det) < 1e-6) continue;
+        const t = ((a.x - x) * ez - (a.z - z) * ex) / det;
+        if (t <= 0 || t >= end) continue;
+        const u = ((a.x - x) * dz - (a.z - z) * dx) / det;
+        if (u >= 0 && u <= 1) return true;
+      }
+    }
+    return false;
   }
 
   getGiftTargets(center: OsmPoint2D, heading: number, preferSide?: -1 | 1): ChristmasBuildingTarget[] {
@@ -4219,6 +4249,8 @@ export class ChristmasMap {
     activeSuperchargerMaps.set(this, job.superchargers);
     this.crossings = job.crossings;
     this.buildingTargets = job.buildingTargets;
+    this.roofHeights.clear();
+    for (const target of this.buildingTargets) this.roofHeights.set(target.id, target.roofY);
     this.signalLenses = job.signalLenses;
     this.signalLensMeta = job.signalLensEntries.map(({ role, phase }) => ({ role, phase }));
     this.signalLensStates = new Int8Array(this.signalLensMeta.length);

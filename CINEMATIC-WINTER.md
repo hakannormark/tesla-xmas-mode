@@ -97,9 +97,17 @@ Mobilprofilens första Ludvikakarta har 52 detaljerade och 56 extra hus, med 740
 
 På 8040991 laddades flying-roadster.glb men gatans dimma färgade hela bilen grå. På en stående mobil hamnade den dessutom bakom gatuskylten som fångade tryck. Flygmodellen använder nu ett eget avståndsberoende blådis och två blå motorstråk i ett gemensamt nät med åtta trianglar per synlig bil. Vägfordonen behåller sin ljussättning.
 
-I följeläget anpassas bilens visade höjd till gatuskylt och reglage. Flygets kompassriktning och rapporterade höjd i detaljkortet är oförändrade. Fri kamerarotation, kartvy och filmvisning använder ordinarie projektion. Flyg utanför synfältet flyttas inte till mitten. Befintliga regionala reservflyg används när närliggande liverapporter saknas.
+I följeläget anpassas bilens visade höjd till gatuskylt och reglage. Flygets kompassriktning och rapporterade höjd i detaljkortet är oförändrade. Fri kamerarotation, kartvy och filmvisning använder ordinarie projektion. Flyg utanför synfältet flyttas inte till mitten. Vid avbrott i flygdatatjänsten märks regionala reservflyg med Demo. Ett giltigt tomt svar ger en tom himmel för flygtrafiken.
 
 Testet test-flying-roadster.mjs ersätter flygsvaret med en kontrollerad position längs Spelmansvägen. Det kontrollerar att GLB-filen laddas, att röda pixlar finns över etiketten och att tryck på bilen öppnar rätt flygkort i mobil- och Tesla-profil i Chrome. Ange en publik /dev/-adress som argument för att testa ett publicerat bygge.
+
+## Flyg när kameran panorerar
+
+Flying Roadster följer rapportens bäring från GPS-positionen. Höjden i bilden är stiliserad. Modellen placeras relativt kameran så att en utzoomning inte drar ned den mot marken. Höjdjusteringen för reglagen tonas ut under övergången till panorering. Skylten följer karossens mitt och döljs när den punkten lämnar bilden eller skyms av en byggnad. Siktkontrollen använder OSM-konturer och uppskattade takhöjder, så den kan avvika vid sluttande tak.
+
+Högst tio plan visas samtidigt. Plan i kamerans horisontella synfält prioriteras. Dubbletter och positionsrapporter äldre än 60 sekunder filtreras bort.
+
+Kör `node test-flight-data.mjs` för urval och datakvalitet. Med Vite på port 5183, Chrome och playwright-core tillgängliga testar `node test-flight-orbit.mjs` tio simulerade flyg runt Spelmansvägen. Vid kontrollen över 891 bildrutor registrerades inga frikopplade skyltar eller plan under kamerans höjd.
 
 ## Djup i himlen
 

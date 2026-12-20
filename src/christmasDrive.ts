@@ -813,7 +813,9 @@ if (!stage) {
   const flightProjOut = { x: 0, y: 0, width: 0, height: 0, visible: false };
   function projectFlight(flight: LiveFlight) {
     const model = aircraftModels.get(flight.hex || flight.callsign)!;
-    projection.copy(model.position).project(camera);
+    projection.copy(model.position);
+    projection.y += .72 * model.scale.y;
+    projection.project(camera);
     if (!(projection.z > -1 && projection.z < 1) || Math.abs(projection.x) > 1.4 || Math.abs(projection.y) > 1.4) {
       model.visible = false;
       flightProjOut.x = 0;
@@ -823,6 +825,7 @@ if (!stage) {
       flightProjOut.visible = false;
       return flightProjOut;
     }
+    const centerX = (1 + projection.x) * 50, centerY = (1 - projection.y) * 50;
     model.updateMatrix();
     let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
     for (let i = 0; i < corners.length; i++) {
@@ -832,11 +835,16 @@ if (!stage) {
       top = Math.min(top, y); bottom = Math.max(bottom, y);
     }
     model.visible = right > 0 && left < 100 && bottom > 0 && top < 100;
-    flightProjOut.x = (left + right) / 2;
-    flightProjOut.y = (top + bottom) / 2;
+    // Anchor the button to the body, not the asymmetric exhaust trails.
+    flightProjOut.x = centerX;
+    flightProjOut.y = centerY;
     flightProjOut.width = Math.min(35, Math.max(7.5, right - left + 2.2));
     flightProjOut.height = Math.min(40, Math.max(6.2, bottom - top + 2.6));
-    flightProjOut.visible = model.visible;
+    // Do not pin a clipped aircraft to the screen edge or leave a HUD
+    // target over a nearer building. WebGL handles partial model occlusion.
+    flightProjOut.visible = model.visible && centerX > 0 && centerX < 100 &&
+      centerY > 0 && centerY < 100 && !map.blocksFlight(camera.position, model.position, .72 * model.scale.y);
+    model.userData.flightTarget = flightProjOut.visible;
     return flightProjOut;
   }
 
@@ -888,15 +896,21 @@ if (!stage) {
     const elapsed = e.timeStamp - tapDown.time;
     tapDown = undefined;
     if (dist < 10 && elapsed < 360) {
+      let closestFlight = '', closestDistance = 54;
       for (const f of activeFlights) {
         const id = f.hex || f.callsign;
         const model = aircraftModels.get(id);
-        if (!model || !model.visible) continue;
-        const p = projectToPx(model.position.x, model.position.y, model.position.z);
-        if (p.visible && Math.hypot(p.sx - e.clientX, p.sy - e.clientY) < 54) {
-          flightStars.openFlight(id);
-          return;
+        if (!model?.visible || !model.userData.flightTarget) continue;
+        const p = projectToPx(model.position.x, model.position.y + .72 * model.scale.y, model.position.z);
+        const distance = Math.hypot(p.sx - e.clientX, p.sy - e.clientY);
+        if (p.visible && distance < closestDistance) {
+          closestFlight = id;
+          closestDistance = distance;
         }
+      }
+      if (closestFlight) {
+        flightStars.openFlight(closestFlight);
+        return;
       }
       for (const star of festivities.getTappableWishStars()) {
         const p = projectToPx(star.x, star.y, star.z);
@@ -1594,9 +1608,11 @@ if (!stage) {
     if (now - lastUi >= 200) {
       lastUi = now;
       live.update(frame.latitude, frame.longitude, !trial, fix);
-      liveState = live.getState();
+      const viewYaw = Math.atan2(-camera.matrixWorld.elements[8], camera.matrixWorld.elements[10]);
+      const halfFov = Math.atan(camera.aspect * Math.tan(camera.fov * Math.PI / 360));
+      liveState = live.getState(viewYaw * 180 / Math.PI, halfFov * 180 / Math.PI);
       lastFlightStateSec = time;
-      activeFlights = trial ? [] : liveState.flights;
+      activeFlights = trial || !hasActiveWorld ? [] : liveState.flights;
       if (trial) {
         const d = i18n.t().drive;
         const inclination = Math.round(100 * Math.tan(avatar.rotation.x));
@@ -1677,7 +1693,7 @@ if (!stage) {
       });
     }
 
-    const frameFlights = alignWithHeading && cameraMode !== 'map' && skyFraming < .01;
+    const frameFlights = alignWithHeading && cameraMode === 'chase' && idleOrbitBlend < 1 && skyFraming < .01;
     if (frameFlights && activeFlights.length) flightVisibility.update(camera);
     const flightSubDt = Math.min(0.35, Math.max(0, time - lastFlightStateSec));
     for (let fIdx = 0; fIdx < activeFlights.length; fIdx++) {
@@ -1715,19 +1731,17 @@ if (!stage) {
         }
         relPos.copy(flightTargetPos);
       } else {
-        // Smoothly damp any 15s ADS-B poll track/wind correction in avatar-relative sky space
+        // Smoothly damp any 20s ADS-B corrections in camera-relative sky space
         relPos.lerp(flightTargetPos, 1 - Math.exp(-dt * 4.5));
       }
-      model.position.set(
-        avatar.position.x + relPos.x,
-        avatar.position.y + relPos.y,
-        avatar.position.z + relPos.z
-      );
+      // Like the sky dome, distant traffic must not acquire street-scale
+      // parallax as the camera rises and orbits the stopped sleigh.
+      model.position.copy(camera.position).add(relPos);
       model.rotation.order = 'YXZ';
       model.rotation.y = Math.PI / 2 - headRad;
       model.rotation.x = Math.sin(time * 0.9 + fIdx) * 0.06;
       model.scale.setScalar(1.95 + radius / 90);
-      if (frameFlights) flightVisibility.place(model);
+      if (frameFlights) flightVisibility.place(model, radius, 1 - idleOrbitBlend);
     }
 
     flightStars.update(activeFlights, frame, projectFlight);

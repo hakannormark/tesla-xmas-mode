@@ -28,6 +28,7 @@ export class FlightVisibility {
   private readonly panels = document.querySelectorAll('.street-board, .drive-actions, .demo-pill');
   private bounds: DOMRect[] = [];
   private refresh = true;
+  private eyeY = 0;
 
   constructor() {
     const observer = new ResizeObserver(() => {
@@ -40,6 +41,7 @@ export class FlightVisibility {
   }
 
   update(camera: T.Camera) {
+    this.eyeY = camera.position.y;
     this.clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     if (this.refresh) {
       this.bounds = Array.from(this.panels, (panel) => panel.getBoundingClientRect()).filter(
@@ -49,7 +51,7 @@ export class FlightVisibility {
     }
   }
 
-  place(model: T.Group) {
+  place(model: T.Group, radius: number, strength: number) {
     const { x, y, z } = model.position;
     const p = this.point.set(x, y + 0.65 * model.scale.y, z, 1).applyMatrix4(this.clip);
     if (p.w <= 0 || Math.abs(p.x) > p.w * 1.25 || p.y < 0 || p.y > p.w * 1.5) return;
@@ -64,6 +66,12 @@ export class FlightVisibility {
     }
     const limit = 1 - 2 * Math.min(top / innerHeight, 0.34);
     const slope = this.clip.elements[5] - limit * this.clip.elements[7];
-    if (p.y > limit * p.w && slope > 0.1) model.position.y += (limit * p.w - p.y) / slope;
+    if (p.y > limit * p.w && slope > 0.1) {
+      // A downward-facing camera can have no sky in frame. Never drag
+      // aircraft below the skyline to satisfy a screen-space HUD margin.
+      const shift = (limit * p.w - p.y) / slope;
+      const lowest = this.eyeY + radius * (innerWidth < innerHeight ? .105 : .15);
+      model.position.y += Math.min(0, Math.max(lowest - y, shift)) * strength;
+    }
   }
 }

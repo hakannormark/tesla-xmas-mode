@@ -57,11 +57,6 @@ export class FlightStars {
       button.type = 'button';
       button.className = id === 'pole' ? 'flight-star pole-star' : 'flight-star';
       button.textContent = id === 'pole' ? '✧ N' : `✈ ${badgeLabel ?? label}`;
-      button.addEventListener('pointerdown', e => {
-        e.stopPropagation();
-        e.preventDefault();
-        void this.show(id);
-      });
       button.onclick = e => {
         e.stopPropagation();
         void this.show(id);
@@ -90,7 +85,10 @@ export class FlightStars {
   }
 
   private async show(id: string): Promise<void> {
-    const flight = this.flights.get(id);
+    // Reports are pooled and reassigned as the visible list changes. Keep
+    // this selection stable while the asynchronous route lookup is pending.
+    const report = this.flights.get(id);
+    const flight = report && { ...report };
     if (!flight && id !== 'pole') return;
     this.selected = id;
     this.panel.hidden = false;
@@ -116,7 +114,9 @@ export class FlightStars {
 
     const cachedRoute = this.routes.get(flight.callsign);
     const airlineName = flight.airline || cachedRoute?.airline;
-    title.textContent = `✈ ${airlineName || flight.callsign}`;
+    const flightTitle = (name?: string) =>
+      `✈ ${name ? name + ' · ' : ''}${flight.callsign}${flight.isLive ? '' : ' · Demo'}`;
+    title.textContent = flightTitle(airlineName);
 
     const route = document.createElement('div');
     const trees = Math.max(50, Math.round(flight.altitudeM / 15));
@@ -154,12 +154,12 @@ export class FlightStars {
       const resolvedAirline = data.airline?.name as string | undefined;
       this.routes.set(flight.callsign, { routeText: text, airline: resolvedAirline });
       if (this.selected === id) {
-        if (resolvedAirline) title.textContent = `✈ ${resolvedAirline}`;
+        if (resolvedAirline) title.textContent = flightTitle(resolvedAirline);
         route.textContent = text;
       }
     } catch {
       if (this.selected === id && !seededRoute) {
-        route.textContent = isEn ? '🛫 Arctic Circle · Holiday Route' : '🛫 Polcirkeln · Julrutt';
+        route.textContent = isEn ? 'Route unavailable' : 'Rutt saknas';
       }
     }
   }
@@ -182,7 +182,8 @@ export class FlightStars {
       const f = flights[i];
       const id = f.hex || f.callsign;
       this.flights.set(id, f);
-      const entry = this.button(id, isEn ? `Show flight ${f.callsign}` : `Visa flyg ${f.callsign}`, f.callsign);
+      const name = f.isLive ? f.callsign : f.callsign + ' · Demo';
+      const entry = this.button(id, isEn ? `Show flight ${name}` : `Visa flyg ${name}`, name);
       const btn = entry.button;
       if (project) {
         if (!entry.isStarman) {
@@ -193,7 +194,7 @@ export class FlightStars {
           entry.span = document.createElement('span');
           btn.replaceChildren(entry.span);
         }
-        const badgeText = `🚀 ${f.callsign}`;
+        const badgeText = `🚀 ${name}`;
         if (entry.badgeText !== badgeText) {
           entry.badgeText = badgeText;
           entry.span.textContent = badgeText;
@@ -205,8 +206,8 @@ export class FlightStars {
           btn.hidden = hidden;
         }
         if (!hidden) {
-          const left = Math.max(8, Math.min(92, p.x));
-          const top = Math.max(11, Math.min(72, p.y));
+          const left = p.x;
+          const top = p.y;
           if (!(Math.abs(left - entry.left) < 0.05)) {
             entry.left = left;
             btn.style.left = left + '%';

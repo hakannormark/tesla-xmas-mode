@@ -253,6 +253,7 @@ export class LiveWorldDataManager {
   private readonly inFlightRoutes = new Set<string>();
   private readonly drPosOut = { lat: 0, lon: 0 };
   private readonly countdownOut = { label: 'T-12h 40m', isToday: false };
+  private readonly seenAircraft = new Set<string>();
   private readonly nearbyScratch: LiveFlight[] = [];
   private readonly nearbyPool: LiveFlight[] = [];
   private readonly regionalOut: LiveFlight[] = [];
@@ -432,11 +433,13 @@ export class LiveWorldDataManager {
     const request = ++this.flightRequest;
     const path = `api/flights?lat=${this.lastLat.toFixed(2)}&lon=${this.lastLon.toFixed(2)}&dist=60`;
     const url = typeof document !== 'undefined' ? new URL(path, document.baseURI).href : `/${path}`;
-    void this.fetchJson<{ ac?: AircraftReport[] }>(url, 7000).then(data => {
+    void this.fetchJson<{ ac?: AircraftReport[]; now?: number }>(url, 7000).then(data => {
       if (request !== this.flightRequest) return;
       this.flightsLive = Array.isArray(data?.ac);
       this.aircraft = data?.ac ?? [];
-      this.flightsFetchedAtMs = Date.now();
+      const received = Date.now();
+      // The edge can return a cached snapshot. Its timestamp is in seconds.
+      this.flightsFetchedAtMs = data?.now ? Math.min(received, data.now * 1000) : received;
     });
   }
 
@@ -458,7 +461,7 @@ export class LiveWorldDataManager {
     if (fetchLiveFlights && hasFix) this.refreshFlights(now);
   }
 
-  getState(): LiveWorldState {
+  getState(viewDeg = 0, halfFovDeg = 180): LiveWorldState {
     const lat = this.lastLat;
     const lon = this.lastLon;
 
@@ -472,17 +475,22 @@ export class LiveWorldDataManager {
     const pollAgeSec = this.flightsFetchedAtMs > 0 ? Math.max(0, (nowMs - this.flightsFetchedAtMs) / 1000) : 0;
     const nearby = this.nearbyScratch;
     nearby.length = 0;
+    this.seenAircraft.clear();
     let poolIdx = 0;
     for (let i = 0; i < this.aircraft.length; i++) {
       const p = this.aircraft[i];
       if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon) || typeof p.alt_baro !== 'number' ||
-          p.alt_baro < 300 || !p.hex || (p.seen_pos ?? 0) > 60) continue;
+          !Number.isFinite(p.alt_baro) || p.alt_baro < 300 || !p.hex ||
+          pollAgeSec + (p.seen_pos ?? 0) > 60) continue;
+      const hex = p.hex.trim().toLowerCase();
+      if (!hex || this.seenAircraft.has(hex)) continue;
       const gsKts = p.gs ?? 0;
       const trackDeg = p.track ?? 0;
       const elapsedSec = pollAgeSec + Math.min(20, Math.max(0, p.seen_pos ?? 0));
       const pos = deadReckonLatLon(p.lat!, p.lon!, trackDeg, gsKts, elapsedSec, this.drPosOut);
       const distanceKm = haversineKm(lat, lon, pos.lat, pos.lon);
       if (distanceKm > 111.2) continue;
+      this.seenAircraft.add(hex);
       const cleanFlight = p.flight?.trim();
       const hasSeededRoute = Boolean(p.origin?.trim() && p.destination?.trim());
       let item = this.nearbyPool[poolIdx];
@@ -500,7 +508,7 @@ export class LiveWorldDataManager {
       }
       poolIdx++;
       item.callsign = cleanFlight || p.r || p.hex;
-      item.hex = p.hex;
+      item.hex = hex;
       item.aircraft = p.t;
       item.registration = p.r;
       item.airline = undefined;
@@ -518,6 +526,10 @@ export class LiveWorldDataManager {
 
     if (nearby.length > 1) {
       nearby.sort((a, b) => {
+        // Avoid spending every model slot on flights behind the camera.
+        const aVisible = Math.abs(((a.bearingDeg - viewDeg + 540) % 360) - 180) <= halfFovDeg;
+        const bVisible = Math.abs(((b.bearingDeg - viewDeg + 540) % 360) - 180) <= halfFovDeg;
+        if (aVisible !== bVisible) return aVisible ? -1 : 1;
         const aNamed = a.callsign !== (a.registration || a.hex);
         const bNamed = b.callsign !== (b.registration || b.hex);
         if (aNamed !== bNamed) return aNamed ? -1 : 1;
@@ -528,7 +540,8 @@ export class LiveWorldDataManager {
       nearby.length = MAX_LIVE_FLIGHTS;
     }
 
-    const useLiveNearby = this.gpsFlights && nearby.length > 0;
+    // A successful empty report is different from an unavailable feed.
+    const useLiveNearby = this.gpsFlights && this.flightsLive;
     const hasLiveNearby = this.flightsLive && nearby.length > 0;
 
     if (!useLiveNearby) {
