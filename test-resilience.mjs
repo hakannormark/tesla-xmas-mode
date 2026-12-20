@@ -13,7 +13,10 @@ try {
   const page = await browser.newPage({
     viewport: { width: 1152, height: 648 }, userAgent: 'Mozilla/5.0 Tesla Chrome/131.0',
     locale: 'sv-SE',
+    // Software rasterization on hosted runners. Keep the CSS viewport intact.
+    deviceScaleFactor: process.env.CI ? 0.35 : 1,
   });
+  page.setDefaultTimeout(90000);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => {
@@ -59,9 +62,16 @@ try {
   await page.locator('.street-board').filter({ hasText: /Spelmansvägen/i }).waitFor();
   await click('[data-demo-exit]');
   const speed = value => page.waitForFunction(v => document.querySelector('[data-speed]').textContent === v, value);
-  await page.evaluate(() => watches[0].fix(20));
+  // A single fix may expire before the display converges at low frame rates.
+  await page.evaluate(() => {
+    watches[0].fix(20);
+    window.feed = setInterval(() => watches[0].fix(20), 500);
+  });
   await speed('72');
-  await page.evaluate(() => watches[0].fail(2));
+  await page.evaluate(() => {
+    clearInterval(window.feed);
+    watches[0].fail(2);
+  });
   await speed('–');
   await page.evaluate(() => watches[0].fail(1));
   await click('[data-gps]');
