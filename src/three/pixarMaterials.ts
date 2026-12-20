@@ -1242,7 +1242,7 @@ const PIXAR_SKY_FRAG = `
     if (rnd <= threshold) return vec3(0.0);
     vec3 jitter = (hash33(cell) - 0.5) * 0.52;
     float d = length(f - jitter);
-    float star = smoothstep(size, 0.0, d);
+    float star = 1.0 - smoothstep(0.0, size, d);
     float tw = 0.58 + 0.42 * sin(time * (1.6 + rnd * 4.2) + rnd * 62.83);
     vec3 sCol = rnd > threshold + (1.0 - threshold) * 0.65
       ? vec3(1.24, 1.08, 0.84)
@@ -1333,12 +1333,14 @@ const PIXAR_SKY_FRAG = `
       col += compressedAurora * sVis;
     }
 
+    vec3 skyStars = vec3(0.0);
     // Seam-free 3D unit-direction starfield (zero zenith pinching or +-PI seam)
     if (y > 0.03 && nightVis > 0.06) {
       float starFade = smoothstep(0.03, 0.20, y) * nightVis;
       vec3 stars = sampleStarOctave(dir, 72.0, 0.945, 0.21, uTime) * 1.18
                  + sampleStarOctave(dir, 148.0, 0.962, 0.23, uTime * 0.75 + 2.1) * 0.55;
-      col += stars * starFade;
+      skyStars = stars * starFade;
+      col += skyStars;
     }
 
     // Soft atmospheric horizon mist & lunar Mie scatter for seamless mountain/sky blend

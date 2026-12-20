@@ -101,6 +101,12 @@ I följeläget anpassas bilens visade höjd till gatuskylt och reglage. Flygets 
 
 Testet test-flying-roadster.mjs ersätter flygsvaret med en kontrollerad position längs Spelmansvägen. Det kontrollerar att GLB-filen laddas, att röda pixlar finns över etiketten och att tryck på bilen öppnar rätt flygkort i mobil- och Tesla-profil i Chrome. Ange en publik /dev/-adress som argument för att testa ett publicerat bygge.
 
+## Norrsken och stjärnhimmel
+
+I skymning och vid midnatt syns stjärnorna och två långsamt rörliga ljusgardiner ovanför dalen. Den lägre har en smaragdgrön kant och den övre skiftar mellan blått och violett. Färgerna anpassas till temat. Ljuset dämpas nära bergskammen och under Rymdbio. Dagsljus släcker de nya ljusgardinerna. Supernorrskenets befintliga effekt får företräde vid aktivering.
+
+Himlens shader använder stjärnorna som redan beräknats och samma periodiska textur som snön. Inga nya bildfiler eller renderingspass behövs. test-aurora.mjs kontrollerar färger ovanför dalen i tre ljuslägen. Föregående version 7709b66 gav 57,6 respektive 60,0 bilder/s i två körningar med samma antal ritanrop i median.
+
 ## Bygg och jämför
 
 Kör från projektroten med bascommitten tillgänglig lokalt.
@@ -119,6 +125,7 @@ node test-snowbanks.mjs
 node test-snow-light.mjs
 node test-skyline.mjs
 node test-flying-roadster.mjs
+node test-aurora.mjs
 node test-winter-team.mjs
 node test-road-lanterns.mjs
 node test-street-details.mjs
@@ -131,12 +138,12 @@ Mätningen använder headless Chrome på Mac med Tesla-identifikation, 1152 × 6
 
 | Mätvärde | Original | Filmisk vinter |
 | --- | ---: | ---: |
-| Bilder/s, två körningar | 60,0 / 60,0 | 57,6 / 60,0 |
-| Bildtid median / p95 i ms | 16,7 / 16,7 | 16,7 / 16,7 |
+| Bilder/s | 60,0 | 60,0 |
+| Bildtid median / p95 i ms | 16,7 / 16,8 | 16,7 / 16,8 |
 | Ritanrop median / p95 | 1 238 / 1 281 | 699 / 733 |
 | Trianglar median / p95 | 2 066 074 / 2 091 336 | 788 611 / 917 654 |
 
-Övriga tabellvärden gäller den andra körningen. Medianen sjönk 44 % för ritanrop och 62 % för trianglar jämfört med originalet. Skärmens uppdateringsfrekvens begränsar jämförelsen av bildhastighet.
+Medianen sjönk 44 % för ritanrop och 62 % för trianglar jämfört med originalet. Skärmens uppdateringsfrekvens begränsar jämförelsen av bildhastighet.
 
 Funktionstestet kör Ludvikademon i 15 km/h med svensk språkinställning. Det trycker två gånger på satellittåget, kontrollerar poäng, videons bildbredd och förflutna speltid, stänger filmen och öppnar originalet. Klickpositionen förutsätter standardkameran och den aktuella demorutten. En separat GPS-kontroll fick HTTP 200 från OpenStreetMap och visade Spelmansvägen följt av Nissbovägen.
 

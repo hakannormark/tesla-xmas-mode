@@ -380,6 +380,7 @@ export function shapeChristmasSky(material: THREE.ShaderMaterial): void {
   valley.colorSpace = THREE.NoColorSpace;
   material.uniforms.uValleyReady = { value: 0 };
   material.uniforms.uValley = { value: valley };
+  material.uniforms.uSkyGrain = { value: powderMap };
   material.uniforms.uSkyFilm = { value: 0 };
   material.uniforms.uMoonDirection = { value: moonDirection };
   material.uniforms.uMoonMap = { value: createMoonSurfaceTexture() };
@@ -422,25 +423,38 @@ export function shapeChristmasSky(material: THREE.ShaderMaterial): void {
         hills = mix(hills,vec3(.49,.356,.29),mist*.22*(1.-uSkyFilm));
         col = mix(col,hills,veil*mask*uValleyReady);
       }
-      float curtainBase = 0.15+0.06*sin(az*5.0-uTime*0.07)+0.035*sin(az*9.0+0.4);
-      float fromRim = y-curtainBase;
-      float curtain = smoothstep(-0.033,0.018,fromRim)*exp(-max(0.0,fromRim)*7.0);
-      float folds = winterNoise(vec2(az*42.0+y*4.5+uTime*0.09,y*3.0));
-      float threads = 0.55+0.45*sin(az*88.0+sin(y*11.0)*0.6+uTime*0.22);
-      float band = smoothstep(0.33,0.74,folds)*threads*curtain;
-      vec3 auroraA = uThemeMode > 1.5
-        ? vec3(0.10, 0.92, 1.0)
-        : (uThemeMode > 0.5 ? vec3(0.32, 0.90, 1.0) : vec3(0.07, 0.81, 0.63));
-      vec3 auroraB = uThemeMode > 1.5
-        ? vec3(0.95, 0.20, 0.78)
-        : (uThemeMode > 0.5 ? vec3(0.24, 0.78, 0.86) : vec3(0.84, 0.26, 0.64));
-      if (uSuperAurora > 0.01) {
-        auroraA = mix(auroraA, mix(vec3(0.04, 0.95, 0.58), vec3(0.08, 0.84, 1.0), 0.5 + 0.5 * sin(az * 2.5 + uTime * 0.45)), uSuperAurora);
-        auroraB = mix(auroraB, mix(vec3(0.96, 0.18, 0.72), vec3(0.62, 0.28, 1.0), 0.5 + 0.5 * cos(az * 2.2 - uTime * 0.35)), uSuperAurora);
+      // Restore stars lost to the valley composite, without lighting the slopes.
+      float openSky = smoothstep(.116,.179,y);
+      float darkSky = 1.-smoothstep(.38,.86,uDaylight);
+      float cinema = 1.-.94*uSkyFilm;
+      col += skyStars * openSky * dusk * cinema * 1.16;
+      if (y > .105 && y < .78 && darkSky > .001) {
+        // Integer harmonics and circular sampling close the seam at +/- pi.
+        float t = uTime*.115;
+        float sweep = sin(az*3.+t);
+        float curl = sin(az*8.-t*.72+1.6*sweep);
+        float base = .173+.034*sweep+.023*curl+.008*sin(az*17.+t);
+        float rise = y-base;
+        float lean = az + y*.13 + .014*curl;
+        vec2 ring = vec2(cos(lean),sin(lean));
+        // Reuse the smooth and fine channels of the existing periodic texture.
+        vec4 silk = texture2D(uSkyGrain,ring*1.35+vec2(t*.052,y*.12));
+        float folds = smoothstep(.17,.8,silk.r+.08*curl);
+        float rays = .70+.30*silk.a+.23*(silk.g-.5);
+        float lower = smoothstep(-.032,.009,rise)*exp(-max(0.,rise)*12.);
+        float hem = exp(-abs(rise)*59.);
+        float high = y-(.219+.042*cos(az*4.-t*.91)+.025*curl);
+        float veil = smoothstep(-.048,.024,high)*exp(-max(0.,high)*9.);
+        float strength = (.63+.37*min(uAuroraBoost,2.1))*(.92+.08*sin(t*1.7+az*2.));
+        vec3 mint = uThemeMode>1.5 ? vec3(.08,.84,1.) :
+          (uThemeMode>.5 ? vec3(.12,.88,.94) : vec3(.12,1.,.51));
+        vec3 lilac = uThemeMode>1.5 ? vec3(.98,.19,.68) : vec3(.64,.26,1.);
+        vec3 glow = mix(mint,lilac,smoothstep(.02,.19,rise)) *
+          (lower*(.31+.64*folds)*rays + hem*(.064+.099*folds));
+        glow += mix(vec3(.12,.48,.96),lilac,.73+.25*curl) * veil * (.14+.34*(1.-folds))*rays;
+        glow *= strength*nightVis*darkSky*openSky*cinema*(1.-.74*uSuperAurora);
+        col += glow/(1.+glow*.82);
       }
-      vec3 aurora = mix(auroraA, auroraB, smoothstep(-0.35,0.8,sin(az*2.7+0.8)+fromRim*2.0));
-      vec3 curtainGlow = aurora * (band * 0.38 + 0.10 * exp(-abs(fromRim) * 39.0) * folds) * nightVis * (0.55 + 0.45 * min(uAuroraBoost, 2.2)) * (1.0 + uSuperAurora * 0.35);
-      col += (1.0 - 0.82 * dusk) * curtainGlow / (vec3(1.0) + curtainGlow * 0.55);
       vec3 moonRight = normalize(cross(uMoonDirection, vec3(0.0,1.0,0.0)));
       vec3 moonUp = cross(moonRight,uMoonDirection);
       vec2 lunar = vec2(dot(dir,moonRight),dot(dir,moonUp)) / 0.028;
@@ -489,7 +503,7 @@ export function shapeChristmasSky(material: THREE.ShaderMaterial): void {
       }
       gl_FragColor = vec4(col, 1.0);
     `);
-  material.fragmentShader = 'uniform sampler2D uValley; uniform float uValleyReady; uniform float uSkyFilm; uniform vec3 uMoonDirection;\nuniform sampler2D uMoonMap;\nuniform float uMoonPhase;\nuniform vec3 uMarsDirection;\nuniform sampler2D uMarsMap;\nuniform float uMarsVis;\n' + snowNoise + material.fragmentShader;
+  material.fragmentShader = 'uniform sampler2D uSkyGrain; uniform sampler2D uValley; uniform float uValleyReady; uniform float uSkyFilm; uniform vec3 uMoonDirection;\nuniform sampler2D uMoonMap;\nuniform float uMoonPhase;\nuniform vec3 uMarsDirection;\nuniform sampler2D uMarsMap;\nuniform float uMarsVis;\n' + snowNoise + material.fragmentShader;
 }
 
 const midnightHorizonTarget = new THREE.Color('#344572');
