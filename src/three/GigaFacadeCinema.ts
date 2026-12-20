@@ -56,6 +56,7 @@ const GIGA_SCREEN_FRAG = /* glsl */ `
     if (alpha < 0.004) discard;
 
     gl_FragColor = vec4(col, alpha);
+    #include <colorspace_fragment>
   }
 `;
 
@@ -74,6 +75,7 @@ const POOL_SIZE = 10;
 export class GigaFacadeCinema {
   readonly group = new THREE.Group();
 
+  private readonly projected = new THREE.Vector3();
   private readonly pool: SlotVisual[] = [];
   private activeSlotIds = new Set<string>();
   private readonly scoredPool: Array<{ slot: GigaFacadeSlot; score: number }> = [];
@@ -155,13 +157,12 @@ export class GigaFacadeCinema {
 
   update(
     time: number,
-    center: THREE.Vector3,
-    heading: number,
     daylightFactor: number,
     reveal: number,
     hasVideoFrame: boolean,
     videoTex: THREE.Texture | null,
-    slots: GigaFacadeSlot[]
+    slots: GigaFacadeSlot[],
+    camera: THREE.PerspectiveCamera
   ): void {
     if (reveal <= 0.002 || slots.length === 0) {
       this.group.visible = false;
@@ -173,24 +174,20 @@ export class GigaFacadeCinema {
       return;
     }
 
-    const fwdX = Math.sin(heading);
-    const fwdZ = -Math.cos(heading);
     const scored = this.scoredList;
     scored.length = 0;
 
     for (let i = 0; i < slots.length; i++) {
       const slot = slots[i];
-      const dx = slot.x - center.x;
-      const dz = slot.z - center.z;
-      const ahead = dx * fwdX + dz * fwdZ;
-      const lateral = Math.abs(dx * -fwdZ + dz * fwdX);
-      if (ahead <= 4 || lateral > ahead * 1.05 + 22) continue;
-      const dist = Math.hypot(dx, dz);
-      // Must face toward the viewer so we don't allocate slots to back walls
-      const faceDot = -dx * slot.nx - dz * slot.nz;
-      if (faceDot <= -2.5) continue;
-
-      const aheadBonus = ahead > -10 ? -ahead * 0.45 : 60;
+      // Use the last rendered view, including side shots and the parked orbit.
+      // An off-screen factory must not suppress the sky fallback in Giga mode.
+      const screen = this.projected.set(slot.x, slot.y, slot.z).project(camera);
+      if (screen.z < -1 || screen.z > 1 || Math.abs(screen.x) > 0.99 || Math.abs(screen.y) > 0.96) continue;
+      const vx = camera.position.x - slot.x, vz = camera.position.z - slot.z;
+      const dist = Math.hypot(vx, vz);
+      const facing = (vx * slot.nx + vz * slot.nz) / Math.max(1, dist);
+      if (facing < 0.18) continue;
+      const aheadBonus = 20 * Math.abs(screen.x) - facing * 28;
       const mainBonus = slot.isMainFace ? -8 : 0;
       const stickyBonus = this.activeSlotIds.has(slot.id) ? -18 : 0;
       const score = dist + aheadBonus + mainBonus + stickyBonus - Math.min(20, slot.width * 1.1);

@@ -630,7 +630,8 @@ export class DriveFestivities {
     world: HTMLElement,
     private readonly scene: THREE.Scene,
     private readonly sleigh: PixarSleighHandle,
-    private readonly map: ChristmasMap
+    private readonly map: ChristmasMap,
+    private readonly viewCamera: THREE.PerspectiveCamera
   ) {
     this.timeline = new DriveTimeline(root, scene);
     this.livingWorld = new MapLivingWorld(() => {
@@ -2434,13 +2435,12 @@ export class DriveFestivities {
     if (this.cinemaSurface !== 'sky' && cinemaReveal > 0.001) {
       this.gigaCinema.update(
         time,
-        center,
-        heading,
         env.daylightFactor,
         cinemaReveal,
         this.skyCinema.getHasVideoFrame(),
         this.skyCinema.getVideoTexture(),
-        this.map.getGigaFacadeSlots(center, 200)
+        this.map.getGigaFacadeSlots(center, 200),
+        this.viewCamera
       );
     } else {
       this.gigaCinema.group.visible = false;

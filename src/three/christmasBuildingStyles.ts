@@ -70,6 +70,13 @@ export function roofProjection(footprint: OsmPoint2D[], profile: Roof, pitch: nu
   return { widthAt, yAt, sections, rise };
 }
 
+// Visual treatment only. Preserve the underlying OSM identity and footprint.
+export function usesGigaFacade(b: OsmBuilding): boolean {
+  return b.kind !== 'church' && (b.tesla === true || b.kind === 'gigafactory' ||
+    (b.kind === 'large_building' && b.areaM2 >= 260));
+}
+
 export function buildingWallHeight(building: OsmBuilding): number {
-  return cottageModel(building)?.wallHeight ?? Math.max(4.4, Math.min(18, building.heightM * 0.74));
+  const height = cottageModel(building)?.wallHeight ?? Math.max(4.4, Math.min(18, building.heightM * 0.74));
+  return usesGigaFacade(building) ? Math.max(8.2, Math.min(13.2, height)) : height;
 }

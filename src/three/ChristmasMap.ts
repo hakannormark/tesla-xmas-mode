@@ -30,7 +30,7 @@ import {
 import { streetGeometry, roadJunctions, junctionGeometry, snowbankGeometry } from './mappedRoads';
 import { mapClearance } from './mapClearance';
 import { createWinterGround, createWinterRoad, updateWinterGround, updateWinterRoad } from './winterSurfaces';
-import { buildingWallHeight, cottageModel, cottageStyles, roofProjection } from './christmasBuildingStyles';
+import { buildingWallHeight, usesGigaFacade, cottageModel, cottageStyles, roofProjection } from './christmasBuildingStyles';
 import { buildCottageBay } from './cottageBay';
 import { createAccurateSuperchargerPlaza, type SuperchargerPlazaHandle } from './teslaModels';
 import { VillageLights } from './VillageLights';
@@ -2006,16 +2006,12 @@ export class ChristmasMap {
       const cottage = cottageModel(b);
       const home = !!cottage;
       const church = b.kind === 'church';
-      const isGiga = !church && !!b.tesla;
+      const isGiga = usesGigaFacade(b);
       if (isGiga) job.gigaCount++;
-      const factory = !church && !isGiga && (b.kind === 'large_building' || b.kind === 'gigafactory');
+      const factory = !isGiga && b.kind === 'large_building';
       const height = church
         ? Math.max(6.5, Math.min(13, buildingWallHeight(b)))
-        : isGiga
-          ? Math.max(8.2, Math.min(13.2, buildingWallHeight(b)))
-          : factory
-            ? Math.min(11, buildingWallHeight(b))
-            : buildingWallHeight(b);
+        : factory ? Math.min(11, buildingWallHeight(b)) : buildingWallHeight(b);
       const shape = outline(b.footprint);
       const levels = b.footprint.flatMap((a, i) => {
         const bNext = b.footprint[(i + 1) % b.footprint.length];
@@ -3041,6 +3037,10 @@ export class ChristmasMap {
               }
             }
           } else {
+            // Identify the factory from passing streets even when the entrance faces away.
+            if (length >= 11 && height >= 9.5) {
+              detail(gigaSignMat, 0.5, height - 1.37, Math.min(8.4, length * 0.7), 1.55, 1, 0.20);
+            }
             // Windowless structural precast panel ribs + dark industrial loading dock bays on side/back elevations
             const ribCount = Math.max(2, Math.min(12, Math.floor(length / 6.5)));
             const dockPositions: number[] = [];
@@ -3071,7 +3071,7 @@ export class ChristmasMap {
             const slotInset = 0.24;
             if (i !== mainFace && length >= 6.8) {
               const minY = length >= 10 ? 3.88 : 1.85;
-              const maxY = height - 0.56;
+              const maxY = height - (length >= 11 && height >= 9.5 ? 2.48 : 0.56);
               const availH = maxY - minY;
               const availW = length - 1.5;
               const screenH = Math.min(availH, availW / 1.778, 8.4);

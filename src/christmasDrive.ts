@@ -75,7 +75,7 @@ if (!stage) {
   const sleigh = createPixarSantaSleigh(true);
   const teamShade = teamShadows(sleigh.group,sleigh.team);
   scene.add(teamShade.mesh);
-  const festivities = new DriveFestivities(root, hud.worldEl, scene, sleigh, map);
+  const festivities = new DriveFestivities(root, hud.worldEl, scene, sleigh, map, camera);
   const magic = new SleighMagic();
   const applyEquippedCosmetics = (eq: JulmagiState['equipped']): void => {
     (magic as { setTrailStyle?: (s: 'classic' | 'aurora' | 'plaid' | 'candycane') => void }).setTrailStyle?.(eq.trailStyle);

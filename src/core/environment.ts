@@ -425,7 +425,7 @@ export class EnvironmentManager {
       skyTopColor = '#07172c';
       skyMidColor = '#153358';
       skyHorizonColor = '#7791ab';
-      fogColor = '#587696';
+      fogColor = '#395e88';
       horizonWarmGlow = 1.0;
     }
 

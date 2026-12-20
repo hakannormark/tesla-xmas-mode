@@ -115,6 +115,21 @@ Trafiken väljer nu vägar inom 200 meters radie, reserverar platsen direkt och 
 
 Kör `node test-traffic-placement.mjs` för att kontrollera avlägsna parallellvägar, återplacering, avstånd mellan fordon och höjdanpassning. På standardrutten ska starten vara fri från stillastående lastbilar. Kontrollera även mötet på Snöåvägen. Lokalt i Chrome med Tesla-profil vid 1152 × 648 gav jämförelsen 59,9 bilder/s i experimentet och 60,0 i originalet. Båda hade 16,8 ms vid 95:e percentilen. Mätningen avser datorn.
 
+## Giga Texas, fasadbio och sikt
+
+Tesla-märkta hus, byggnader i kategorin `gigafactory` och `large_building` från 260 m² får fabriksfasader. Kyrkor undantas. Originalet valde ungefär vart sjätte stort hus över gränsen. Nu används alla som uppfyller villkoren, utan att ändra OSM-data. Den enklare modellen på avstånd får samma höjd och en röd taklinje i befintlig geometri.
+
+Välj Giga-bio i menyn. Fasaderna använder samma filmtextur som Rymdbio. Kamerans projektion och fasadens riktning styr urvalet. När ingen skärm passar visas filmen på himlen. Kontrollera på Snöåvägen mot Kommersvägen. Kör `node test-giga-cinema.mjs` och `node test-skyline.mjs`.
+
+Blå timmen har tunnare och blåare dis med oförändrad kart- och detaljradie. Chrome med Tesla-profil i 1152 × 648, 180 uppvärmningsbilder och 480 mätbilder per körning, jämfört med e15c07d utan aktiv film.
+
+| Sträcka | Bilder/s före → efter | Bildtid p95 | Median antal ritanrop |
+|---|---|---|---|
+| Spelmansvägen | 60,0 → 60,0 | 16,7 → 16,7 ms | 691 → 691 |
+| Snöåvägen, teststart vid punkt 8 | 60,0 → 60,0 | 16,8 → 16,8 ms | 702 → 710 |
+
+Mätningen visar ingen förlust i bildfrekvens vid 60 Hz på testdatorn. Den mäter inte återstående GPU-kapacitet eller prestandan i bilen.
+
 ## Bygg och jämför
 
 Kör från projektroten med bascommitten tillgänglig lokalt.
