@@ -23,4 +23,4 @@ Chrome med Tesla-användaragent, 1152 × 648, Karavan. Efter 180 uppvärmningsbi
 
 Testet avser provgatan på dator. En riktig Tesla och den fullständiga GPS-världen har andra förutsättningar.
 
-[Första provgatan](https://70f56901.christmas-elonverse.pages.dev/dev/) · [Butiker utan publik](https://bfd90164.christmas-elonverse.pages.dev/dev/) · [Senaste provgatan](https://experiment-julgatan.christmas-elonverse.pages.dev/dev/)
+[Öppna vintervärlden](https://christmas-elonverse.pages.dev/?demo=1)

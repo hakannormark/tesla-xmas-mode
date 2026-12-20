@@ -5,6 +5,7 @@
 A real-time **3D GPS Christmas driving world** built with Three.js WebGL for the Tesla in-car browser (and easy desktop or mobile preview). It blends live OpenStreetMap streets, a Tesla FSD-inspired holiday visualization, real-world sky traffic, Sky Cinema, and interactive Christmas magic.
 
 - **Play Live (Cloudflare Pages):** **https://christmas-elonverse.pages.dev/**
+- **Original world:** [Open the original](https://christmas-elonverse.pages.dev/original.html) or switch worlds from Settings. The switch reloads into GPS or the default demo.
 - **Instant Demo Mode:** **https://christmas-elonverse.pages.dev/?demo=1**
 - **GitHub Pages Mirror:** **https://hakannormark.github.io/tesla-xmas-mode/**
 - **Classic 3D Modes:** **https://christmas-elonverse.pages.dev/klassisk.html**
@@ -42,7 +43,7 @@ npm install
 npm run dev
 ```
 
-Build and preview the production bundle locally:
+Build and preview both worlds locally. The original is compiled from commit `7ec9a95eb59e45cbadfe68cd03f731ebdc80d7a0`. In a shallow clone, fetch that commit with `git fetch --depth=1 origin 7ec9a95eb59e45cbadfe68cd03f731ebdc80d7a0` first.
 
 ```bash
 npm run build

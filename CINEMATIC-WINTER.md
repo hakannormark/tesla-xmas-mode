@@ -1,6 +1,6 @@
 # Filmisk vinter i Christmas Elonverse
 
-Experimentet utgår från `main` vid `7ec9a95eb59e45cbadfe68cd03f731ebdc80d7a0`. Öppna `/dev/?demo=1` för Ludvika eller `/dev/` för GPS. **Visa original** och **Visa vinter** laddar om sidan och startar om standarddemon. En egen ritad rutt eller den aktuella positionen i demon överförs inte. Båda använder samma sparade inställningar. Använd en ny webbläsarprofil för att jämföra standardvärden.
+Den filmiska vintervärlden öppnas på [startsidan](https://christmas-elonverse.pages.dev/). Originalet byggs från `7ec9a95eb59e45cbadfe68cd03f731ebdc80d7a0`. Växla på startkortet eller i inställningarna. Tesla öppnar direkt i körvyn. Ett byte laddar om sidan och startar GPS eller standarddemon. En vald specialrutt och körposition förs inte över.
 
 ## Världen
 
@@ -13,7 +13,7 @@ Experimentet utgår från `main` vid `7ec9a95eb59e45cbadfe68cd03f731ebdc80d7a0`.
 
 ## Julgatan i kartvärlden
 
-[Öppna kartdemon](https://experiment-cinematic-winter.christmas-elonverse.pages.dev/dev/?demo=1) eller [jämför med den fristående Julgatan](https://experiment-julgatan.christmas-elonverse.pages.dev/dev/). Kartvärlden delar gran- och spårtexturer med provgatan. Spåren följer kartvägens körfält och tonas ned i korsningar. Karavanens GLB har röd lack, rimfrost och reflekterande rutor i både trafik och karavan.
+[Öppna kartdemon](https://christmas-elonverse.pages.dev/?demo=1). Den fristående Julgatan kan byggas lokalt med `npm run build:julgatan`.
 
 ### Butiker och publik i kartan
 
@@ -172,4 +172,4 @@ Funktionstestet kör Ludvikademon i 15 km/h med svensk språkinställning. Det t
 
 ## Publicering
 
-Använd endast en Cloudflare Pages Preview för experimentbranchen. Jämförelsebygget använder värdens rot för delade resurser och leder besökare till /dev/. Förhandsvisningen kör flygfunktionen och har inaktiverad lagring av statistik och gilla-markeringar. Produktionskommandot i package.json riktar sig till main och ska inte användas för detta bygge.
+`npm run build` bygger båda versionerna. `npm run deploy:cf` publicerar produktionsbygget med Pages Functions och befintlig KV-bindning. Använd `npm run build:comparison` enbart för lokal jämförelse eller tillfällig förhandsvisning. Kör `node test-world-switch.mjs http://127.0.0.1:4173/` med playwright-core och Chrome för att testa produktionsbygget. Lägg till `--tesla` för direktstart utan startkort.

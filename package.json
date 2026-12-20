@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host",
-    "build": "tsc --noEmit && vite build",
-    "build:comparison": "npm run build && node build-comparison.mjs",
+    "build": "npm run build:world && node build-comparison.mjs",
+    "build:world": "tsc --noEmit && vite build",
+    "build:comparison": "npm run build:world && node build-comparison.mjs --preview",
     "build:julgatan": "tsc -p julgatan && node julgatan/build.mjs",
     "preview": "vite preview --host",
     "deploy:cf": "npm run build && npx wrangler pages deploy dist --project-name=christmas-elonverse --branch=main"
