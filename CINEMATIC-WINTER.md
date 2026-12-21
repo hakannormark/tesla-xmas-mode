@@ -1,19 +1,36 @@
 # Filmisk vinter i Christmas Elonverse
 
-Den filmiska vintervärlden öppnas på [startsidan](https://christmas-elonverse.pages.dev/). Originalet byggs från `7ec9a95eb59e45cbadfe68cd03f731ebdc80d7a0`. Växla på startkortet eller i inställningarna. Tesla öppnar direkt i körvyn. Ett byte laddar om sidan och startar GPS eller standarddemon. En vald specialrutt och körposition förs inte över.
+[Kör med GPS](https://christmas-elonverse.pages.dev/?gps=1) · [Testa i Ludvika](https://christmas-elonverse.pages.dev/?demo=1) · [Starta Rymdbio](https://christmas-elonverse.pages.dev/?demo=1&cinema=1&cinemaSurface=sky) · [English overview](README.md)
+
+## Välj körläge
+
+Den filmiska vintervärlden är standard på [startsidan](https://christmas-elonverse.pages.dev/). Tesla öppnar körvyn direkt. Tillåt platsåtkomst i webbläsaren för GPS. Ett streck i hastighetsmätaren betyder att farten är okänd. Vid behov väljer du **Försök igen GPS**.
+
+Ludvika använder medföljande kart- och ruttdata. Välj **Byt rutt** för att prova exempelvis Westminster, ange adresser eller välja punkter på kartan. De alternativen kräver nätåtkomst. Om körvägen inte går att hämta fortsätter den pågående körningen. Välj **Till GPS** för att lämna demon.
+
+[Originalvärlden](https://christmas-elonverse.pages.dev/original.html) byggs från `7ec9a95eb59e45cbadfe68cd03f731ebdc80d7a0`. Växla på startkortet eller i inställningarna. Ett byte i inställningarna laddar om sidan och startar GPS eller standarddemon. En vald specialrutt och körposition förs inte över. De fem [klassiska lägena](https://christmas-elonverse.pages.dev/klassisk.html) finns på en separat sida. Den gamla publika länken `/dev/` leder till startsidan.
+
+## För utvecklare
+
+- [Driftkontroll och regressionstester](#driftkontroll-och-regressionstester)
+- [Bygg och jämför](#bygg-och-jämför)
+- [Publicering](#publicering)
+- [Modellbiblioteket i Vinterdepån](https://github.com/hakannormark/tesla-xmas-mode/blob/resources/julmodeller/resources/julmodeller/vinterdepa/README.md) ligger på grenen `resources/julmodeller`. Vanliga byggen använder filerna i `main`.
+
+Mätningarna nedan gjordes vid olika utvecklingssteg. Jämför värden inom samma test och profil. Resultaten från Chrome på dator ger ingen garanti för bildfrekvens eller minnesåtgång i en fysisk Tesla.
 
 ## Världen
 
-- Blå skymning är nytt standardval. Ljusare dis, dämpat norrsken, varma glas och mjukare strålkastarljus gör vägen tydligare. Sparade himmelsval gäller fortfarande.
+- Blå skymning är standard. Ljusare dis, två rörliga norrskensgardiner, varma glas och mjukare strålkastarljus gör vägen tydligare. Sparade himmelsval gäller fortfarande.
 - Vägens shader använder OSM-bredd, körfält och längd i meter för packade spår, slask och iskristaller. Spåren tonas ut i korsningar. Snövallarna varierar längs vägkanten. Spåren är en visualisering av vägbanan.
 - Granar använder två snötäckta silhuetter från Julgatan. Upp till 32 granar inom 72 m från kartans lokala origo får nio lager av utstickande grenar med bakad skuggning över två korsade plan. Övriga granar har tre korsade plan, två bortom 95 m. Detaljnivån väljs när kartområdet byggs. På nära håll kan enskilda grenar fortfarande se platta ut. På dekorerade närgranar sitter ljuspunkterna på grenarnas ytterdelar. Övriga dekorerade granar inom 100 m får en spiral av 78 ljuspunkter. Trädtopparna deltar i ljusvågen när julmagin aktiveras. Björkar har förgrenade kronor. Dekorativa väggranar placeras med kontroll mot vägar, hus och vatten. Lyktstolpar har ljusslingor. En instansierad miljö och ett gemensamt punktmoln ger ljus kring entréer, lyktor och grantoppar. När släden rör sig inom 14 meter glöder ljusen upp och klingar av under 4,2 sekunder.
-- Spelbara Tesla-fordon, släden, karavanen och kartans befintliga positions- och höjdberäkning används. Vinterstationen kräver en Tesla-märkt laddstation och fri yta. Servicebilen placeras inte automatiskt vid laddare. Växthus kräver klassad byggnad och lämpliga mått. Kartan använder Tesla-märkta byggnader för Gigafactory. Utsmyckning, fasader och bakgrundsberg är konstnärliga tolkningar.
+- Spelbara Tesla-fordon, släden, karavanen och kartans befintliga positions- och höjdberäkning används. Vinterstationen kräver en Tesla-märkt laddstation och fri yta. Servicebilen placeras inte automatiskt vid laddare. Växthus kräver klassad byggnad och lämpliga mått. Även större byggnader kan få en Giga Texas-fasad enligt [reglerna för fasadbio](#giga-texas-fasadbio-och-sikt). Utsmyckning, fasader och bakgrundsberg är konstnärliga tolkningar.
 - Modellbibliotekets skuggade Päronlunden finns redan som `public/models/houses/paronlunden.glb` med samma Git-objekt som i Vinterdepån. På avstånd bakas husens fasadfärger, riktat ljus och varma fönster till delad geometri per mall. Små trianglar utelämnas, vilket kan ge mindre detaljförluster. Växthus behåller sina material. Växling sker kring 82 m på begränsad GPU och 130 m annars, med 6 m marginal åt båda håll.
-- Tesla börjar i Eco med högst 1280 × 720 bildpunkter i motsvarande pixelbudget. Kontaktskuggor ersätter ett separat skuggpass. Ultra kan väljas i inställningarna. Vid över 35 ms i snitt per 2,5 s sänks effekter och upplösning stegvis till 85 eller 72 procent. Fyra perioder under 23 ms krävs för ett återhämtningssteg.
+- Tesla och mobil börjar normalt i Eco med högst 1280 × 720 bildpunkter i motsvarande pixelbudget. Kontaktskuggor ersätter ett separat skuggpass. Ultra kan väljas i inställningarna. Vid över 35 ms i snitt per 2,5 s sänks effekter och upplösning stegvis till 85 eller 72 procent. Fyra perioder under 23 ms krävs för ett återhämtningssteg.
 
 ## Julgatan i kartvärlden
 
-[Öppna kartdemon](https://christmas-elonverse.pages.dev/?demo=1). Den fristående Julgatan kan byggas lokalt med `npm run build:julgatan`.
+[Öppna kartdemon](https://christmas-elonverse.pages.dev/?demo=1). Den fristående [Julgatan](julgatan/README.md) kan byggas lokalt med `npm run build:julgatan`.
 
 ### Butiker och publik i kartan
 
@@ -85,11 +102,11 @@ Varje kartbygge reserverar nu högst 180 000 hörn för de kopierade fasadmodule
 
 Efter ändringen gav samma test 114 MiB i Ludvika och som mest 157 MiB i stickprov var 2,5 sekund under 30 sekunder efter ruttbytet. Värdena avser performance.memory.usedJSHeapSize i Chrome med --enable-precise-memory-info. De omfattar inte allt grafikminne, separata workers eller hela webbläsaren. Fysisk telefon återstår att testa.
 
-Kör `node test-westminster.mjs` och `node test-westminster.mjs --desktop` mot den lokala förhandsvisningen. Testet använder livekartor och OSRM, ökar farten till 90 km/h efter ruttbytet och kontrollerar även GPS-knappen. Gränsen 650 MiB är ett regressionstest för den observerade kraschen och ingen garanti för telefonens kapacitet.
+Kör `node test-westminster.mjs http://127.0.0.1:4173/` mot det lokala produktionsbygget. Lägg till `--desktop` för datorprofilen. Testet använder livekartor och OSRM, ökar farten till 90 km/h efter ruttbytet och kontrollerar även GPS-knappen. Gränsen 650 MiB är ett regressionstest för den observerade kraschen och ingen garanti för telefonens kapacitet.
 
 ## Tidigare kartvisning
 
-När kartdata kommer visar Vinterstad nya hus med förenklade väggar, snötak och upplysta fönster direkt från byggnadskonturerna. Gamla hus ligger kvar under områdesbytet. När det nya området tar över visas de enkla husen bara i bakgrunden och där en husmodell fortfarande laddas. Om filen uteblir står huset kvar. Extrapasset använder ett gemensamt indexerat nät och väljer bort mycket komplexa konturer. Bakgrundshusen är visuella tills de ingår i det detaljerade området.
+När kartdata kommer visar vintervärlden nya hus med förenklade väggar, snötak och upplysta fönster direkt från byggnadskonturerna. Gamla hus ligger kvar under områdesbytet. När det nya området tar över visas de enkla husen bara i bakgrunden och där en husmodell fortfarande laddas. Om filen uteblir står huset kvar. Extrapasset använder ett gemensamt indexerat nät och väljer bort mycket komplexa konturer. Bakgrundshusen är visuella tills de ingår i det detaljerade området.
 
 Mobilprofilens första Ludvikakarta har 52 detaljerade och 56 extra hus, med 740 trianglar för de extra husen. Husens identitet följer platsen i stället för avståndsordningen. Det kan ändra vilken fasad ett hus fick i äldre versioner. Upp till 180 extra hus hämtas ur redan mottagna data. Det lokala kartfönstret förnyas vid 88 meter från mitten mot tidigare 165. Livekartan begär nästa område efter 70 meter framåt förbi mitten mot tidigare 150, med minst sju sekunder mellan anrop. Det kan öka datatrafiken. Demorutter följer vägens kurvor vid val av nästa område. GPS använder färdriktningen. Träd, lyktor och övergångsställen nära kartans mitt prioriteras. Kartdata måste fortfarande nå webbläsaren innan första området kan visas.
 
@@ -99,7 +116,7 @@ På 8040991 laddades flying-roadster.glb men gatans dimma färgade hela bilen gr
 
 I följeläget anpassas bilens visade höjd till gatuskylt och reglage. Flygets kompassriktning och rapporterade höjd i detaljkortet är oförändrade. Fri kamerarotation, kartvy och filmvisning använder ordinarie projektion. Flyg utanför synfältet flyttas inte till mitten. Vid avbrott i flygdatatjänsten märks regionala reservflyg med Demo. Ett giltigt tomt svar ger en tom himmel för flygtrafiken.
 
-Testet test-flying-roadster.mjs ersätter flygsvaret med en kontrollerad position längs Spelmansvägen. Det kontrollerar att GLB-filen laddas, att röda pixlar finns över etiketten och att tryck på bilen öppnar rätt flygkort i mobil- och Tesla-profil i Chrome. Ange en publik /dev/-adress som argument för att testa ett publicerat bygge.
+Testet `test-flying-roadster.mjs` ersätter flygsvaret med en kontrollerad position längs Spelmansvägen. Det kontrollerar att GLB-filen laddas, att röda pixlar finns över etiketten och att tryck på bilen öppnar rätt flygkort i mobil- och Tesla-profil i Chrome. Testa den publicerade vintervärlden med `node test-flying-roadster.mjs https://christmas-elonverse.pages.dev/`.
 
 ## Flyg när kameran panorerar
 
@@ -117,6 +134,10 @@ Alla fyra lägen i Rymdbio projiceras på 700 meters avstånd. Filmen, ljusslöj
 
 Kör `node test-sky-layers.mjs http://127.0.0.1:5183/` mot Vites utvecklingsserver med Chrome och playwright-core. Testet kontrollerar avstånd, lägesbyten och satellitens pixlar framför respektive bakom Mars. Kör `node test-winter.mjs http://127.0.0.1:4173/` och `node test-flying-roadster.mjs http://127.0.0.1:4173/` mot produktionsbygget för klick och videouppspelning.
 
+### Välj film och visningsyta
+
+Rymdbio har [280 klipp](public/elonverse/manifest.json). Tryck på filmknappen eller **V**. Välj himmel, Giga-fasad eller båda. Grundinställningen är båda. Automatiken kan stängas av eller ställas på 2, 5 eller 10 minuter. Standard är 5 minuter. Första filmen kan starta tidigare, beroende på körning, stopp och händelser.
+
 ### Första automatiska visningen
 
 Filmen laddas direkt. Vid automatisk start väntar projektionen, titeln och ljudsignalen tills uppspelningen gått framåt och en användbar bild finns. Kamerariktningen för visningen tas vid den tidpunkten. Om Chrome blockerar ljudet görs ett nytt försök utan ljud. Om bildkopieringen förblir svart kan spelaren byta videoelement och därefter använda videon direkt som textur. En start som hängt sig avbryts efter 15 sekunder.
@@ -127,7 +148,7 @@ Kör `node test-auto-cinema.mjs http://127.0.0.1:5183/` mot Vites utvecklingsser
 
 I skymning och vid midnatt syns stjärnorna och två långsamt rörliga ljusgardiner ovanför dalen. Den lägre har en smaragdgrön kant och den övre skiftar mellan blått och violett. Färgerna anpassas till temat. Ljuset dämpas nära bergskammen och under Rymdbio. Dagsljus släcker de nya ljusgardinerna. Supernorrskenets befintliga effekt får företräde vid aktivering.
 
-Himlens shader använder stjärnorna som redan beräknats och samma periodiska textur som snön. Inga nya bildfiler eller renderingspass behövs. test-aurora.mjs kontrollerar färger ovanför dalen i tre ljuslägen. Föregående version 7709b66 gav 57,6 respektive 60,0 bilder/s i två körningar med samma antal ritanrop i median.
+Himlens shader använder stjärnorna som redan beräknats och samma periodiska textur som snön. Inga nya bildfiler eller renderingspass behövs. `test-aurora.mjs` kontrollerar färger ovanför dalen i tre ljuslägen. Föregående version 7709b66 gav 57,6 respektive 60,0 bilder/s i två körningar med samma antal ritanrop i median.
 
 ## Fordonsmöten på Spelmansvägen
 
@@ -174,13 +195,23 @@ Långtidstestet växlar hastighet, fordon, kamera och händelse var femtonde sek
 |---|---|---|---|---|---|---|
 | JavaScript-minne efter skräpinsamling, MiB | 35 | 36 | 36 | 36 | 37 | 36 |
 
-Medianen för webbläsarens animationsanrop var 60 per sekund över 120 intervall. Högsta samplade JavaScript-minne före skräpinsamling var 177 MiB. På den uppdaterade versionen klarade Chrome med Pixel 7-profil fem växlingar mellan Ludvika och Westminster med högst 226 MiB i mätpunkterna. Dessa mått omfattar inte hela processen, GPU-minnet eller separata arbetstrådar. Testerna kördes på dator.
+Medianen för webbläsarens animationsanrop var 60 per sekund över 120 intervall. Högsta samplade JavaScript-minne före skräpinsamling var 177 MiB. I testet efter GPS- och ruttändringarna klarade Chrome med Pixel 7-profil fem växlingar mellan Ludvika och Westminster med högst 226 MiB i mätpunkterna. Dessa mått omfattar inte hela processen, GPU-minnet eller separata arbetstrådar. Testerna kördes på dator.
 
 Norrskenstestet jämför medianen av fem bilder per himmelsläge med daghimlen. Det minskar påverkan från tillfälliga ljus och tar med den turkosa delen av norrskenet i skymning.
 
 ## Bygg och jämför
 
-Kör från projektroten med bascommitten tillgänglig lokalt.
+Använd Node.js 22, npm, Git och Google Chrome. Kör från projektroten. Om du bara hämtat den senaste Git-historiken kan du behöva hämta originalet först med `git fetch --depth=1 origin 7ec9a95eb59e45cbadfe68cd03f731ebdc80d7a0`.
+
+| Syfte | Kommando efter `npm ci` | Adress |
+| --- | --- | --- |
+| Utveckling och tester av himlen | `npm run dev -- --port 5183` | [Ludvika](http://127.0.0.1:5183/?demo=1) |
+| Båda världarna med ordinarie versionsväxlare | `npm run build` följt av `npm run preview -- --port 4173` | [Vintervärlden](http://127.0.0.1:4173/) och [originalet](http://127.0.0.1:4173/original.html) |
+| Separat jämförelse för prestandamätning | `npm run build:comparison` följt av samma förhandsvisning | [Vintervärlden](http://127.0.0.1:4173/dev/) och [originalet](http://127.0.0.1:4173/dev/original/) |
+
+Vite kör inga Cloudflare-funktioner. Båda byggkommandona skriver till `dist/`. Bygg om med `npm run build` för att återställa produktionslayouten efter en jämförelse.
+
+Kör följande för att upprepa jämförelsen.
 
 ```sh
 npm ci
@@ -219,4 +250,8 @@ Funktionstestet kör Ludvikademon i 15 km/h med svensk språkinställning. Det t
 
 ## Publicering
 
-`npm run build` bygger båda versionerna. `npm run deploy:cf` publicerar produktionsbygget med Pages Functions och befintlig KV-bindning. Använd `npm run build:comparison` enbart för lokal jämförelse eller tillfällig förhandsvisning. Kör `node test-world-switch.mjs http://127.0.0.1:4173/` med playwright-core och Chrome för att testa produktionsbygget. Lägg till `--tesla` för direktstart utan startkort.
+[GitHub Actions](.github/workflows/deploy.yml) kör `npm run verify` vid push till `main` och vid manuell start. Efter godkänd kontroll publiceras den [statiska spegeln](https://hakannormark.github.io/tesla-xmas-mode/). [Se senaste körningarna](https://github.com/hakannormark/tesla-xmas-mode/actions/workflows/deploy.yml).
+
+[Huvudsidan på Cloudflare Pages](https://christmas-elonverse.pages.dev/) publiceras separat. Kör `npm run deploy:cf` från avsedd version på `main` med Cloudflare-inloggning. Kommandot verifierar, bygger och publicerar med [Pages Functions](functions/api/) och [KV-bindningen](wrangler.toml). Flygdata, gilla-markeringar och besöksstatistik använder dessa funktioner.
+
+Kontrollera versionsväxlaren mot det lokala produktionsbygget med `node test-world-switch.mjs http://127.0.0.1:4173/`. Lägg till `--tesla` för direktstart utan startkort.
